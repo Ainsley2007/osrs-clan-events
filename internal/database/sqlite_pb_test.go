@@ -234,8 +234,8 @@ func TestGetActivePBCategories_GroupedOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetActivePBCategories returned error: %v", err)
 	}
-	if len(categories) != 31 {
-		t.Fatalf("expected 31 seeded categories, got %d", len(categories))
+	if len(categories) != 35 {
+		t.Fatalf("expected 35 seeded categories, got %d", len(categories))
 	}
 
 	wantOrder := []string{
@@ -251,6 +251,7 @@ func TestGetActivePBCategories_GroupedOrder(t *testing.T) {
 		"cox_solo", "cox_trio",
 		"cox_cm_solo", "cox_cm_trio",
 		"toa_expert_300_solo", "toa_expert_500_solo", "toa_expert_400_4man",
+		"tfa_duo", "tfa_trio", "tfa_4man", "tfa_5man",
 	}
 	for i, slug := range wantOrder {
 		if categories[i].Slug != slug {
@@ -352,7 +353,7 @@ func TestGetActivePBCategories_GroupedOrder(t *testing.T) {
 		}
 	}
 
-	toaGroup := categories[28:]
+	toaGroup := categories[28:31]
 	if len(toaGroup) != 3 {
 		t.Fatalf("expected 3 Tombs of Amascut categories, got %d", len(toaGroup))
 	}
@@ -362,6 +363,22 @@ func TestGetActivePBCategories_GroupedOrder(t *testing.T) {
 		}
 		if category.GroupOrder != 7 {
 			t.Fatalf("expected group_order 7 for %s, got %d", category.Slug, category.GroupOrder)
+		}
+		if category.DisplayOrder != i+1 {
+			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
+		}
+	}
+
+	tfaGroup := categories[31:]
+	if len(tfaGroup) != 4 {
+		t.Fatalf("expected 4 The Fractured Archive categories, got %d", len(tfaGroup))
+	}
+	for i, category := range tfaGroup {
+		if category.GroupName != "The Fractured Archive" {
+			t.Fatalf("expected The Fractured Archive group for %s, got %s", category.Slug, category.GroupName)
+		}
+		if category.GroupOrder != 8 {
+			t.Fatalf("expected group_order 8 for %s, got %d", category.Slug, category.GroupOrder)
 		}
 		if category.DisplayOrder != i+1 {
 			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)

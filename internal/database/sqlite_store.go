@@ -633,6 +633,38 @@ func (s *SQLiteStore) seedPBCategories() error {
 			displayOrder: 3,
 			imageURL:     "https://oldschool.runescape.wiki/images/thumb/Akkhito_%28follower%29.png/147px-Akkhito_%28follower%29.png",
 		},
+		{
+			slug:         "tfa_duo",
+			displayName:  "TFA Duo",
+			groupName:    "The Fractured Archive",
+			groupOrder:   8,
+			displayOrder: 1,
+			imageURL:     "https://oldschool.runescape.wiki/images/Archive_Guardian.png",
+		},
+		{
+			slug:         "tfa_trio",
+			displayName:  "TFA Trio",
+			groupName:    "The Fractured Archive",
+			groupOrder:   8,
+			displayOrder: 2,
+			imageURL:     "https://oldschool.runescape.wiki/images/Bork.png",
+		},
+		{
+			slug:         "tfa_4man",
+			displayName:  "TFA 4-man",
+			groupName:    "The Fractured Archive",
+			groupOrder:   8,
+			displayOrder: 3,
+			imageURL:     "https://oldschool.runescape.wiki/images/Moia.png",
+		},
+		{
+			slug:         "tfa_5man",
+			displayName:  "TFA 5-man",
+			groupName:    "The Fractured Archive",
+			groupOrder:   8,
+			displayOrder: 4,
+			imageURL:     "https://oldschool.runescape.wiki/images/Ocellus.png",
+		},
 	}
 
 	for _, seed := range seeds {
