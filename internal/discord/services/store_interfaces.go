@@ -111,9 +111,9 @@ type PBStore interface {
 	CreatePBSubmission(ctx context.Context, submission *database.PBSubmission) error
 	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
 	GetPendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
-	ApprovePBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
+	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord) error
+	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
 	RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
-	UpsertPBRecordIfBetter(ctx context.Context, record *database.PBRecord) (bool, error)
 	GetPBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
 	GetPBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*database.PBRecord, error)
 	GetPBGroupBundleMessage(ctx context.Context, guildID, groupName string) (*database.PBLeaderboardMessage, error)

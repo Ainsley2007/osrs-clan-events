@@ -19,6 +19,13 @@ import (
 
 var ErrSubmissionNotImproving = errors.New("pb submission is not improving")
 
+// ErrSelfApproval is returned when an admin tries to approve their own PB.
+var ErrSelfApproval = errors.New("you cannot approve your own pb submission")
+
+// systemReviewerID is recorded as the reviewer when the bot itself closes a
+// submission that could not be completed (e.g. its proof failed to upload).
+const systemReviewerID = "system"
+
 func IsSubmissionNotImproving(err error) bool {
 	return errors.Is(err, ErrSubmissionNotImproving)
 }
@@ -193,17 +200,39 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 		return nil, nil, err
 	}
 
+	if s.proofStore == nil {
+		return nil, nil, fmt.Errorf("proof storage is not configured")
+	}
+
 	if err := s.store.CreatePBSubmission(ctx, submission); err != nil {
 		return nil, nil, err
 	}
 
+	// Copy the proof to durable storage now. Discord attachment links expire
+	// after about a day, and a review can take longer than that.
+	proofURL, err := s.proofStore.PersistFromURL(ctx, submission.ID, input.ProofURL)
+	if err != nil {
+		s.abandonSubmission(ctx, submission.ID)
+		return nil, nil, fmt.Errorf("could not save your proof image, please try again (%w)", err)
+	}
+	if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, now); err != nil {
+		s.abandonSubmission(ctx, submission.ID)
+		return nil, nil, fmt.Errorf("failed to save proof url: %w", err)
+	}
+	submission.ProofURL = proofURL
+
 	embed := s.buildSubmissionProofEmbed(submission, category)
 	msg, err := s.session.ChannelMessageSendEmbed(guild.PbProofsChannelID, embed)
 	if err != nil {
+		s.abandonSubmission(ctx, submission.ID)
 		return nil, nil, fmt.Errorf("failed to post proof for review: %w", err)
 	}
 
 	if err := s.store.UpdatePBSubmissionProofMessageID(ctx, submission.ID, msg.ID, now); err != nil {
+		s.abandonSubmission(ctx, submission.ID)
+		if delErr := s.session.ChannelMessageDelete(guild.PbProofsChannelID, msg.ID); delErr != nil && s.logger != nil {
+			s.logger.Printf("failed to delete orphaned pb proof message %s: %v", msg.ID, delErr)
+		}
 		return nil, nil, fmt.Errorf("failed to save proof message id: %w", err)
 	}
 
@@ -231,10 +260,18 @@ func (s *PBService) PendingProofSubmissionForReaction(ctx context.Context, guild
 	return submission, true
 }
 
+// HandleApproval approves the pending submission behind proofMessageID and
+// makes it the user's PB. Approval and the record update happen in one
+// transaction: if the time no longer beats the current PB, nothing changes
+// and the submission stays pending so it can be rejected.
 func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*PBModerationResult, error) {
 	submission, err := s.store.GetPendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err
+	}
+
+	if reviewerDiscordID == submission.DiscordUserID {
+		return nil, ErrSelfApproval
 	}
 
 	if submission.TimeText == nil || submission.TimeCentiseconds == nil {
@@ -254,17 +291,20 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 		return nil, fmt.Errorf("failed to load existing pb record: %w", err)
 	}
 
-	proofURL, err := s.proofStore.PersistFromURL(ctx, submission.ID, submission.ProofURL)
-	if err != nil {
-		return nil, err
+	proofURL := submission.ProofURL
+	if !s.proofStore.Owns(proofURL) {
+		// Submitted before proofs were copied at submit time: copy it now,
+		// and keep the copy even if this approval does not go through.
+		proofURL, err = s.proofStore.PersistFromURL(ctx, submission.ID, submission.ProofURL)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, time.Now().UTC()); err != nil {
+			return nil, fmt.Errorf("failed to save proof url: %w", err)
+		}
 	}
 
 	now := time.Now().UTC()
-	if err := s.store.ApprovePBSubmission(ctx, submission.ID, reviewerDiscordID, now); err != nil {
-		s.rollbackUploadedProof(ctx, submission.ID)
-		return nil, err
-	}
-
 	record := &database.PBRecord{
 		GuildID:           submission.GuildID,
 		CategorySlug:      submission.CategorySlug,
@@ -277,14 +317,11 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 		UpdatedAt:         now,
 		CreatedAt:         now,
 	}
-	improved, err := s.store.UpsertPBRecordIfBetter(ctx, record)
-	if err != nil {
-		s.rollbackUploadedProof(ctx, submission.ID)
-		return nil, fmt.Errorf("failed to update pb record: %w", err)
-	}
-	if !improved {
-		s.rollbackUploadedProof(ctx, submission.ID)
-		return nil, fmt.Errorf("%w: submission is no longer improving; reject it", ErrSubmissionNotImproving)
+	if err := s.store.ApprovePBSubmissionWithRecord(ctx, submission.ID, reviewerDiscordID, now, record); err != nil {
+		if errors.Is(err, database.ErrPBRecordNotImproved) {
+			return nil, fmt.Errorf("%w: submission is no longer improving; reject it", ErrSubmissionNotImproving)
+		}
+		return nil, err
 	}
 
 	if existing != nil {
@@ -324,6 +361,15 @@ func (s *PBService) validateImprovingSubmission(ctx context.Context, guildID, ca
 	return nil
 }
 
+// abandonSubmission closes a submission that could not be fully set up, so
+// it never lingers as pending, and removes any proof already uploaded for it.
+func (s *PBService) abandonSubmission(ctx context.Context, submissionID int64) {
+	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, time.Now().UTC()); err != nil && s.logger != nil {
+		s.logger.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
+	}
+	s.rollbackUploadedProof(ctx, submissionID)
+}
+
 func (s *PBService) rollbackUploadedProof(ctx context.Context, submissionID int64) {
 	if s.proofStore == nil {
 		return
@@ -341,6 +387,8 @@ func (s *PBService) HandleRejection(ctx context.Context, guildID, proofMessageID
 	if err := s.store.RejectPBSubmission(ctx, submission.ID, reviewerDiscordID, time.Now().UTC()); err != nil {
 		return nil, err
 	}
+	// The proof was copied to storage at submit time; a rejected PB no longer needs it.
+	s.rollbackUploadedProof(ctx, submission.ID)
 	return submission, nil
 }
 

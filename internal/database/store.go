@@ -13,6 +13,9 @@ var (
 	ErrNoActiveEvent          = errors.New("no active event found")
 	ErrPBSubmissionNotPending = errors.New("pb submission is not pending")
 	ErrPBRecordNotFound       = errors.New("pb record not found")
+	// ErrPBRecordNotImproved is returned when an approved time is not faster
+	// than the PB already on record.
+	ErrPBRecordNotImproved = errors.New("pb record not improved")
 )
 
 type Guild struct {
@@ -219,6 +222,8 @@ type Store interface {
 	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
 	GetPendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*PBSubmission, error)
 	ApprovePBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
+	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *PBRecord) error
+	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
 	RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
 	UpsertPBRecordIfBetter(ctx context.Context, record *PBRecord) (bool, error)
 	GetPBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*PBRecord, error)

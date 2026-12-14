@@ -273,6 +273,12 @@ func (m *mockPBStore) RejectPBSubmission(context.Context, int64, string, time.Ti
 func (m *mockPBStore) UpsertPBRecordIfBetter(context.Context, *database.PBRecord) (bool, error) {
 	return false, fmt.Errorf("not implemented")
 }
+func (m *mockPBStore) ApprovePBSubmissionWithRecord(context.Context, int64, string, time.Time, *database.PBRecord) error {
+	return fmt.Errorf("not implemented")
+}
+func (m *mockPBStore) UpdatePBSubmissionProofURL(context.Context, int64, string, time.Time) error {
+	return fmt.Errorf("not implemented")
+}
 func (m *mockPBStore) GetPBRecordByUserAndCategory(context.Context, string, string, string) (*database.PBRecord, error) {
 	return nil, database.ErrPBRecordNotFound
 }
@@ -543,10 +549,18 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 type mockProofStore struct {
 	persistURL string
 	persistErr error
+	persisted  []int64
 	deleted    []int64
 }
 
+const mockProofBaseURL = "https://proof.example/"
+
+func (m *mockProofStore) Owns(proofURL string) bool {
+	return strings.HasPrefix(proofURL, mockProofBaseURL)
+}
+
 func (m *mockProofStore) PersistFromURL(_ context.Context, submissionID int64, _ string) (string, error) {
+	m.persisted = append(m.persisted, submissionID)
 	if m.persistErr != nil {
 		return "", m.persistErr
 	}
@@ -565,9 +579,35 @@ type approvalMockStore struct {
 	mockPBStore
 	pending      *database.PBSubmission
 	existing     *database.PBRecord
+	approveErr   error // returned by ApprovePBSubmissionWithRecord
 	approved     bool
 	upsertRecord *database.PBRecord
 	upsertCalled bool
+	proofURLs    map[int64]string // UpdatePBSubmissionProofURL calls
+	rejected     bool
+}
+
+func (m *approvalMockStore) ApprovePBSubmissionWithRecord(_ context.Context, _ int64, _ string, _ time.Time, record *database.PBRecord) error {
+	m.upsertCalled = true
+	m.upsertRecord = record
+	if m.approveErr != nil {
+		return m.approveErr
+	}
+	m.approved = true
+	return nil
+}
+
+func (m *approvalMockStore) UpdatePBSubmissionProofURL(_ context.Context, id int64, proofURL string, _ time.Time) error {
+	if m.proofURLs == nil {
+		m.proofURLs = map[int64]string{}
+	}
+	m.proofURLs[id] = proofURL
+	return nil
+}
+
+func (m *approvalMockStore) RejectPBSubmission(context.Context, int64, string, time.Time) error {
+	m.rejected = true
+	return nil
 }
 
 func (m *approvalMockStore) GetPendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {

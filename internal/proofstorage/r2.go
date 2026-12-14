@@ -142,6 +142,13 @@ var minPNG = []byte{
 	0x42, 0x60, 0x82,
 }
 
+// Owns reports whether proofURL points at an object under this store's
+// public base URL.
+func (s *R2Store) Owns(proofURL string) bool {
+	base := strings.TrimRight(s.publicBaseURL, "/")
+	return base != "" && strings.HasPrefix(proofURL, base+"/")
+}
+
 func (s *R2Store) DeleteBySubmissionID(ctx context.Context, submissionID int64) error {
 	prefix := fmt.Sprintf("%d.", submissionID)
 	paginator := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{

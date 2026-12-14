@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -188,6 +189,9 @@ func (s *SQLiteStore) updatePBSubmissionStatus(ctx context.Context, submissionID
 	return nil
 }
 
+// UpsertPBRecordIfBetter saves record if the user has no record for the
+// category yet, or if record is strictly faster than the stored one. It
+// reports whether the stored record changed.
 func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBRecord) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -195,25 +199,79 @@ func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBReco
 	}
 	defer tx.Rollback()
 
+	improved, err := upsertPBRecordIfBetterTx(ctx, tx, record)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("failed to commit pb record: %w", err)
+	}
+	return improved, nil
+}
+
+// ApprovePBSubmissionWithRecord marks a pending submission as accepted and
+// saves record as the user's new PB in a single transaction, so the two can
+// never disagree. If record is not faster than the stored PB, nothing is
+// written, the submission stays pending (it can still be rejected), and an
+// error wrapping ErrPBRecordNotImproved is returned. If the submission is no
+// longer pending, ErrPBSubmissionNotPending is returned.
+func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *PBRecord) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin pb approval transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
+		UPDATE pb_submissions
+		SET status = ?, reviewed_by_discord_id = ?, reviewed_at = ?, updated_at = ?
+		WHERE id = ? AND status = ?`,
+		pbSubmissionStatusAccepted, reviewerDiscordID, reviewedAt, reviewedAt,
+		submissionID, pbSubmissionStatusPending,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to approve pb submission: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to read pb approval rows: %w", err)
+	}
+	if rows == 0 {
+		return ErrPBSubmissionNotPending
+	}
+
+	improved, err := upsertPBRecordIfBetterTx(ctx, tx, record)
+	if err != nil {
+		return err
+	}
+	if !improved {
+		return fmt.Errorf("pb submission %d: %w", submissionID, ErrPBRecordNotImproved)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit pb approval: %w", err)
+	}
+	return nil
+}
+
+// upsertPBRecordIfBetterTx is UpsertPBRecordIfBetter inside a caller-owned
+// transaction. It never commits or rolls back tx.
+func upsertPBRecordIfBetterTx(ctx context.Context, tx *sql.Tx, record *PBRecord) (bool, error) {
 	var existingID int64
 	var existingTimeCS int64
 	query := `
 		SELECT id, time_centiseconds
 		FROM pb_records
 		WHERE guild_id = ? AND category_slug = ? AND discord_user_id = ?`
-	err = tx.QueryRowContext(ctx, query, record.GuildID, record.CategorySlug, record.DiscordUserID).
+	err := tx.QueryRowContext(ctx, query, record.GuildID, record.CategorySlug, record.DiscordUserID).
 		Scan(&existingID, &existingTimeCS)
-	if err != nil && err != sql.ErrNoRows {
-		return false, fmt.Errorf("failed to query existing pb record: %w", err)
-	}
-
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		insertQuery := `
 			INSERT INTO pb_records (
 				guild_id, category_slug, discord_user_id, display_name,
 				time_text, time_centiseconds, proof_submission_id, proof_url, updated_at, created_at
 			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-		_, err = tx.ExecContext(
+		if _, err := tx.ExecContext(
 			ctx,
 			insertQuery,
 			record.GuildID,
@@ -226,20 +284,16 @@ func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBReco
 			record.ProofURL,
 			record.UpdatedAt,
 			record.CreatedAt,
-		)
-		if err != nil {
+		); err != nil {
 			return false, fmt.Errorf("failed to insert pb record: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return false, fmt.Errorf("failed to commit inserted pb record: %w", err)
 		}
 		return true, nil
 	}
+	if err != nil {
+		return false, fmt.Errorf("failed to query existing pb record: %w", err)
+	}
 
 	if existingTimeCS <= record.TimeCentiseconds {
-		if err := tx.Commit(); err != nil {
-			return false, fmt.Errorf("failed to commit unchanged pb record: %w", err)
-		}
 		return false, nil
 	}
 
@@ -261,10 +315,20 @@ func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBReco
 	); err != nil {
 		return false, fmt.Errorf("failed to update pb record: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("failed to commit updated pb record: %w", err)
-	}
 	return true, nil
+}
+
+// UpdatePBSubmissionProofURL replaces a submission's proof link, e.g. with
+// the durable R2 copy of the image.
+func (s *SQLiteStore) UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error {
+	query := `
+		UPDATE pb_submissions
+		SET proof_url = ?, updated_at = ?
+		WHERE id = ?`
+	if _, err := s.db.ExecContext(ctx, query, proofURL, updatedAt, submissionID); err != nil {
+		return fmt.Errorf("failed to update pb proof url: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLiteStore) GetPBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*PBRecord, error) {
