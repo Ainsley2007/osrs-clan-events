@@ -27,7 +27,7 @@ func (s *activeEventsStore) GetAllActiveEvents(context.Context) ([]*database.Eve
 // cancelled, like a slow, rate-limited hiscores fetch.
 type blockingSnapshotService struct {
 	*mockCompletionSnapshotService
-	onStart  func()    // optional; runs when the refresh begins
+	onStart  func() // optional; runs when the refresh begins
 	started  chan struct{}
 	once     sync.Once
 	returned atomic.Bool
