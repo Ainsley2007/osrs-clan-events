@@ -14,12 +14,14 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// LeaderboardService renders the weekly and overall BOTW and SOTW leaderboards.
 type LeaderboardService struct {
 	store   LeaderboardStore
 	session *discordgo.Session
 	logger  Logger
 }
 
+// NewLeaderboardService returns a LeaderboardService.
 func NewLeaderboardService(store LeaderboardStore, session *discordgo.Session, logger Logger) *LeaderboardService {
 	return &LeaderboardService{
 		store:   store,
@@ -50,6 +52,7 @@ func formatAmountM(gp int64) string {
 	return fmt.Sprintf("%gm", millions)
 }
 
+// LeaderboardEntry is one participant's row on a leaderboard.
 type LeaderboardEntry struct {
 	DiscordID    string
 	DiscordName  string
@@ -60,11 +63,14 @@ type LeaderboardEntry struct {
 	CurrentRank  int
 }
 
+// AccountContribution is one account's share of a participant's gain.
 type AccountContribution struct {
 	RSN  string
 	Gain int64
 }
 
+// UpdateWeeklyLeaderboard redraws the leaderboard for the running event of
+// the given type.
 func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
@@ -102,6 +108,7 @@ func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildI
 	return nil
 }
 
+// RefreshLeaderboards redraws all four leaderboards, logging any failures.
 func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID string) {
 	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, "botw"); err != nil {
 		s.logger.Printf("Failed to update BOTW weekly leaderboard: %v", err)
@@ -117,6 +124,8 @@ func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID st
 	}
 }
 
+// UpdateOverallLeaderboard redraws the all-time points leaderboard for the
+// given event type.
 func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {

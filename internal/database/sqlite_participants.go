@@ -7,6 +7,7 @@ import (
 	"fmt"
 )
 
+// SaveParticipant inserts a participant or overwrites its point totals.
 func (s *SQLiteStore) SaveParticipant(ctx context.Context, p *Participant) error {
 	query := `INSERT INTO participants (discord_user_id, guild_id, total_points_botw, total_points_sotw)
 		VALUES (?, ?, ?, ?)
@@ -51,6 +52,7 @@ func (s *SQLiteStore) Participant(ctx context.Context, discordUserID, guildID st
 	return &p, nil
 }
 
+// ParticipantsByGuild returns a guild's participants.
 func (s *SQLiteStore) ParticipantsByGuild(ctx context.Context, guildID string) ([]*Participant, error) {
 	query := `SELECT discord_user_id, guild_id, total_points_botw, total_points_sotw
 		FROM participants WHERE guild_id = ?`
@@ -70,12 +72,15 @@ func (s *SQLiteStore) ParticipantsByGuild(ctx context.Context, guildID string) (
 	return participants, rows.Err()
 }
 
+// DeleteParticipant removes a participant from a guild.
 func (s *SQLiteStore) DeleteParticipant(ctx context.Context, discordUserID, guildID string) error {
 	query := `DELETE FROM participants WHERE discord_user_id = ? AND guild_id = ?`
 	_, err := s.db.ExecContext(ctx, query, discordUserID, guildID)
 	return err
 }
 
+// TotalGainedByParticipant returns each participant's summed gains over the
+// guild's finished events of the given type, keyed by Discord user ID.
 func (s *SQLiteStore) TotalGainedByParticipant(ctx context.Context, guildID, eventType string) (map[string]int64, error) {
 	query := `SELECT p.discord_user_id, SUM(s.current_value - s.start_value) AS total_gained
 		FROM participants p

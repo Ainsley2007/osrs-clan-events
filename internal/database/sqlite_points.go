@@ -6,6 +6,8 @@ import (
 	"fmt"
 )
 
+// UpdateParticipantPoints adds each update's points to the participant's
+// totals, all in one transaction.
 func (s *SQLiteStore) UpdateParticipantPoints(ctx context.Context, updates []*ParticipantPointUpdate) error {
 	if len(updates) == 0 {
 		return nil

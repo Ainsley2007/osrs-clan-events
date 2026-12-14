@@ -11,7 +11,10 @@ import (
 )
 
 const (
-	QuickLinksEmbedTitle      = "Quick Links"
+	// QuickLinksEmbedTitle is the title of the PB quick-links message.
+	QuickLinksEmbedTitle = "Quick Links"
+	// QuickLinksStateGroupName is the group name under which the quick-links
+	// message is stored with the leaderboard group messages.
 	QuickLinksStateGroupName  = "__quick_links__"
 	quickLinksHiddenFieldName = "\u200b"
 )

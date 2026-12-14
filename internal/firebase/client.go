@@ -1,3 +1,4 @@
+// Package firebase reads the BOTW and SOTW pools from Firebase Remote Config.
 package firebase
 
 import (
@@ -9,10 +10,12 @@ import (
 	firebase "firebase.google.com/go/v4"
 )
 
+// Client is a Firebase app.
 type Client struct {
 	App *firebase.App
 }
 
+// New initializes Firebase using the service-account key in credentialsFile.
 func New(ctx context.Context, credentialsFile string) (*Client, error) {
 	projectID, err := extractProjectIDFromFile(credentialsFile)
 	if err != nil {
@@ -56,6 +59,7 @@ func extractProjectIDFromFile(credentialsFile string) (string, error) {
 	return creds.ProjectID, nil
 }
 
+// RemoteConfig returns a client for the app's Remote Config.
 func (c *Client) RemoteConfig(ctx context.Context) (*RemoteConfigClient, error) {
 	return NewRemoteConfigClient(ctx, c.App)
 }

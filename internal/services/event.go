@@ -15,6 +15,7 @@ import (
 	"osrs-events/internal/osrs"
 )
 
+// EventService starts and completes BOTW and SOTW events.
 type EventService struct {
 	store           EventStore
 	snapshotService SnapshotManager
@@ -22,6 +23,7 @@ type EventService struct {
 	logger          Logger
 }
 
+// NewEventService returns an EventService.
 func NewEventService(store EventStore, snapshotService SnapshotManager, configProvider OSRSConfigProvider, logger Logger) *EventService {
 	return &EventService{
 		store:           store,
@@ -33,12 +35,14 @@ func NewEventService(store EventStore, snapshotService SnapshotManager, configPr
 
 const recentEventsWeightWindow = 52 // 52 weeks in a year
 
+// StartEventResult describes a newly started event.
 type StartEventResult struct {
 	Event          *database.Event
 	MetricName     string
 	SnapshotResult *InitialSnapshotResult
 }
 
+// StartBOTW picks a boss and starts a Boss of the Week event.
 func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
 	event, metricName, err := s.prepareBOTWEvent(ctx, guildID, startTime)
 	if err != nil {
@@ -106,6 +110,7 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	return event, bossConfig.Name, nil
 }
 
+// StartSOTW picks a skill and starts a Skill of the Week event.
 func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
 	event, metricName, err := s.prepareSOTWEvent(ctx, guildID, startTime)
 	if err != nil {
@@ -181,6 +186,7 @@ func (s *EventService) createSnapshotsIfStarted(ctx context.Context, event *data
 	return result, nil
 }
 
+// IsEventRunning reports whether the guild has an active event of the given type.
 func (s *EventService) IsEventRunning(ctx context.Context, guildID, eventType string) (bool, error) {
 	event, err := s.store.ActiveEvent(ctx, guildID, eventType)
 	if err != nil {
@@ -193,6 +199,7 @@ func (s *EventService) IsEventRunning(ctx context.Context, guildID, eventType st
 	return time.Now().UTC().Before(event.EndTime.UTC()), nil
 }
 
+// CreateEvent saves a new event.
 func (s *EventService) CreateEvent(ctx context.Context, event *database.Event) error {
 	// Events run for exactly 7 days (± a few seconds for processing)
 	event.EndTime = event.StartTime.Add(7 * 24 * time.Hour)
@@ -200,18 +207,22 @@ func (s *EventService) CreateEvent(ctx context.Context, event *database.Event) e
 	return s.store.CreateEvent(ctx, event)
 }
 
+// ActiveEvent returns the guild's running event of the given type.
 func (s *EventService) ActiveEvent(ctx context.Context, guildID, eventType string) (*database.Event, error) {
 	return s.store.ActiveEvent(ctx, guildID, eventType)
 }
 
+// ActiveEvents returns the guild's running events of the given type.
 func (s *EventService) ActiveEvents(ctx context.Context, guildID, eventType string) ([]*database.Event, error) {
 	return s.store.ActiveEvents(ctx, guildID, eventType)
 }
 
+// NextWeekNumber returns one more than the highest week number used by the
+// guild's events of the given type.
 func (s *EventService) NextWeekNumber(ctx context.Context, guildID, eventType string) (int, error) {
 	events, err := s.store.AllEventsByGuildAndType(ctx, guildID, eventType)
 	if err != nil {
-		return 1, nil
+		return 0, fmt.Errorf("list %s events: %w", eventType, err)
 	}
 
 	maxWeek := 0
@@ -224,6 +235,7 @@ func (s *EventService) NextWeekNumber(ctx context.Context, guildID, eventType st
 	return maxWeek + 1, nil
 }
 
+// CompleteEvent takes final snapshots, awards points and ends the event.
 func (s *EventService) CompleteEvent(ctx context.Context, event *database.Event) error {
 	_, err := s.snapshotService.UpdateSnapshotsForEvent(ctx, event)
 	if err != nil {

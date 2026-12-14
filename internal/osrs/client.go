@@ -1,3 +1,4 @@
+// Package osrs is a client for the Old School RuneScape hiscores API.
 package osrs
 
 import (
@@ -12,6 +13,7 @@ import (
 	"time"
 )
 
+// Client fetches player stats from the OSRS hiscores, rate limited.
 type Client struct {
 	httpClient   *http.Client
 	rateLimiter  *RateLimiter
@@ -19,6 +21,7 @@ type Client struct {
 	retryBackoff time.Duration
 }
 
+// NewClient returns a Client.
 func NewClient() *Client {
 	return &Client{
 		httpClient: &http.Client{
@@ -116,6 +119,8 @@ func sanitizeErrorMessage(body []byte, statusCode int) string {
 	return bodyStr
 }
 
+// PlayerStats returns rsn's skills and activity scores. It returns a
+// *PlayerNotFoundError if the player is not on the hiscores.
 func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, error) {
 	requestURL := fmt.Sprintf("%s/index_lite.json?player=%s", c.baseURL, url.QueryEscape(rsn))
 
@@ -194,6 +199,7 @@ func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, err
 	return nil, lastErr
 }
 
+// PlayerExists reports whether rsn is on the hiscores.
 func (c *Client) PlayerExists(ctx context.Context, rsn string) (bool, error) {
 	_, err := c.PlayerStats(ctx, rsn)
 	if err != nil {

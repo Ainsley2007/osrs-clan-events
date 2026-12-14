@@ -10,10 +10,12 @@ import (
 	"firebase.google.com/go/v4/remoteconfig"
 )
 
+// RemoteConfigClient reads the event pools from Firebase Remote Config.
 type RemoteConfigClient struct {
 	client *remoteconfig.Client
 }
 
+// NewRemoteConfigClient returns a RemoteConfigClient for app.
 func NewRemoteConfigClient(ctx context.Context, app *firebase.App) (*RemoteConfigClient, error) {
 	client, err := app.RemoteConfig(ctx)
 	if err != nil {
@@ -25,6 +27,7 @@ func NewRemoteConfigClient(ctx context.Context, app *firebase.App) (*RemoteConfi
 	}, nil
 }
 
+// FetchOSRSConfig fetches the current boss and skill pools.
 func (rc *RemoteConfigClient) FetchOSRSConfig(ctx context.Context) (*OSRSConfig, error) {
 	template, err := rc.client.GetServerTemplate(ctx, nil)
 	if err != nil {

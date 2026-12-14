@@ -5,6 +5,7 @@ import (
 	"fmt"
 )
 
+// SaveDonation inserts a donation and sets its ID.
 func (s *SQLiteStore) SaveDonation(ctx context.Context, donation *Donation) error {
 	query := `INSERT INTO donations (guild_id, discord_user_id, amount, created_at, created_by)
 		VALUES (?, ?, ?, ?, ?)`
@@ -25,6 +26,7 @@ func (s *SQLiteStore) SaveDonation(ctx context.Context, donation *Donation) erro
 	return nil
 }
 
+// DonationsByGuild returns a guild's donations.
 func (s *SQLiteStore) DonationsByGuild(ctx context.Context, guildID string) ([]*Donation, error) {
 	query := `SELECT id, guild_id, discord_user_id, amount, created_at, created_by
 		FROM donations WHERE guild_id = ? ORDER BY created_at DESC`
@@ -48,6 +50,7 @@ func (s *SQLiteStore) DonationsByGuild(ctx context.Context, guildID string) ([]*
 	return donations, rows.Err()
 }
 
+// TotalDonatedByUser returns the sum of a user's donations in a guild.
 func (s *SQLiteStore) TotalDonatedByUser(ctx context.Context, guildID, discordUserID string) (int64, error) {
 	query := `SELECT COALESCE(SUM(amount), 0) FROM donations WHERE guild_id = ? AND discord_user_id = ?`
 
@@ -60,6 +63,7 @@ func (s *SQLiteStore) TotalDonatedByUser(ctx context.Context, guildID, discordUs
 	return total, nil
 }
 
+// SaveDonationSpending inserts a spending entry and sets its ID.
 func (s *SQLiteStore) SaveDonationSpending(ctx context.Context, spending *DonationSpending) error {
 	query := `INSERT INTO donation_spending (guild_id, amount, description, created_at, created_by)
 		VALUES (?, ?, ?, ?, ?)`
@@ -80,6 +84,7 @@ func (s *SQLiteStore) SaveDonationSpending(ctx context.Context, spending *Donati
 	return nil
 }
 
+// TotalSpent returns the sum of a guild's spending entries.
 func (s *SQLiteStore) TotalSpent(ctx context.Context, guildID string) (int64, error) {
 	query := `SELECT COALESCE(SUM(amount), 0) FROM donation_spending WHERE guild_id = ?`
 
@@ -92,6 +97,7 @@ func (s *SQLiteStore) TotalSpent(ctx context.Context, guildID string) (int64, er
 	return total, nil
 }
 
+// UpdateDonationChannel sets the channel that shows the donation leaderboard.
 func (s *SQLiteStore) UpdateDonationChannel(ctx context.Context, guildID, channelID string) error {
 	guild, err := s.Guild(ctx, guildID)
 	if err != nil {
@@ -102,6 +108,7 @@ func (s *SQLiteStore) UpdateDonationChannel(ctx context.Context, guildID, channe
 	return s.SaveGuild(ctx, guild)
 }
 
+// UpdateDonationMessageID sets the message that shows the donation leaderboard.
 func (s *SQLiteStore) UpdateDonationMessageID(ctx context.Context, guildID, messageID string) error {
 	guild, err := s.Guild(ctx, guildID)
 	if err != nil {

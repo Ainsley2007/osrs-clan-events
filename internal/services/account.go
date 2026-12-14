@@ -10,6 +10,8 @@ import (
 	"osrs-events/internal/database"
 )
 
+// AccountService links OSRS accounts to Discord users and keeps their
+// event snapshots in step.
 type AccountService struct {
 	store              AccountStore
 	snapshotService    *SnapshotService
@@ -17,6 +19,7 @@ type AccountService struct {
 	logger             Logger
 }
 
+// NewAccountService returns an AccountService.
 func NewAccountService(store AccountStore, snapshotService *SnapshotService, leaderboardService *LeaderboardService, logger Logger) *AccountService {
 	return &AccountService{
 		store:              store,
@@ -31,6 +34,8 @@ type AddAccountResult struct {
 	JoinedGuild bool // true if account already existed and user was added as participant to this guild
 }
 
+// AddAccount links rsn to a Discord user in a guild and snapshots it for
+// any running events.
 func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID, rsn string) (*AddAccountResult, error) {
 	rsn = strings.TrimSpace(rsn)
 	if rsn == "" {
@@ -128,6 +133,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 	return nil
 }
 
+// RemoveAccount unlinks rsn from a Discord user.
 func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guildID, rsn string) error {
 	rsn = strings.TrimSpace(rsn)
 	if rsn == "" {
@@ -151,6 +157,7 @@ func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guild
 	return nil
 }
 
+// RenameAccount changes a linked account's RSN and re-snapshots it.
 func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guildID, oldRSN, newRSN string) error {
 	oldRSN = strings.TrimSpace(oldRSN)
 	newRSN = strings.TrimSpace(newRSN)
@@ -181,6 +188,7 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	return nil
 }
 
+// TrackedAccounts returns the accounts linked to a Discord user.
 func (s *AccountService) TrackedAccounts(ctx context.Context, discordUserID string) ([]*database.Account, error) {
 	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil {
@@ -189,6 +197,8 @@ func (s *AccountService) TrackedAccounts(ctx context.Context, discordUserID stri
 	return accounts, nil
 }
 
+// ExitCompetition deletes all of a user's accounts and removes them as a
+// participant in the guild.
 func (s *AccountService) ExitCompetition(ctx context.Context, discordUserID, guildID string) error {
 	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil {

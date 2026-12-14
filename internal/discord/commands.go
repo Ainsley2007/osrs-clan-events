@@ -2,6 +2,7 @@ package discord
 
 import "github.com/bwmarrin/discordgo"
 
+// Command pairs a slash command's definition with its handler.
 type Command struct {
 	Definition *discordgo.ApplicationCommand
 	Handler    func(s *discordgo.Session, i *discordgo.InteractionCreate)

@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// UpsertMissingAccountNotificationFailure records a failed hiscore lookup,
+// updating the account's open notification or creating one.
 func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Context, notification *MissingAccountNotification) error {
 	updateQuery := `
 		UPDATE missing_account_notifications
@@ -56,6 +58,8 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 	return nil
 }
 
+// PendingMissingAccountNotifications returns open notifications whose owner
+// has not been sent a DM yet.
 func (s *SQLiteStore) PendingMissingAccountNotifications(ctx context.Context) ([]*MissingAccountNotification, error) {
 	query := `
 		SELECT id, account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at, dm_sent_at, resolved_at
@@ -81,6 +85,7 @@ func (s *SQLiteStore) PendingMissingAccountNotifications(ctx context.Context) ([
 	return result, rows.Err()
 }
 
+// MarkMissingAccountNotificationDMSent records that the owner was sent a DM.
 func (s *SQLiteStore) MarkMissingAccountNotificationDMSent(ctx context.Context, notificationID int64, sentAt time.Time) error {
 	query := `
 		UPDATE missing_account_notifications
@@ -92,6 +97,7 @@ func (s *SQLiteStore) MarkMissingAccountNotificationDMSent(ctx context.Context, 
 	return nil
 }
 
+// ResolveMissingAccountNotification closes a notification once the account is found again.
 func (s *SQLiteStore) ResolveMissingAccountNotification(ctx context.Context, accountID int64, guildID string, resolvedAt time.Time) error {
 	query := `
 		UPDATE missing_account_notifications
@@ -103,6 +109,7 @@ func (s *SQLiteStore) ResolveMissingAccountNotification(ctx context.Context, acc
 	return nil
 }
 
+// UnresolvedMissingAccountNotificationsByGuild returns a guild's open notifications.
 func (s *SQLiteStore) UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*MissingAccountNotification, error) {
 	query := `
 		SELECT id, account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at, dm_sent_at, resolved_at
@@ -128,6 +135,8 @@ func (s *SQLiteStore) UnresolvedMissingAccountNotificationsByGuild(ctx context.C
 	return result, rows.Err()
 }
 
+// ShouldSendMissingAccountWeeklySummary reports whether the guild's weekly
+// summary has not been sent for weekKey yet.
 func (s *SQLiteStore) ShouldSendMissingAccountWeeklySummary(ctx context.Context, guildID, weekKey string) (bool, error) {
 	var lastSentWeek string
 	query := `SELECT last_sent_week FROM missing_account_weekly_summaries WHERE guild_id = ?`
@@ -141,6 +150,7 @@ func (s *SQLiteStore) ShouldSendMissingAccountWeeklySummary(ctx context.Context,
 	return lastSentWeek != weekKey, nil
 }
 
+// MarkMissingAccountWeeklySummarySent records that the summary for weekKey was sent.
 func (s *SQLiteStore) MarkMissingAccountWeeklySummarySent(ctx context.Context, guildID, weekKey string, sentAt time.Time) error {
 	query := `
 		INSERT INTO missing_account_weekly_summaries(guild_id, last_sent_week, last_sent_at)

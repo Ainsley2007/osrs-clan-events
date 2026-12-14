@@ -11,12 +11,15 @@ import (
 	"osrs-events/internal/osrs"
 )
 
+// SnapshotService records accounts' KC and XP from the OSRS hiscores and
+// awards points when events end.
 type SnapshotService struct {
 	store      SnapshotStore
 	osrsClient *osrs.Client
 	logger     Logger
 }
 
+// NewSnapshotService returns a SnapshotService.
 func NewSnapshotService(store SnapshotStore, osrsClient *osrs.Client, logger Logger) *SnapshotService {
 	return &SnapshotService{
 		store:      store,
@@ -25,12 +28,15 @@ func NewSnapshotService(store SnapshotStore, osrsClient *osrs.Client, logger Log
 	}
 }
 
+// InitialSnapshotResult reports how creating an event's starting snapshots went.
 type InitialSnapshotResult struct {
 	SuccessCount int
 	FailedRSNs   []string
 	Duration     time.Duration
 }
 
+// CreateInitialSnapshots is CreateInitialSnapshotsWithResult returning only
+// the number of accounts snapshotted.
 func (s *SnapshotService) CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName, metricType string) (int, error) {
 	result, err := s.CreateInitialSnapshotsWithResult(ctx, eventID, guildID, metricName, metricType)
 	if err != nil {
@@ -39,6 +45,8 @@ func (s *SnapshotService) CreateInitialSnapshots(ctx context.Context, eventID in
 	return result.SuccessCount, nil
 }
 
+// CreateInitialSnapshotsWithResult records the starting value of the metric
+// for every account in the guild.
 func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName, metricType string) (*InitialSnapshotResult, error) {
 	startTime := time.Now()
 	accounts, err := s.store.AccountsByGuild(ctx, guildID)
@@ -97,6 +105,7 @@ func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, 
 	}, nil
 }
 
+// CreateSnapshotForAccount records one account's starting value for an event.
 func (s *SnapshotService) CreateSnapshotForAccount(ctx context.Context, event *database.Event, account *database.Account) error {
 	existingSnapshot, err := s.store.Snapshot(ctx, event.ID, account.ID)
 	if err == nil && existingSnapshot != nil {
@@ -166,6 +175,7 @@ func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events 
 	return nil
 }
 
+// UpdateSnapshotForAccount refreshes one account's current value for an event.
 func (s *SnapshotService) UpdateSnapshotForAccount(ctx context.Context, event *database.Event, account *database.Account, snapshot *database.Snapshot) error {
 	currentValue, err := s.fetchMetricValueForEvent(ctx, account.RSN, event)
 	if err != nil {
@@ -263,6 +273,7 @@ func (s *SnapshotService) fetchMetricValueForEvent(ctx context.Context, rsn stri
 	return 0, fmt.Errorf("invalid event type: %s", event.Type)
 }
 
+// FailedAccountUpdate is an account whose hiscores could not be fetched.
 type FailedAccountUpdate struct {
 	AccountID     int64
 	DiscordUserID string
@@ -271,6 +282,7 @@ type FailedAccountUpdate struct {
 	Error         error
 }
 
+// SuccessfulAccountUpdate is an account whose snapshot was refreshed.
 type SuccessfulAccountUpdate struct {
 	AccountID     int64
 	DiscordUserID string
@@ -278,6 +290,7 @@ type SuccessfulAccountUpdate struct {
 	GuildID       string
 }
 
+// CountSnapshotsForEvent returns how many snapshots an event has.
 func (s *SnapshotService) CountSnapshotsForEvent(ctx context.Context, eventID int64) (int, error) {
 	snapshots, err := s.store.SnapshotsWithAccounts(ctx, eventID)
 	if err != nil {
@@ -286,6 +299,8 @@ func (s *SnapshotService) CountSnapshotsForEvent(ctx context.Context, eventID in
 	return len(snapshots), nil
 }
 
+// UpdateSnapshotsForEvent refreshes every snapshot of an event and returns
+// the accounts that failed.
 func (s *SnapshotService) UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error) {
 	snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
 	if err != nil {
@@ -347,6 +362,8 @@ func (s *SnapshotService) UpdateSnapshotsForEvents(ctx context.Context, events [
 	return result.FailedUpdates, nil
 }
 
+// UpdateSnapshotsForEventsWithResult refreshes the snapshots of several
+// events, fetching each account's hiscores once.
 func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*UpdateSnapshotsForEventsResult, error) {
 	startTime := time.Now()
 	if len(events) == 0 {
@@ -607,6 +624,8 @@ func (s *SnapshotService) extractMetricValueFromStats(stats *osrs.PlayerStats, e
 	return 0, fmt.Errorf("invalid event type: %s", event.Type)
 }
 
+// CalculateAndAwardPoints converts each participant's gain in the event
+// into points and adds them to their totals.
 func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *database.Event) error {
 	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
 	if err != nil {

@@ -9,6 +9,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// SQLiteStore is the bot's persistence layer, backed by a SQLite database.
+// It is safe for concurrent use.
 type SQLiteStore struct {
 	db *sql.DB
 }
@@ -703,6 +705,7 @@ func (s *SQLiteStore) ensureUniqueActiveEventIndex() {
 	}
 }
 
+// Close closes the underlying database.
 func (s *SQLiteStore) Close() error {
 	log.Println("Closing database connection...")
 	return s.db.Close()

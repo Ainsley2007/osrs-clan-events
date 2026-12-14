@@ -7,6 +7,7 @@ import (
 	"log"
 )
 
+// Event returns the event with the given ID.
 func (s *SQLiteStore) Event(ctx context.Context, id int64) (*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold FROM events WHERE id = ?`
 	var e Event
@@ -19,6 +20,8 @@ func (s *SQLiteStore) Event(ctx context.Context, id int64) (*Event, error) {
 	return &e, err
 }
 
+// ActiveEvent returns the guild's running event of the given type, or
+// ErrNoActiveEvent. If there are several, it returns the newest.
 func (s *SQLiteStore) ActiveEvent(ctx context.Context, guildID string, eventType string) (*Event, error) {
 	events, err := s.ActiveEvents(ctx, guildID, eventType)
 	if err != nil {
@@ -37,6 +40,7 @@ func (s *SQLiteStore) logDuplicateActiveEventsIfNeeded(events []*Event, eventTyp
 	}
 }
 
+// ActiveEvents returns the guild's running events of the given type, newest first.
 func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventType string) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
 		FROM events WHERE guild_id = ? AND type = ? AND is_active = 1 ORDER BY start_time DESC`
@@ -58,6 +62,7 @@ func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventTyp
 	return events, rows.Err()
 }
 
+// AllEventsByGuildAndType returns every event of a type in a guild, active or not.
 func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
 		FROM events WHERE guild_id = ? AND type = ? ORDER BY start_time DESC`
@@ -79,6 +84,7 @@ func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID strin
 	return events, rows.Err()
 }
 
+// CreateEvent inserts an event and sets its ID.
 func (s *SQLiteStore) CreateEvent(ctx context.Context, e *Event) error {
 	query := `INSERT INTO events (guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -94,6 +100,7 @@ func (s *SQLiteStore) CreateEvent(ctx context.Context, e *Event) error {
 	return nil
 }
 
+// PendingStartEvents returns active events that started in the last 10 minutes.
 func (s *SQLiteStore) PendingStartEvents(ctx context.Context) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
 		FROM events 
@@ -119,6 +126,8 @@ func (s *SQLiteStore) PendingStartEvents(ctx context.Context) ([]*Event, error) 
 	return events, rows.Err()
 }
 
+// AllActiveEvents returns active events in all guilds that have started and
+// end more than 10 minutes from now.
 func (s *SQLiteStore) AllActiveEvents(ctx context.Context) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
 		FROM events 
@@ -144,6 +153,7 @@ func (s *SQLiteStore) AllActiveEvents(ctx context.Context) ([]*Event, error) {
 	return events, rows.Err()
 }
 
+// ExpiredActiveEvents returns active events whose end time has passed, oldest first.
 func (s *SQLiteStore) ExpiredActiveEvents(ctx context.Context) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
 		FROM events 
@@ -168,6 +178,7 @@ func (s *SQLiteStore) ExpiredActiveEvents(ctx context.Context) ([]*Event, error)
 	return events, rows.Err()
 }
 
+// DeactivateEvent marks an event as finished.
 func (s *SQLiteStore) DeactivateEvent(ctx context.Context, eventID int64) error {
 	query := `UPDATE events SET is_active = 0 WHERE id = ?`
 	_, err := s.db.ExecContext(ctx, query, eventID)

@@ -14,6 +14,7 @@ const (
 	pbSubmissionStatusRejected = "rejected"
 )
 
+// ActivePBCategories returns the active PB categories in display order.
 func (s *SQLiteStore) ActivePBCategories(ctx context.Context) ([]*PBCategory, error) {
 	query := `
 		SELECT id, slug, display_name, group_name, group_order, display_order, is_active, embed_image_url
@@ -47,6 +48,7 @@ func (s *SQLiteStore) ActivePBCategories(ctx context.Context) ([]*PBCategory, er
 	return categories, rows.Err()
 }
 
+// PBCategoryBySlug returns the PB category with the given slug.
 func (s *SQLiteStore) PBCategoryBySlug(ctx context.Context, slug string) (*PBCategory, error) {
 	query := `
 		SELECT id, slug, display_name, group_name, group_order, display_order, is_active, embed_image_url
@@ -72,6 +74,7 @@ func (s *SQLiteStore) PBCategoryBySlug(ctx context.Context, slug string) (*PBCat
 	return &category, nil
 }
 
+// CreatePBSubmission inserts a submission and sets its ID.
 func (s *SQLiteStore) CreatePBSubmission(ctx context.Context, submission *PBSubmission) error {
 	query := `
 		INSERT INTO pb_submissions (
@@ -131,6 +134,7 @@ func (s *SQLiteStore) CreatePBSubmission(ctx context.Context, submission *PBSubm
 	return nil
 }
 
+// UpdatePBSubmissionProofMessageID sets the proof-queue message for a submission.
 func (s *SQLiteStore) UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error {
 	query := `
 		UPDATE pb_submissions
@@ -142,6 +146,7 @@ func (s *SQLiteStore) UpdatePBSubmissionProofMessageID(ctx context.Context, subm
 	return nil
 }
 
+// PendingPBSubmissionByProofMessageID returns the pending submission shown by a proof-queue message.
 func (s *SQLiteStore) PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*PBSubmission, error) {
 	query := `
 		SELECT
@@ -153,10 +158,8 @@ func (s *SQLiteStore) PendingPBSubmissionByProofMessageID(ctx context.Context, g
 	return s.getPBSubmissionWithArgs(ctx, query, guildID, proofMessageID, pbSubmissionStatusPending)
 }
 
-func (s *SQLiteStore) ApprovePBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error {
-	return s.updatePBSubmissionStatus(ctx, submissionID, pbSubmissionStatusAccepted, reviewerDiscordID, reviewedAt)
-}
-
+// RejectPBSubmission marks a pending submission rejected. It returns
+// ErrPBSubmissionNotPending if the submission was already reviewed.
 func (s *SQLiteStore) RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error {
 	return s.updatePBSubmissionStatus(ctx, submissionID, pbSubmissionStatusRejected, reviewerDiscordID, reviewedAt)
 }
@@ -331,6 +334,7 @@ func (s *SQLiteStore) UpdatePBSubmissionProofURL(ctx context.Context, submission
 	return nil
 }
 
+// PBRecordByUserAndCategory returns a user's PB in a category, or ErrPBRecordNotFound.
 func (s *SQLiteStore) PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*PBRecord, error) {
 	query := `
 		SELECT
@@ -362,6 +366,7 @@ func (s *SQLiteStore) PBRecordByUserAndCategory(ctx context.Context, guildID, ca
 	return &record, nil
 }
 
+// PBRecordsByCategory returns a category's PBs in a guild, fastest first.
 func (s *SQLiteStore) PBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*PBRecord, error) {
 	query := `
 		SELECT
@@ -399,6 +404,7 @@ func (s *SQLiteStore) PBRecordsByCategory(ctx context.Context, guildID, category
 	return records, rows.Err()
 }
 
+// PBGroupBundleMessage returns the message that shows a leaderboard group.
 func (s *SQLiteStore) PBGroupBundleMessage(ctx context.Context, guildID, groupName string) (*PBLeaderboardMessage, error) {
 	query := `
 		SELECT guild_id, group_name, channel_id, message_id, updated_at
@@ -421,6 +427,7 @@ func (s *SQLiteStore) PBGroupBundleMessage(ctx context.Context, guildID, groupNa
 	return &message, nil
 }
 
+// UpsertPBGroupBundleMessage saves the message that shows a leaderboard group.
 func (s *SQLiteStore) UpsertPBGroupBundleMessage(ctx context.Context, message *PBLeaderboardMessage) error {
 	query := `
 		INSERT INTO pb_group_bundle_messages (guild_id, group_name, channel_id, message_id, updated_at)
@@ -443,6 +450,7 @@ func (s *SQLiteStore) UpsertPBGroupBundleMessage(ctx context.Context, message *P
 	return nil
 }
 
+// ListPBGroupBundleMessagesByGuild returns a guild's leaderboard group messages.
 func (s *SQLiteStore) ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*PBLeaderboardMessage, error) {
 	query := `
 		SELECT guild_id, group_name, channel_id, message_id, updated_at
@@ -472,6 +480,7 @@ func (s *SQLiteStore) ListPBGroupBundleMessagesByGuild(ctx context.Context, guil
 	return messages, rows.Err()
 }
 
+// DeletePBGroupBundleMessagesByGuild forgets a guild's leaderboard group messages.
 func (s *SQLiteStore) DeletePBGroupBundleMessagesByGuild(ctx context.Context, guildID string) error {
 	query := `DELETE FROM pb_group_bundle_messages WHERE guild_id = ?`
 	if _, err := s.db.ExecContext(ctx, query, guildID); err != nil {

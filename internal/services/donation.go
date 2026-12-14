@@ -12,12 +12,15 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// DonationService records clan bank donations and spending and keeps the
+// donation leaderboard message up to date.
 type DonationService struct {
 	store   DonationStore
 	session *discordgo.Session
 	logger  Logger
 }
 
+// NewDonationService returns a DonationService.
 func NewDonationService(store DonationStore, session *discordgo.Session, logger Logger) *DonationService {
 	return &DonationService{
 		store:   store,
@@ -26,6 +29,7 @@ func NewDonationService(store DonationStore, session *discordgo.Session, logger 
 	}
 }
 
+// DonationLeaderboardEntry is one row of the donation leaderboard.
 type DonationLeaderboardEntry struct {
 	DiscordID   string
 	DiscordName string
@@ -33,12 +37,15 @@ type DonationLeaderboardEntry struct {
 	CurrentRank int
 }
 
+// FundsSummary is the clan bank balance: total donated, total spent and
+// what is left.
 type FundsSummary struct {
 	TotalDonated int64
 	TotalSpent   int64
 	Available    int64
 }
 
+// AddDonation records a donation by userID.
 func (s *DonationService) AddDonation(ctx context.Context, guildID, userID string, amountGP int64, createdBy string) error {
 	if amountGP <= 0 {
 		return fmt.Errorf("donation amount must be positive")
@@ -55,6 +62,7 @@ func (s *DonationService) AddDonation(ctx context.Context, guildID, userID strin
 	return s.store.SaveDonation(ctx, donation)
 }
 
+// UseFunds records money spent from the clan bank.
 func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP int64, description string, createdBy string) error {
 	if amountGP <= 0 {
 		return fmt.Errorf("amount must be positive")
@@ -80,6 +88,7 @@ func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP
 	return s.store.SaveDonationSpending(ctx, spending)
 }
 
+// FundsSummary returns the guild's clan bank balance.
 func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
 	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
@@ -103,6 +112,7 @@ func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*Fu
 	}, nil
 }
 
+// DonationLeaderboard returns donors ranked by total donated.
 func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID string) ([]DonationLeaderboardEntry, error) {
 	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
@@ -151,6 +161,8 @@ func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID strin
 	return entries, nil
 }
 
+// CreateOrUpdateLeaderboard posts the donation leaderboard, or edits the
+// existing message if there is one.
 func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
@@ -184,6 +196,7 @@ func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID
 	return nil
 }
 
+// UpdateLeaderboard is an alias for CreateOrUpdateLeaderboard.
 func (s *DonationService) UpdateLeaderboard(ctx context.Context, guildID string) error {
 	return s.CreateOrUpdateLeaderboard(ctx, guildID)
 }

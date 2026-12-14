@@ -3,7 +3,10 @@ package services
 import "github.com/bwmarrin/discordgo"
 
 const (
-	SubmissionRulesGroupName  = "Submission Rules"
+	// SubmissionRulesGroupName is the leaderboard group that shows the PB
+	// submission rules.
+	SubmissionRulesGroupName = "Submission Rules"
+	// SubmissionRulesGroupOrder places the rules group first.
 	SubmissionRulesGroupOrder = 0
 )
 

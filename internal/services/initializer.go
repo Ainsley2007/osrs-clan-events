@@ -11,6 +11,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// InitializerService creates the categories, channels and messages the bot
+// needs in a guild.
 type InitializerService struct {
 	session            *discordgo.Session
 	store              InitializerStore
@@ -23,6 +25,7 @@ type pbBundleRefresher interface {
 	RefreshAllGroupBundles(ctx context.Context, guildID string) error
 }
 
+// NewInitializerService returns an InitializerService.
 func NewInitializerService(session *discordgo.Session, store InitializerStore, leaderboardService *LeaderboardService, pbService pbBundleRefresher) *InitializerService {
 	return &InitializerService{
 		session:            session,
@@ -32,6 +35,8 @@ func NewInitializerService(session *discordgo.Session, store InitializerStore, l
 	}
 }
 
+// InitializeGuild creates any missing categories, channels and messages for
+// the guild. It is safe to run again.
 func (s *InitializerService) InitializeGuild(ctx context.Context, guildID string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	newGuild := false
