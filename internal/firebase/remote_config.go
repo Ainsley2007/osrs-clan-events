@@ -78,4 +78,3 @@ func (rc *RemoteConfigClient) FetchOSRSConfig(ctx context.Context) (*OSRSConfig,
 		Skills: skills,
 	}, nil
 }
-

@@ -105,21 +105,21 @@ type PBCategory struct {
 }
 
 type PBSubmission struct {
-	ID                      int64
-	GuildID                 string
-	CategorySlug            string
-	DiscordUserID           string
-	DisplayName             string
-	LeaderboardDisplayName  string
-	TimeText                *string
-	TimeCentiseconds    *int64
-	ProofURL            string
-	ProofMessageID      *string
-	Status              string
-	ReviewedByDiscordID *string
-	ReviewedAt          *time.Time
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	ID                     int64
+	GuildID                string
+	CategorySlug           string
+	DiscordUserID          string
+	DisplayName            string
+	LeaderboardDisplayName string
+	TimeText               *string
+	TimeCentiseconds       *int64
+	ProofURL               string
+	ProofMessageID         *string
+	Status                 string
+	ReviewedByDiscordID    *string
+	ReviewedAt             *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 type PBRecord struct {

@@ -119,29 +119,29 @@ func TestFormatOverallEntryLine(t *testing.T) {
 
 func TestFormatOverallEntryGainedLine(t *testing.T) {
 	tests := []struct {
-		name      string
-		entry     LeaderboardEntry
-		eventType string
+		name         string
+		entry        LeaderboardEntry
+		eventType    string
 		wantNonEmpty bool
 		wantSubstr   string
 	}{
 		{
-			name: "sotw with total gain returns XP line",
-			entry: LeaderboardEntry{TotalGain: 50000},
-			eventType: "sotw",
+			name:         "sotw with total gain returns XP line",
+			entry:        LeaderboardEntry{TotalGain: 50000},
+			eventType:    "sotw",
 			wantNonEmpty: true,
 			wantSubstr:   "50,000 total XP gained",
 		},
 		{
-			name: "botw with total gain returns empty",
-			entry: LeaderboardEntry{TotalGain: 1000},
-			eventType: "botw",
+			name:         "botw with total gain returns empty",
+			entry:        LeaderboardEntry{TotalGain: 1000},
+			eventType:    "botw",
 			wantNonEmpty: false,
 		},
 		{
-			name: "sotw with zero gain returns empty",
-			entry: LeaderboardEntry{TotalGain: 0},
-			eventType: "sotw",
+			name:         "sotw with zero gain returns empty",
+			entry:        LeaderboardEntry{TotalGain: 0},
+			eventType:    "sotw",
 			wantNonEmpty: false,
 		},
 	}

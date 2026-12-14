@@ -103,7 +103,7 @@ func TestCreateInitialSnapshotsForEventsFromStats_skipsAccountWithoutStats(t *te
 // fakeSnapshotStoreForFromStats implements the minimal SnapshotStore needed for CreateInitialSnapshotsForEventsFromStats.
 type fakeSnapshotStoreForFromStats struct {
 	getAccountsByGuildFn func(ctx context.Context, guildID string) ([]*database.Account, error)
-	createSnapshotFn    func(ctx context.Context, snap *database.Snapshot) error
+	createSnapshotFn     func(ctx context.Context, snap *database.Snapshot) error
 }
 
 func (f *fakeSnapshotStoreForFromStats) GetAccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error) {

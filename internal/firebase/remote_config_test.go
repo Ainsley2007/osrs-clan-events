@@ -90,4 +90,3 @@ func TestFetchOSRSConfig(t *testing.T) {
 			config.Skills[0].Name, config.Skills[0].PointsPerXP, config.Skills[0].XPThreshold)
 	}
 }
-

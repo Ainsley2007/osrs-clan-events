@@ -93,9 +93,9 @@ func (f *fakeOSRSConfigProvider) FetchOSRSConfig(context.Context) (*firebase.OSR
 			ThresholdKC:   50,
 		}},
 		Skills: []firebase.SkillConfig{{
-			Name:         "Attack",
-			PointsPerXP:  0.001,
-			XPThreshold:  1000,
+			Name:        "Attack",
+			PointsPerXP: 0.001,
+			XPThreshold: 1000,
 		}},
 	}, nil
 }

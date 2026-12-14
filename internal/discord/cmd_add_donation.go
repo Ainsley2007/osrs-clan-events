@@ -10,8 +10,8 @@ import (
 func (b *Bot) addDonationCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
-			Name:                    "add-donation",
-			Description:             "Add a donation entry (admin only)",
+			Name:                     "add-donation",
+			Description:              "Add a donation entry (admin only)",
 			DefaultMemberPermissions: ptr(int64(discordgo.PermissionAdministrator)),
 			Options: []*discordgo.ApplicationCommandOption{
 				{

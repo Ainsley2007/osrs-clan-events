@@ -335,7 +335,7 @@ func (s *Scheduler) unresolvedMissingAccountRSNs(ctx context.Context, guildID st
 type guildRolloverDecision int
 
 const (
-	guildProceed      guildRolloverDecision = iota
+	guildProceed guildRolloverDecision = iota
 	guildSkipTransient
 	guildSkipAll404
 )
@@ -421,4 +421,3 @@ func groupEventsByGuild(events []*database.Event) map[string][]*database.Event {
 	}
 	return byGuild
 }
-

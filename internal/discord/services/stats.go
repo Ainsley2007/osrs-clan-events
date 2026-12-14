@@ -64,7 +64,7 @@ func (s *StatsService) GetUserEventStats(ctx context.Context, discordUserID, gui
 				totalGain += stat.Gain
 			}
 			points := s.calculatePoints(event, totalGain)
-			
+
 			botwStats = append(botwStats, EventStats{
 				EventID:      event.ID,
 				EventType:    event.Type,
@@ -86,7 +86,7 @@ func (s *StatsService) GetUserEventStats(ctx context.Context, discordUserID, gui
 				totalGain += stat.Gain
 			}
 			points := s.calculatePoints(event, totalGain)
-			
+
 			sotwStats = append(sotwStats, EventStats{
 				EventID:      event.ID,
 				EventType:    event.Type,

@@ -3,10 +3,10 @@ package logging
 import "strings"
 
 const (
-	ansiBold     = "\033[1m"
-	ansiHiCyan   = "\033[96m"
-	ansiHiBlue   = "\033[94m"
-	ansiMagenta  = "\033[35m"
+	ansiBold    = "\033[1m"
+	ansiHiCyan  = "\033[96m"
+	ansiHiBlue  = "\033[94m"
+	ansiMagenta = "\033[35m"
 )
 
 func highlight(msg string, enable bool) string {

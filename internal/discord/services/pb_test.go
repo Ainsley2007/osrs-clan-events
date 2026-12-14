@@ -563,11 +563,11 @@ func (m *mockProofStore) DeleteBySubmissionID(_ context.Context, submissionID in
 
 type approvalMockStore struct {
 	mockPBStore
-	pending       *database.PBSubmission
-	existing      *database.PBRecord
-	approved      bool
-	upsertRecord  *database.PBRecord
-	upsertCalled  bool
+	pending      *database.PBSubmission
+	existing     *database.PBRecord
+	approved     bool
+	upsertRecord *database.PBRecord
+	upsertCalled bool
 }
 
 func (m *approvalMockStore) GetPendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {

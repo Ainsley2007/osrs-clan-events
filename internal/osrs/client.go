@@ -13,10 +13,10 @@ import (
 )
 
 type Client struct {
-	httpClient    *http.Client
-	rateLimiter   *RateLimiter
-	baseURL       string
-	retryBackoff  time.Duration
+	httpClient   *http.Client
+	rateLimiter  *RateLimiter
+	baseURL      string
+	retryBackoff time.Duration
 }
 
 func NewClient() *Client {
@@ -31,7 +31,7 @@ func NewClient() *Client {
 }
 
 const (
-	maxRetries      = 3
+	maxRetries       = 3
 	retryBackoffBase = 2 * time.Second
 	maxBackoff       = 30 * time.Second
 )
@@ -92,18 +92,18 @@ func (c *Client) backoffFor(attempt int, retryAfter time.Duration) time.Duration
 // If the message looks like HTML, it returns a concise summary instead.
 func sanitizeErrorMessage(body []byte, statusCode int) string {
 	bodyStr := strings.TrimSpace(string(body))
-	
+
 	// If it's empty or very short, return as-is
 	if len(bodyStr) < 50 {
 		return bodyStr
 	}
-	
+
 	// Check if it looks like HTML (starts with <!doctype, <html, or contains common HTML tags)
 	bodyLower := strings.ToLower(bodyStr)
-	if strings.HasPrefix(bodyLower, "<!doctype") || 
-	   strings.HasPrefix(bodyLower, "<html") ||
-	   strings.Contains(bodyLower, "<html") ||
-	   strings.Contains(bodyLower, "<body") {
+	if strings.HasPrefix(bodyLower, "<!doctype") ||
+		strings.HasPrefix(bodyLower, "<html") ||
+		strings.Contains(bodyLower, "<html") ||
+		strings.Contains(bodyLower, "<body") {
 		// Try to extract a meaningful error message from HTML
 		if idx := strings.Index(bodyLower, "oops, something went wrong"); idx != -1 {
 			return fmt.Sprintf("OSRS API returned %d: server error (HTML error page)", statusCode)
@@ -114,12 +114,12 @@ func sanitizeErrorMessage(body []byte, statusCode int) string {
 		}
 		return fmt.Sprintf("OSRS API returned %d: server error (HTML error page, %d bytes)", statusCode, len(body))
 	}
-	
+
 	// If it's very long and not HTML, truncate it
 	if len(bodyStr) > 500 {
 		return bodyStr[:500] + "... (truncated)"
 	}
-	
+
 	return bodyStr
 }
 
