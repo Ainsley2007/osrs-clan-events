@@ -26,12 +26,16 @@ func NewSQLiteStore(path string) (Store, error) {
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(0)
 
+	// From here on the caller never receives db, so it must be closed on
+	// every error path or its connections and file handles leak.
 	if err := db.Ping(); err != nil {
+		db.Close()
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 
 	store := &SQLiteStore{db: db}
 	if err := store.init(); err != nil {
+		db.Close()
 		return nil, fmt.Errorf("failed to initialize database: %w", err)
 	}
 
