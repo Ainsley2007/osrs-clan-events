@@ -37,6 +37,11 @@ func main() {
 	log.SetFlags(0)
 	log.SetOutput(appLog.StdWriter())
 
+	// Cancelled on SIGINT/SIGTERM (docker stop, Watchtower redeploys). Created
+	// early so a signal during the scheduler's startup rollover is honoured.
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+
 	// ─── Database ─────────────────────────────────────────────────
 	db, err := database.NewSQLiteStore(cfg.DatabasePath)
 	if err != nil {
@@ -88,14 +93,17 @@ func main() {
 	}
 
 	// ─── Scheduler (rollover, hourly snapshots, pending starts) ───
+	// Deferred calls run in reverse: the scheduler is stopped (and waited
+	// for) before the bot disconnects and before the database is closed.
 	sched := bot.Scheduler(db)
-	sched.Start()
+	sched.Start(ctx)
 	defer sched.Stop()
 	log.Println("Scheduler started successfully")
 
 	// ─── Run until shutdown signal ─────────────────────────────────
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-	<-stop
-	log.Println("Shutting down...")
+	<-ctx.Done()
+	// Restore default signal handling so a second Ctrl+C exits immediately
+	// instead of waiting for in-flight work.
+	stopSignals()
+	log.Println("Shutting down: waiting for in-flight scheduler work...")
 }

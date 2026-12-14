@@ -1,3 +1,5 @@
+// Package scheduler runs the bot's background jobs: weekly event rollover,
+// starting pending events, and hourly snapshot refreshes.
 package scheduler
 
 import (
@@ -7,6 +9,14 @@ import (
 	"time"
 )
 
+// Scheduler runs background jobs until Stop is called or the context passed
+// to Start is cancelled.
+//
+// Shutdown is graceful: work that is only a refresh (fetching hiscores to
+// update current snapshot values) is aborted immediately, while multi-step
+// writes that would leave inconsistent state if cut short (rollover commits,
+// initial snapshot creation) run to completion, bounded by their own
+// timeouts. No new multi-step work starts once shutdown has begun.
 type Scheduler struct {
 	store              Store
 	eventService       EventService
@@ -16,8 +26,10 @@ type Scheduler struct {
 	notifier           Notifier
 	clock              Clock
 	missingAccountMu   sync.Mutex
-	stopCompletion     chan struct{}
-	stopHourly         chan struct{}
+
+	cancel   context.CancelFunc // cancels the context derived in Start
+	wg       sync.WaitGroup     // tracks goroutines started by Start
+	stopOnce sync.Once
 }
 
 func New(store Store, eventService EventService, snapshotService SnapshotService, leaderboardService LeaderboardService, initializerService InitializerService, notifier Notifier) *Scheduler {
@@ -36,37 +48,53 @@ func NewWithClock(store Store, eventService EventService, snapshotService Snapsh
 		initializerService: initializerService,
 		notifier:           notifier,
 		clock:              clock,
-		stopCompletion:     make(chan struct{}),
-		stopHourly:         make(chan struct{}),
 	}
 }
 
-func (s *Scheduler) Start() {
+// Start processes events that expired while the bot was offline, then starts
+// the background loops and returns. The loops stop when ctx is cancelled or
+// Stop is called. Start must be called at most once.
+func (s *Scheduler) Start(ctx context.Context) {
 	log.Println("Starting scheduler...")
+	ctx, s.cancel = context.WithCancel(ctx)
 
 	// Process expired active events synchronously on startup (events that ended while bot was offline)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	expiredEvents, err := s.store.GetExpiredActiveEvents(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	expiredEvents, err := s.store.GetExpiredActiveEvents(readCtx)
 	cancel()
 	if err != nil {
 		log.Printf("Error getting expired active events on startup: %v", err)
 	} else if len(expiredEvents) > 0 {
 		log.Printf("Found %d expired active events to process on startup", len(expiredEvents))
-		s.processEventCompletionsForEvents(expiredEvents)
+		s.processEventCompletionsForEvents(ctx, expiredEvents)
 	}
 
 	// Take initial snapshot update for all active events asynchronously (don't block startup)
-	go func() {
+	s.wg.Go(func() {
 		log.Println("Taking initial snapshot update for active events...")
-		s.updateActiveSnapshots()
-	}()
-
-	go s.runCompletionCheck()
-	go s.runHourlyUpdates()
+		s.updateActiveSnapshots(ctx)
+	})
+	s.wg.Go(func() { s.runCompletionCheck(ctx) })
+	s.wg.Go(func() { s.runHourlyUpdates(ctx) })
 }
 
+// Stop cancels in-flight refresh work and blocks until every background
+// goroutine has returned, so callers can safely close the store afterwards.
+// It is safe to call more than once, and before Start.
 func (s *Scheduler) Stop() {
-	log.Println("Stopping scheduler...")
-	close(s.stopCompletion)
-	close(s.stopHourly)
+	s.stopOnce.Do(func() {
+		log.Println("Stopping scheduler...")
+		if s.cancel != nil {
+			s.cancel()
+		}
+		s.wg.Wait()
+		log.Println("Scheduler stopped")
+	})
+}
+
+// detached returns a context that ignores parent's cancellation but keeps
+// its values, with its own timeout. Use it for multi-step writes that must
+// not be abandoned halfway through when shutdown begins.
+func detached(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(parent), timeout)
 }

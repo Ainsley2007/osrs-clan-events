@@ -11,23 +11,26 @@ import (
 	"osrs-events/internal/osrs"
 )
 
-func (s *Scheduler) runHourlyUpdates() {
+func (s *Scheduler) runHourlyUpdates(ctx context.Context) {
 	ticker := s.clock.NewTicker(1 * time.Hour)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ticker.C():
-			s.updateActiveSnapshots()
-		case <-s.stopHourly:
+			s.updateActiveSnapshots(ctx)
+		case <-ctx.Done():
 			log.Println("Hourly updater stopped")
 			return
 		}
 	}
 }
 
-func (s *Scheduler) updateActiveSnapshots() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+// updateActiveSnapshots refreshes current values for all active events. It
+// only overwrites current_value, so it is safe to abort at any point and is
+// cancelled immediately on shutdown.
+func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
 	events, err := s.store.GetAllActiveEvents(ctx)
@@ -63,6 +66,12 @@ func (s *Scheduler) updateActiveSnapshots() {
 
 	// Update all snapshots efficiently (fetch stats once per account, update all events)
 	result, err := s.snapshotService.UpdateSnapshotsForEventsWithResult(ctx, events)
+	if ctx.Err() != nil {
+		// Shutdown or timeout: the partial results are mostly cancellation
+		// failures, so don't turn them into notifications or leaderboard posts.
+		log.Printf("Hourly snapshot update interrupted: %v", ctx.Err())
+		return
+	}
 	if err != nil {
 		log.Printf("Failed to update snapshots: %v", err)
 		return

@@ -13,33 +13,46 @@ import (
 	"osrs-events/internal/osrs"
 )
 
-func (s *Scheduler) runCompletionCheck() {
+func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 	ticker := s.clock.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ticker.C():
-			s.processEventCompletions()
-			s.processPendingEventStarts()
-		case <-s.stopCompletion:
+			s.processEventCompletions(ctx)
+			s.processPendingEventStarts(ctx)
+		case <-ctx.Done():
 			log.Println("Completion checker stopped")
 			return
 		}
 	}
 }
 
-func (s *Scheduler) processPendingEventStarts() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+// processPendingEventStarts creates initial snapshots for events whose start
+// time has passed. Snapshot creation for an event is not interrupted by
+// shutdown: a partial set would make later ticks skip the event, leaving the
+// missing accounts without a start value for the whole week.
+func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	work, cancel := detached(ctx, 2*time.Minute)
 	defer cancel()
 
-	events, err := s.store.GetPendingStartEvents(ctx)
+	events, err := s.store.GetPendingStartEvents(work)
 	if err != nil {
 		log.Printf("Error getting pending start events: %v", err)
 		return
 	}
 
 	for _, event := range events {
+		if ctx.Err() != nil {
+			log.Printf("Shutting down: deferring initial snapshots for remaining pending events")
+			return
+		}
+		ctx := work // everything below must finish once started
+
 		// Check if snapshots already exist for this event
 		snapshots, err := s.store.GetSnapshotsByEvent(ctx, event.ID)
 		if err != nil {
@@ -65,25 +78,35 @@ func (s *Scheduler) processPendingEventStarts() {
 	}
 }
 
-func (s *Scheduler) processEventCompletions() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
+func (s *Scheduler) processEventCompletions(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 
 	// First, clean up any stale active events (safety mechanism)
 	s.cleanupStaleActiveEvents(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 
-	events, err := s.store.GetExpiredActiveEvents(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	events, err := s.store.GetExpiredActiveEvents(readCtx)
+	cancel()
 	if err != nil {
 		log.Printf("Error getting expired active events: %v", err)
 		return
 	}
 
-	s.processEventCompletionsForEvents(events)
+	s.processEventCompletionsForEvents(ctx, events)
 }
 
 // cleanupStaleActiveEvents is a safety mechanism to handle cases where multiple active events
-// of the same type exist for a guild (should be prevented by unique index, but this handles legacy data)
-func (s *Scheduler) cleanupStaleActiveEvents(ctx context.Context) {
+// of the same type exist for a guild (should be prevented by unique index, but this handles legacy data).
+// Completing one stale event is not interrupted by shutdown, but no new one is started.
+func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
+	ctx, cancel := detached(shutdown, 2*time.Minute)
+	defer cancel()
+
 	// Get all active events grouped by guild and type
 	allActiveEvents, err := s.store.GetAllActiveEvents(ctx)
 	if err != nil {
@@ -118,6 +141,10 @@ func (s *Scheduler) cleanupStaleActiveEvents(ctx context.Context) {
 		// Keep the newest, properly complete all others (calculate points, then deactivate)
 		// Do NOT start new events - if duplicates exist, a newer event already exists
 		for i := 1; i < len(events); i++ {
+			if shutdown.Err() != nil {
+				log.Printf("Shutting down: deferring remaining stale event cleanup")
+				return
+			}
 			oldEvent := events[i]
 			log.Printf("  Completing stale active event ID %d (week %d, started %s)",
 				oldEvent.ID, oldEvent.WeekNumber, oldEvent.StartTime.Format("2006-01-02 15:04"))
@@ -143,14 +170,29 @@ func (s *Scheduler) cleanupStaleActiveEvents(ctx context.Context) {
 	}
 }
 
-func (s *Scheduler) processEventCompletionsForEvents(events []*database.Event) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+// processEventCompletionsForEvents refreshes final snapshots and rolls each
+// guild over to its next events.
+//
+// The snapshot refresh is cancelled by shutdown (the rollover is then simply
+// deferred to the next start). A guild's rollover commit is not: points are
+// awarded, the old event deactivated and the new one created as one unit, and
+// stopping between those steps would leave the guild without an active event.
+// Once shutdown begins, no further guild rollover is started.
+func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, events []*database.Event) {
+	ctx, cancel := detached(shutdown, 5*time.Minute)
 	defer cancel()
 
 	var snapshotResult *services.UpdateSnapshotsForEventsResult
 	if len(events) > 0 {
+		deadline, _ := ctx.Deadline()
+		refreshCtx, cancelRefresh := context.WithDeadline(shutdown, deadline)
 		var err error
-		snapshotResult, err = s.snapshotService.UpdateSnapshotsForEventsWithResult(ctx, events)
+		snapshotResult, err = s.snapshotService.UpdateSnapshotsForEventsWithResult(refreshCtx, events)
+		cancelRefresh()
+		if shutdown.Err() != nil {
+			log.Printf("Shutting down: final snapshot refresh interrupted - deferring rollover to next start")
+			return
+		}
 		if err != nil {
 			log.Printf("Failed to batch update final snapshots before completion: %v - skipping rollover", err)
 			return
@@ -175,6 +217,10 @@ func (s *Scheduler) processEventCompletionsForEvents(events []*database.Event) {
 			continue
 		case guildSkipAll404:
 			log.Printf("[Guild %s] Deferring rollover: too few successful hiscores fetches (likely API issue)", guildID)
+			continue
+		}
+		if shutdown.Err() != nil {
+			log.Printf("[Guild %s] Shutting down: deferring rollover to next start", guildID)
 			continue
 		}
 		sort.Slice(guildEvents, func(i, j int) bool {
