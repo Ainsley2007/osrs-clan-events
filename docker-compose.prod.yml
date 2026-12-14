@@ -12,6 +12,9 @@ services:
     image: ghcr.io/ainsley2007/osrs-clan-events:latest
     container_name: osrs-events
     restart: unless-stopped
+    # Time to finish an in-flight rollover after SIGTERM before Docker sends
+    # SIGKILL (default is only 10s). Idle shutdowns still exit immediately.
+    stop_grace_period: 2m
     volumes:
       - ./data:/app/data
       - ./firebase-credentials.json:/app/firebase-credentials.json:ro

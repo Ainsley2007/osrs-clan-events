@@ -117,6 +117,8 @@ labels:
 
 Otherwise Watchtower usually monitors all running containers. It will pull `ghcr.io/<owner>/<repo>:latest` and restart the osrs-events container when the digest changes.
 
+**Give the bot time to shut down.** On SIGTERM the bot finishes any rollover already in progress before exiting (see `stop_grace_period: 2m` in the compose file). Watchtower stops containers with its own timeout, which defaults to 10s, after which the container is killed. Raise it to match, e.g. `--stop-timeout 2m` or `WATCHTOWER_TIMEOUT=2m` on the Watchtower container. An idle bot still exits immediately, so this does not slow down normal deploys.
+
 ## Summary
 
 | Step | Where |
