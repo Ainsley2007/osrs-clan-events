@@ -9,6 +9,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// SQLiteStore is the bot's persistence layer, backed by a SQLite database.
+// It is safe for concurrent use.
 type SQLiteStore struct {
 	db *sql.DB
 }
@@ -19,7 +21,7 @@ func NewSQLiteStore(path string) (*SQLiteStore, error) {
 	dsn := sqliteDSN(path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open database: %w", err)
+		return nil, fmt.Errorf("open database: %w", err)
 	}
 
 	db.SetMaxOpenConns(25)
@@ -30,13 +32,13 @@ func NewSQLiteStore(path string) (*SQLiteStore, error) {
 	// every error path or its connections and file handles leak.
 	if err := db.Ping(); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to ping database: %w", err)
+		return nil, fmt.Errorf("ping database: %w", err)
 	}
 
 	store := &SQLiteStore{db: db}
 	if err := store.init(); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to initialize database: %w", err)
+		return nil, fmt.Errorf("initialize database: %w", err)
 	}
 
 	return store, nil
@@ -78,10 +80,10 @@ func (s *SQLiteStore) init() error {
 	// journal_mode is persisted in the database file, so setting it once
 	// through any connection is enough.
 	if _, err := s.db.Exec("PRAGMA journal_mode = WAL;"); err != nil {
-		return fmt.Errorf("failed to enable WAL mode: %w", err)
+		return fmt.Errorf("enable WAL mode: %w", err)
 	}
 	if _, err := s.db.Exec("PRAGMA foreign_keys = ON;"); err != nil {
-		return fmt.Errorf("failed to enable foreign keys: %w", err)
+		return fmt.Errorf("enable foreign keys: %w", err)
 	}
 
 	queries := []string{
@@ -255,17 +257,17 @@ func (s *SQLiteStore) init() error {
 
 	for _, query := range queries {
 		if _, err := s.db.Exec(query); err != nil {
-			return fmt.Errorf("failed to execute query %q: %w", query, err)
+			return fmt.Errorf("execute query %q: %w", query, err)
 		}
 	}
 	if err := s.runColumnMigrations(); err != nil {
 		return err
 	}
 	if err := s.migratePBCategoryGroupingColumns(); err != nil {
-		return fmt.Errorf("failed to migrate pb category grouping columns: %w", err)
+		return fmt.Errorf("migrate pb category grouping columns: %w", err)
 	}
 	if err := s.migratePBSubmissionLeaderboardDisplayName(); err != nil {
-		return fmt.Errorf("failed to migrate pb submission leaderboard display name: %w", err)
+		return fmt.Errorf("migrate pb submission leaderboard display name: %w", err)
 	}
 	if err := s.seedPBCategories(); err != nil {
 		return err
@@ -279,7 +281,7 @@ func (s *SQLiteStore) init() error {
 
 func (s *SQLiteStore) dropLegacyPBLeaderboardMessagesTable() error {
 	if _, err := s.db.Exec(`DROP TABLE IF EXISTS pb_leaderboard_messages`); err != nil {
-		return fmt.Errorf("failed to drop legacy pb_leaderboard_messages table: %w", err)
+		return fmt.Errorf("drop legacy pb_leaderboard_messages table: %w", err)
 	}
 	return nil
 }
@@ -690,7 +692,7 @@ func (s *SQLiteStore) seedPBCategories() error {
 
 	for _, seed := range seeds {
 		if _, err := s.db.Exec(query, seed.slug, seed.displayName, seed.groupName, seed.groupOrder, seed.displayOrder, true, seed.imageURL); err != nil {
-			return fmt.Errorf("failed to seed pb category %s: %w", seed.slug, err)
+			return fmt.Errorf("seed pb category %s: %w", seed.slug, err)
 		}
 	}
 	return nil
@@ -703,6 +705,7 @@ func (s *SQLiteStore) ensureUniqueActiveEventIndex() {
 	}
 }
 
+// Close closes the underlying database.
 func (s *SQLiteStore) Close() error {
 	log.Println("Closing database connection...")
 	return s.db.Close()

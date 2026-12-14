@@ -42,7 +42,7 @@ func TestPBSubmissionModerationLifecycle(t *testing.T) {
 		t.Fatalf("update proof message id: %v", err)
 	}
 
-	pending, err := store.GetPendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1")
+	pending, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1")
 	if err != nil {
 		t.Fatalf("expected pending submission: %v", err)
 	}
@@ -50,15 +50,15 @@ func TestPBSubmissionModerationLifecycle(t *testing.T) {
 		t.Fatalf("pending submission mismatch: got %d want %d", pending.ID, sub.ID)
 	}
 
-	if err := store.ApprovePBSubmission(ctx, sub.ID, "admin-1", now); err != nil {
-		t.Fatalf("approve submission: %v", err)
+	if err := store.RejectPBSubmission(ctx, sub.ID, "admin-1", now); err != nil {
+		t.Fatalf("reject submission: %v", err)
 	}
-	if _, err := store.GetPendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1"); err == nil {
-		t.Fatalf("expected pending lookup to fail after approval")
+	if _, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1"); err == nil {
+		t.Fatalf("expected pending lookup to fail after review")
 	}
 
-	if err := store.ApprovePBSubmission(ctx, sub.ID, "admin-1", now); err != ErrPBSubmissionNotPending {
-		t.Fatalf("expected ErrPBSubmissionNotPending on second approve, got %v", err)
+	if err := store.RejectPBSubmission(ctx, sub.ID, "admin-1", now); err != ErrPBSubmissionNotPending {
+		t.Fatalf("expected ErrPBSubmissionNotPending on second review, got %v", err)
 	}
 }
 
@@ -92,7 +92,7 @@ func TestGetPBRecordByUserAndCategory(t *testing.T) {
 		t.Fatalf("CreatePBSubmission: %v", err)
 	}
 
-	if _, err := store.GetPBRecordByUserAndCategory(ctx, "g1", "inferno", "user-1"); !errors.Is(err, ErrPBRecordNotFound) {
+	if _, err := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "user-1"); !errors.Is(err, ErrPBRecordNotFound) {
 		t.Fatalf("expected ErrPBRecordNotFound before insert, got %v", err)
 	}
 
@@ -112,9 +112,9 @@ func TestGetPBRecordByUserAndCategory(t *testing.T) {
 		t.Fatalf("UpsertPBRecordIfBetter: inserted=%v err=%v", inserted, err)
 	}
 
-	got, err := store.GetPBRecordByUserAndCategory(ctx, "g1", "inferno", "user-1")
+	got, err := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "user-1")
 	if err != nil {
-		t.Fatalf("GetPBRecordByUserAndCategory: %v", err)
+		t.Fatalf("PBRecordByUserAndCategory: %v", err)
 	}
 	if got.ProofURL != "https://proof.example/1.png" {
 		t.Fatalf("unexpected proof url: %q", got.ProofURL)
@@ -210,7 +210,7 @@ func TestUpsertPBRecordIfBetter(t *testing.T) {
 		t.Fatalf("expected faster time to update record")
 	}
 
-	records, err := store.GetPBRecordsByCategory(ctx, "g1", "inferno")
+	records, err := store.PBRecordsByCategory(ctx, "g1", "inferno")
 	if err != nil {
 		t.Fatalf("get top records: %v", err)
 	}
@@ -230,9 +230,9 @@ func TestGetActivePBCategories_GroupedOrder(t *testing.T) {
 	}
 	defer store.Close()
 
-	categories, err := store.GetActivePBCategories(ctx)
+	categories, err := store.ActivePBCategories(ctx)
 	if err != nil {
-		t.Fatalf("GetActivePBCategories returned error: %v", err)
+		t.Fatalf("ActivePBCategories returned error: %v", err)
 	}
 	if len(categories) != 35 {
 		t.Fatalf("expected 35 seeded categories, got %d", len(categories))
@@ -409,7 +409,7 @@ func TestPBGroupBundleMessageStateLifecycle(t *testing.T) {
 		t.Fatalf("upsert group state: %v", err)
 	}
 
-	loaded, err := store.GetPBGroupBundleMessage(ctx, "g1", "Minigames")
+	loaded, err := store.PBGroupBundleMessage(ctx, "g1", "Minigames")
 	if err != nil {
 		t.Fatalf("get group state: %v", err)
 	}
@@ -493,9 +493,9 @@ func TestGetPBRecordsByCategory_ReturnsAllRecordsSorted(t *testing.T) {
 		}
 	}
 
-	got, err := store.GetPBRecordsByCategory(ctx, "g1", "inferno")
+	got, err := store.PBRecordsByCategory(ctx, "g1", "inferno")
 	if err != nil {
-		t.Fatalf("GetPBRecordsByCategory: %v", err)
+		t.Fatalf("PBRecordsByCategory: %v", err)
 	}
 	if len(got) != 3 {
 		t.Fatalf("expected 3 records, got %d", len(got))

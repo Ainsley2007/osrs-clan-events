@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -118,7 +118,7 @@ func (b *Bot) handlePBCategoryAutocomplete(s *discordgo.Session, i *discordgo.In
 	ctx, cancel := cmdContext()
 	defer cancel()
 
-	categories, err := b.pbService.GetActivePBCategories(ctx)
+	categories, err := b.pbService.ActivePBCategories(ctx)
 	if err != nil {
 		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionApplicationCommandAutocompleteResult,

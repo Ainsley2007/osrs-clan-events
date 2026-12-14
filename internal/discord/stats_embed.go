@@ -6,7 +6,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"osrs-events/internal/discord/services"
+	"osrs-events/internal/services"
 )
 
 const (

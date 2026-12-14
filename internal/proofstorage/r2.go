@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
+// R2Config holds the Cloudflare R2 bucket settings.
 type R2Config struct {
 	AccountID       string
 	AccessKeyID     string
@@ -22,10 +23,12 @@ type R2Config struct {
 	PublicBaseURL   string
 }
 
+// Enabled reports whether every R2 setting is present.
 func (c R2Config) Enabled() bool {
 	return len(c.MissingEnvVars()) == 0
 }
 
+// MissingEnvVars returns the names of the R2 environment variables that are empty.
 func (c R2Config) MissingEnvVars() []string {
 	checks := []struct {
 		name  string
@@ -46,6 +49,7 @@ func (c R2Config) MissingEnvVars() []string {
 	return missing
 }
 
+// R2Store stores proof images in a Cloudflare R2 bucket.
 type R2Store struct {
 	client        *s3.Client
 	bucket        string
@@ -53,6 +57,7 @@ type R2Store struct {
 	httpClient    *http.Client
 }
 
+// NewR2Store returns an R2Store for the bucket in cfg.
 func NewR2Store(cfg R2Config) (*R2Store, error) {
 	if !cfg.Enabled() {
 		return nil, fmt.Errorf("incomplete R2 configuration")
@@ -79,6 +84,8 @@ const (
 	maxProofBytes  = 10 << 20 // 10 MiB
 )
 
+// PersistFromURL downloads the image at sourceURL, uploads it to the bucket
+// under the submission's ID and returns its public URL.
 func (s *R2Store) PersistFromURL(ctx context.Context, submissionID int64, sourceURL string) (string, error) {
 	data, contentType, err := s.download(ctx, sourceURL)
 	if err != nil {
@@ -149,6 +156,7 @@ func (s *R2Store) Owns(proofURL string) bool {
 	return base != "" && strings.HasPrefix(proofURL, base+"/")
 }
 
+// DeleteBySubmissionID deletes a submission's stored proof.
 func (s *R2Store) DeleteBySubmissionID(ctx context.Context, submissionID int64) error {
 	prefix := fmt.Sprintf("%d.", submissionID)
 	paginator := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{

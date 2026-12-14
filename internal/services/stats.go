@@ -8,22 +8,26 @@ import (
 	"osrs-events/internal/database"
 )
 
+// StatsService builds a user's per-event history for the stats command.
 type StatsService struct {
 	store StatsStore
 }
 
+// StatsStore is the storage StatsService needs.
 type StatsStore interface {
-	GetAccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
-	GetAllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
-	GetSnapshot(ctx context.Context, eventID, accountID int64) (*database.Snapshot, error)
+	AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
+	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
+	Snapshot(ctx context.Context, eventID, accountID int64) (*database.Snapshot, error)
 }
 
+// NewStatsService returns a StatsService.
 func NewStatsService(store StatsStore) *StatsService {
 	return &StatsService{
 		store: store,
 	}
 }
 
+// EventStats is a user's result in one event.
 type EventStats struct {
 	EventID      int64
 	EventType    string
@@ -34,23 +38,25 @@ type EventStats struct {
 	Points       int
 }
 
+// AccountStat is one account's gain in an event.
 type AccountStat struct {
 	RSN  string
 	Gain int64
 }
 
-func (s *StatsService) GetUserEventStats(ctx context.Context, discordUserID, guildID string) ([]EventStats, []EventStats, error) {
-	accounts, err := s.store.GetAccountsByDiscordID(ctx, discordUserID)
+// UserEventStats returns the user's BOTW results and SOTW results.
+func (s *StatsService) UserEventStats(ctx context.Context, discordUserID, guildID string) ([]EventStats, []EventStats, error) {
+	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil || len(accounts) == 0 {
 		return nil, nil, fmt.Errorf("no tracked accounts found")
 	}
 
-	botwEvents, err := s.store.GetAllEventsByGuildAndType(ctx, guildID, "botw")
+	botwEvents, err := s.store.AllEventsByGuildAndType(ctx, guildID, "botw")
 	if err != nil {
 		botwEvents = []*database.Event{}
 	}
 
-	sotwEvents, err := s.store.GetAllEventsByGuildAndType(ctx, guildID, "sotw")
+	sotwEvents, err := s.store.AllEventsByGuildAndType(ctx, guildID, "sotw")
 	if err != nil {
 		sotwEvents = []*database.Event{}
 	}
@@ -69,7 +75,7 @@ func (s *StatsService) GetUserEventStats(ctx context.Context, discordUserID, gui
 				EventID:      event.ID,
 				EventType:    event.Type,
 				WeekNumber:   event.WeekNumber,
-				MetricName:   event.MetricJsonID,
+				MetricName:   event.MetricJSONID,
 				AccountStats: stats,
 				TotalGain:    totalGain,
 				Points:       points,
@@ -91,7 +97,7 @@ func (s *StatsService) GetUserEventStats(ctx context.Context, discordUserID, gui
 				EventID:      event.ID,
 				EventType:    event.Type,
 				WeekNumber:   event.WeekNumber,
-				MetricName:   event.MetricJsonID,
+				MetricName:   event.MetricJSONID,
 				AccountStats: stats,
 				TotalGain:    totalGain,
 				Points:       points,
@@ -106,7 +112,7 @@ func (s *StatsService) getEventStats(ctx context.Context, event *database.Event,
 	var stats []AccountStat
 
 	for _, account := range accounts {
-		snapshot, err := s.store.GetSnapshot(ctx, event.ID, account.ID)
+		snapshot, err := s.store.Snapshot(ctx, event.ID, account.ID)
 		if err != nil {
 			continue // No snapshot for this account
 		}

@@ -1,3 +1,5 @@
+// Package discord connects the bot to Discord. It registers slash commands,
+// handles interactions and reactions, and calls into package services.
 package discord
 
 import (
@@ -5,15 +7,17 @@ import (
 	"sync"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/scheduler"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
 
+// Bot is the Discord side of the app: it owns the gateway session, registers
+// slash commands and routes interactions and reactions to the services.
 type Bot struct {
 	session            *discordgo.Session
 	guildService       *services.GuildService
@@ -34,6 +38,7 @@ type Bot struct {
 	logger         services.Logger
 }
 
+// New creates a Bot and its services. Call Start to connect.
 func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, logger services.Logger) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
@@ -88,6 +93,8 @@ func (b *Bot) Scheduler(store scheduler.Store) *scheduler.Scheduler {
 	return scheduler.New(store, b.eventService, b.snapshotService, b.leaderboardService, b.initializerService, b.notifier)
 }
 
+// RegisterCommands replaces the bot's slash commands in a guild. An empty
+// guildID registers them globally.
 func (b *Bot) RegisterCommands(guildID string) error {
 	var commands []*discordgo.ApplicationCommand
 	for _, cmd := range b.handlers {
@@ -98,10 +105,12 @@ func (b *Bot) RegisterCommands(guildID string) error {
 	return err
 }
 
+// Start opens the Discord gateway connection.
 func (b *Bot) Start() error {
 	return b.session.Open()
 }
 
+// Stop closes the Discord gateway connection.
 func (b *Bot) Stop() error {
 	return b.session.Close()
 }
@@ -172,7 +181,7 @@ func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.Interacti
 		return
 	}
 
-	accounts, err := b.accountService.GetTrackedAccounts(ctx, userID)
+	accounts, err := b.accountService.TrackedAccounts(ctx, userID)
 	if err != nil {
 		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionApplicationCommandAutocompleteResult,

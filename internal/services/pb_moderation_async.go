@@ -42,6 +42,8 @@ func (d *guildWorkDebouncer) schedule(guildID string) {
 	})
 }
 
+// RunApprovalFollowUp updates the proof-queue message and leaderboards for
+// an approved submission in the background.
 func (s *PBService) RunApprovalFollowUp(channelID string, result *PBModerationResult, reviewerDiscordID string, reviewedAt time.Time) {
 	if result == nil || result.Submission == nil {
 		return

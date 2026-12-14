@@ -10,7 +10,7 @@ import (
 )
 
 // TestAddAccountPreservesExistingParticipantPoints is a regression test: AddAccount
-// used to treat any GetParticipant error as "not found" and upsert a zero-point
+// used to treat any Participant error as "not found" and upsert a zero-point
 // row, wiping a member's season points on a transient database error.
 func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
 	ctx := context.Background()
@@ -28,7 +28,7 @@ func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
 		t.Fatalf("EnsureParticipant: %v", err)
 	}
 	if err := store.UpdateParticipantPoints(ctx, []*database.ParticipantPointUpdate{
-		{DiscordUserID: userID, GuildID: guildID, BotwPoints: 40, SotwPoints: 12},
+		{DiscordUserID: userID, GuildID: guildID, BOTWPoints: 40, SOTWPoints: 12},
 	}); err != nil {
 		t.Fatalf("UpdateParticipantPoints: %v", err)
 	}
@@ -42,17 +42,17 @@ func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
 		if _, err := svc.AddAccount(ctx, userID, guildID, rsn); err != nil {
 			t.Fatalf("AddAccount(%q): %v", rsn, err)
 		}
-		p, err := store.GetParticipant(ctx, userID, guildID)
+		p, err := store.Participant(ctx, userID, guildID)
 		if err != nil {
-			t.Fatalf("GetParticipant: %v", err)
+			t.Fatalf("Participant: %v", err)
 		}
-		if p.TotalPointsBotw != 40 || p.TotalPointsSotw != 12 {
-			t.Errorf("after AddAccount(%q) points = (%d, %d), want (40, 12)", rsn, p.TotalPointsBotw, p.TotalPointsSotw)
+		if p.TotalPointsBOTW != 40 || p.TotalPointsSOTW != 12 {
+			t.Errorf("after AddAccount(%q) points = (%d, %d), want (40, 12)", rsn, p.TotalPointsBOTW, p.TotalPointsSOTW)
 		}
 	}
 }
 
-// failingAccountStore returns errBoom from GetAccountByRSN and records writes.
+// failingAccountStore returns errBoom from AccountByRSN and records writes.
 type failingAccountStore struct {
 	AccountStore // nil; panics if an unexpected method is called
 	ensured      bool
@@ -61,7 +61,7 @@ type failingAccountStore struct {
 
 var errBoom = errors.New("database is locked")
 
-func (f *failingAccountStore) GetAccountByRSN(context.Context, string, string) (*database.Account, error) {
+func (f *failingAccountStore) AccountByRSN(context.Context, string, string) (*database.Account, error) {
 	return nil, errBoom
 }
 

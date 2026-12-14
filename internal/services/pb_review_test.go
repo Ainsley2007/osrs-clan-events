@@ -139,7 +139,7 @@ func (m *submitAbandonStore) RejectPBSubmission(_ context.Context, _ int64, revi
 func TestSubmitPB_AbandonsSubmissionWhenProofUploadFails(t *testing.T) {
 	store := &submitAbandonStore{submitPBMockStore: submitPBMockStore{
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
-		guild:    &database.Guild{GuildID: "g1", PbProofsChannelID: "proofs"},
+		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}}
 	proofStore := &mockProofStore{persistErr: proofstorage.ErrUnavailableProof}
 	service := &PBService{store: store, proofStore: proofStore}
@@ -163,7 +163,7 @@ func TestSubmitPB_AbandonsSubmissionWhenProofUploadFails(t *testing.T) {
 func TestSubmitPB_RequiresProofStorage(t *testing.T) {
 	store := &submitPBMockStore{
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
-		guild:    &database.Guild{GuildID: "g1", PbProofsChannelID: "proofs"},
+		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}
 	service := &PBService{store: store}
 
