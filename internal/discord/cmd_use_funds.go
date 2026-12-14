@@ -10,8 +10,8 @@ import (
 func (b *Bot) useFundsCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
-			Name:                    "use-funds",
-			Description:             "Record spending from donation funds (admin only)",
+			Name:                     "use-funds",
+			Description:              "Record spending from donation funds (admin only)",
 			DefaultMemberPermissions: ptr(int64(discordgo.PermissionAdministrator)),
 			Options: []*discordgo.ApplicationCommandOption{
 				{

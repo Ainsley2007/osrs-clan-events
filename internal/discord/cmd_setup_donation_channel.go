@@ -9,8 +9,8 @@ import (
 func (b *Bot) setupDonationChannelCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
-			Name:                    "setup-donation-channel",
-			Description:             "Set the channel where donation leaderboard will be displayed",
+			Name:                     "setup-donation-channel",
+			Description:              "Set the channel where donation leaderboard will be displayed",
 			DefaultMemberPermissions: ptr(int64(discordgo.PermissionAdministrator)),
 			Options: []*discordgo.ApplicationCommandOption{
 				{

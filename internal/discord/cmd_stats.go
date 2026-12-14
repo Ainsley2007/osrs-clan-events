@@ -68,4 +68,3 @@ func (b *Bot) runStatsAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		log.Printf("Failed to edit stats response: %v", err)
 	}
 }
-

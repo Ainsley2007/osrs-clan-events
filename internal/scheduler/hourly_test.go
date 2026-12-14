@@ -20,7 +20,7 @@ type mockHourlyStore struct {
 func newMockHourlyStore() *mockHourlyStore {
 	return &mockHourlyStore{
 		notifications: make(map[string]*database.MissingAccountNotification),
-		nextID:          1,
+		nextID:        1,
 	}
 }
 

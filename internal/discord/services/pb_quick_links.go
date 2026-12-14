@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	QuickLinksEmbedTitle         = "Quick Links"
-	QuickLinksStateGroupName     = "__quick_links__"
-	quickLinksHiddenFieldName    = "\u200b"
+	QuickLinksEmbedTitle      = "Quick Links"
+	QuickLinksStateGroupName  = "__quick_links__"
+	quickLinksHiddenFieldName = "\u200b"
 )
 
 func discordMessageJumpURL(guildID, channelID, messageID string) string {

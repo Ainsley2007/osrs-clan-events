@@ -16,4 +16,4 @@ type Notifier interface {
 type noopNotifier struct{}
 
 func (noopNotifier) SendRolloverCompleteLog(string, []RolloverEvent, []RolloverEvent, []string) {}
-func (noopNotifier) SendAccountNotFoundDM(string, string, string) error                        { return nil }
+func (noopNotifier) SendAccountNotFoundDM(string, string, string) error                         { return nil }

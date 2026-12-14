@@ -13,10 +13,10 @@ import (
 
 // mockCompletionStore records calls for completion tests.
 type mockCompletionStore struct {
-	getGuildFn       func(ctx context.Context, guildID string) (*database.Guild, error)
-	deactivateCount  int
-	deactivatedIDs   []int64
-	upsert404Count   int
+	getGuildFn      func(ctx context.Context, guildID string) (*database.Guild, error)
+	deactivateCount int
+	deactivatedIDs  []int64
+	upsert404Count  int
 }
 
 func (m *mockCompletionStore) GetExpiredActiveEvents(context.Context) ([]*database.Event, error) {

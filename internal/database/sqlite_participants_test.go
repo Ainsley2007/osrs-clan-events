@@ -43,7 +43,7 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 	start1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	event1 := &Event{
 		GuildID: guildID, Type: "sotw", WeekNumber: 1, MetricJsonID: "Attack",
-		StartTime: start1, EndTime: start1.Add(7*24*time.Hour), IsActive: false,
+		StartTime: start1, EndTime: start1.Add(7 * 24 * time.Hour), IsActive: false,
 		PointsPerXP: 0.001, XPThreshold: 1000,
 	}
 	if err := store.CreateEvent(ctx, event1); err != nil {
@@ -51,7 +51,7 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 	}
 	event2 := &Event{
 		GuildID: guildID, Type: "sotw", WeekNumber: 2, MetricJsonID: "Strength",
-		StartTime: start1.Add(7*24*time.Hour), EndTime: start1.Add(14*24*time.Hour), IsActive: false,
+		StartTime: start1.Add(7 * 24 * time.Hour), EndTime: start1.Add(14 * 24 * time.Hour), IsActive: false,
 		PointsPerXP: 0.001, XPThreshold: 1000,
 	}
 	if err := store.CreateEvent(ctx, event2); err != nil {
@@ -69,8 +69,8 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 	// Account 2: event1 gain 1000, event2 gain 2000 -> total 3000 for user1
 	// Account 3: event1 gain 500, event2 gain 500 -> total 1000 for user2
 	for _, row := range []struct {
-		eventID      int64
-		accountID    int64
+		eventID        int64
+		accountID      int64
 		start, current int64
 	}{
 		{event1.ID, acc2.ID, 1000, 2000},
