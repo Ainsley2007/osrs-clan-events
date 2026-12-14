@@ -14,7 +14,7 @@ const (
 	pbSubmissionStatusRejected = "rejected"
 )
 
-func (s *SQLiteStore) GetActivePBCategories(ctx context.Context) ([]*PBCategory, error) {
+func (s *SQLiteStore) ActivePBCategories(ctx context.Context) ([]*PBCategory, error) {
 	query := `
 		SELECT id, slug, display_name, group_name, group_order, display_order, is_active, embed_image_url
 		FROM pb_categories
@@ -47,7 +47,7 @@ func (s *SQLiteStore) GetActivePBCategories(ctx context.Context) ([]*PBCategory,
 	return categories, rows.Err()
 }
 
-func (s *SQLiteStore) GetPBCategoryBySlug(ctx context.Context, slug string) (*PBCategory, error) {
+func (s *SQLiteStore) PBCategoryBySlug(ctx context.Context, slug string) (*PBCategory, error) {
 	query := `
 		SELECT id, slug, display_name, group_name, group_order, display_order, is_active, embed_image_url
 		FROM pb_categories
@@ -142,7 +142,7 @@ func (s *SQLiteStore) UpdatePBSubmissionProofMessageID(ctx context.Context, subm
 	return nil
 }
 
-func (s *SQLiteStore) GetPendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*PBSubmission, error) {
+func (s *SQLiteStore) PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*PBSubmission, error) {
 	query := `
 		SELECT
 			id, guild_id, category_slug, discord_user_id, display_name, leaderboard_display_name,
@@ -331,7 +331,7 @@ func (s *SQLiteStore) UpdatePBSubmissionProofURL(ctx context.Context, submission
 	return nil
 }
 
-func (s *SQLiteStore) GetPBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*PBRecord, error) {
+func (s *SQLiteStore) PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*PBRecord, error) {
 	query := `
 		SELECT
 			id, guild_id, category_slug, discord_user_id, display_name,
@@ -362,7 +362,7 @@ func (s *SQLiteStore) GetPBRecordByUserAndCategory(ctx context.Context, guildID,
 	return &record, nil
 }
 
-func (s *SQLiteStore) GetPBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*PBRecord, error) {
+func (s *SQLiteStore) PBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*PBRecord, error) {
 	query := `
 		SELECT
 			id, guild_id, category_slug, discord_user_id, display_name,
@@ -399,7 +399,7 @@ func (s *SQLiteStore) GetPBRecordsByCategory(ctx context.Context, guildID, categ
 	return records, rows.Err()
 }
 
-func (s *SQLiteStore) GetPBGroupBundleMessage(ctx context.Context, guildID, groupName string) (*PBLeaderboardMessage, error) {
+func (s *SQLiteStore) PBGroupBundleMessage(ctx context.Context, guildID, groupName string) (*PBLeaderboardMessage, error) {
 	query := `
 		SELECT guild_id, group_name, channel_id, message_id, updated_at
 		FROM pb_group_bundle_messages

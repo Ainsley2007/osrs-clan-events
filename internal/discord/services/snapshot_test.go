@@ -14,7 +14,7 @@ func TestCreateInitialSnapshotsForEventsFromStats(t *testing.T) {
 		ID:           100,
 		GuildID:      "guild1",
 		Type:         "sotw",
-		MetricJsonID: "Attack",
+		MetricJSONID: "Attack",
 		XPThreshold:  1000,
 	}
 	accounts := []*database.Account{
@@ -71,7 +71,7 @@ func TestCreateInitialSnapshotsForEventsFromStats_skipsAccountWithoutStats(t *te
 		ID:           100,
 		GuildID:      "guild1",
 		Type:         "sotw",
-		MetricJsonID: "Attack",
+		MetricJSONID: "Attack",
 	}
 	accounts := []*database.Account{
 		{ID: 1, RSN: "P1", DiscordUserID: "u1"},
@@ -106,7 +106,7 @@ type fakeSnapshotStoreForFromStats struct {
 	createSnapshotFn     func(ctx context.Context, snap *database.Snapshot) error
 }
 
-func (f *fakeSnapshotStoreForFromStats) GetAccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error) {
+func (f *fakeSnapshotStoreForFromStats) AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error) {
 	if f.getAccountsByGuildFn != nil {
 		return f.getAccountsByGuildFn(ctx, guildID)
 	}
@@ -120,22 +120,22 @@ func (f *fakeSnapshotStoreForFromStats) CreateSnapshot(ctx context.Context, snap
 	return nil
 }
 
-func (f *fakeSnapshotStoreForFromStats) GetEvent(context.Context, int64) (*database.Event, error) {
+func (f *fakeSnapshotStoreForFromStats) Event(context.Context, int64) (*database.Event, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotStoreForFromStats) GetSnapshot(context.Context, int64, int64) (*database.Snapshot, error) {
+func (f *fakeSnapshotStoreForFromStats) Snapshot(context.Context, int64, int64) (*database.Snapshot, error) {
 	return nil, nil
 }
 func (f *fakeSnapshotStoreForFromStats) UpdateSnapshotCurrentValue(context.Context, int64, int64) error {
 	return nil
 }
-func (f *fakeSnapshotStoreForFromStats) GetSnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
+func (f *fakeSnapshotStoreForFromStats) SnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotStoreForFromStats) GetAccount(context.Context, int64) (*database.Account, error) {
+func (f *fakeSnapshotStoreForFromStats) Account(context.Context, int64) (*database.Account, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotStoreForFromStats) GetSnapshotsWithAccounts(context.Context, int64) ([]*database.SnapshotWithAccount, error) {
+func (f *fakeSnapshotStoreForFromStats) SnapshotsWithAccounts(context.Context, int64) ([]*database.SnapshotWithAccount, error) {
 	return nil, nil
 }
 func (f *fakeSnapshotStoreForFromStats) UpdateParticipantPoints(context.Context, []*database.ParticipantPointUpdate) error {

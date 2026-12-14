@@ -15,8 +15,8 @@ func NewGuildService(store GuildStore) *GuildService {
 	return &GuildService{store: store}
 }
 
-func (s *GuildService) GetGuild(ctx context.Context, guildID string) (*database.Guild, error) {
-	return s.store.GetGuild(ctx, guildID)
+func (s *GuildService) Guild(ctx context.Context, guildID string) (*database.Guild, error) {
+	return s.store.Guild(ctx, guildID)
 }
 
 func (s *GuildService) ListGuildIDs(ctx context.Context) ([]string, error) {
@@ -31,8 +31,8 @@ func (s *GuildService) PurgeOrphanedEvents(ctx context.Context) (int, error) {
 	return s.store.PurgeOrphanedEvents(ctx)
 }
 
-func (s *GuildService) GetOrCreateGuild(ctx context.Context, guildID string) (*database.Guild, error) {
-	guild, err := s.store.GetGuild(ctx, guildID)
+func (s *GuildService) OrCreateGuild(ctx context.Context, guildID string) (*database.Guild, error) {
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		guild = &database.Guild{
 			GuildID:      guildID,
@@ -48,7 +48,7 @@ func (s *GuildService) GetOrCreateGuild(ctx context.Context, guildID string) (*d
 }
 
 func (s *GuildService) UpdateLogChannel(ctx context.Context, guildID, channelID string) error {
-	guild, err := s.GetOrCreateGuild(ctx, guildID)
+	guild, err := s.OrCreateGuild(ctx, guildID)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func (s *GuildService) UpdateLogChannel(ctx context.Context, guildID, channelID 
 }
 
 func (s *GuildService) UpdateDonationChannel(ctx context.Context, guildID, channelID string) error {
-	guild, err := s.GetOrCreateGuild(ctx, guildID)
+	guild, err := s.OrCreateGuild(ctx, guildID)
 	if err != nil {
 		return err
 	}

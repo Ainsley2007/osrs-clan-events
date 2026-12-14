@@ -20,19 +20,19 @@ var (
 type Guild struct {
 	GuildID                string
 	LogChannelID           string
-	BotwCategoryID         string
-	BotwChannelID          string
-	BotwOverallChannelID   string
-	BotwMsgID              string
-	BotwOverallMsgID       string
-	SotwCategoryID         string
-	SotwChannelID          string
-	SotwOverallChannelID   string
-	SotwMsgID              string
-	SotwOverallMsgID       string
-	PbCategoryID           string
-	PbLeaderboardChannelID string
-	PbProofsChannelID      string
+	BOTWCategoryID         string
+	BOTWChannelID          string
+	BOTWOverallChannelID   string
+	BOTWMsgID              string
+	BOTWOverallMsgID       string
+	SOTWCategoryID         string
+	SOTWChannelID          string
+	SOTWOverallChannelID   string
+	SOTWMsgID              string
+	SOTWOverallMsgID       string
+	PBCategoryID           string
+	PBLeaderboardChannelID string
+	PBProofsChannelID      string
 	DonationChannelID      string
 	DonationMsgID          string
 	IntervalDay            string
@@ -42,8 +42,8 @@ type Guild struct {
 type Participant struct {
 	DiscordUserID   string
 	GuildID         string
-	TotalPointsBotw int
-	TotalPointsSotw int
+	TotalPointsBOTW int
+	TotalPointsSOTW int
 }
 
 type Account struct {
@@ -59,7 +59,7 @@ type Event struct {
 	GuildID       string
 	Type          string
 	WeekNumber    int
-	MetricJsonID  string
+	MetricJSONID  string
 	BossesToTrack string
 	StartTime     time.Time
 	EndTime       time.Time
@@ -149,8 +149,8 @@ type PBLeaderboardMessage struct {
 type ParticipantPointUpdate struct {
 	DiscordUserID string
 	GuildID       string
-	BotwPoints    int
-	SotwPoints    int
+	BOTWPoints    int
+	SOTWPoints    int
 }
 
 type Donation struct {

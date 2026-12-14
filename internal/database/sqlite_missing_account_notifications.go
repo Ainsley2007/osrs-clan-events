@@ -56,7 +56,7 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 	return nil
 }
 
-func (s *SQLiteStore) GetPendingMissingAccountNotifications(ctx context.Context) ([]*MissingAccountNotification, error) {
+func (s *SQLiteStore) PendingMissingAccountNotifications(ctx context.Context) ([]*MissingAccountNotification, error) {
 	query := `
 		SELECT id, account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at, dm_sent_at, resolved_at
 		FROM missing_account_notifications
@@ -103,7 +103,7 @@ func (s *SQLiteStore) ResolveMissingAccountNotification(ctx context.Context, acc
 	return nil
 }
 
-func (s *SQLiteStore) GetUnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*MissingAccountNotification, error) {
+func (s *SQLiteStore) UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*MissingAccountNotification, error) {
 	query := `
 		SELECT id, account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at, dm_sent_at, resolved_at
 		FROM missing_account_notifications

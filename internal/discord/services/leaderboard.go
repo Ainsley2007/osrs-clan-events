@@ -66,23 +66,23 @@ type AccountContribution struct {
 }
 
 func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to get guild: %w", err)
 	}
 
-	event, err := s.store.GetActiveEvent(ctx, guildID, eventType)
+	event, err := s.store.ActiveEvent(ctx, guildID, eventType)
 	if err != nil {
 		return fmt.Errorf("no active event found: %w", err)
 	}
 
 	var channelID, messageID string
 	if eventType == "botw" {
-		channelID = guild.BotwChannelID
-		messageID = guild.BotwMsgID
+		channelID = guild.BOTWChannelID
+		messageID = guild.BOTWMsgID
 	} else {
-		channelID = guild.SotwChannelID
-		messageID = guild.SotwMsgID
+		channelID = guild.SOTWChannelID
+		messageID = guild.SOTWMsgID
 	}
 
 	if channelID == "" || messageID == "" {
@@ -118,18 +118,18 @@ func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID st
 }
 
 func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to get guild: %w", err)
 	}
 
 	var channelID, messageID string
 	if eventType == "botw" {
-		channelID = guild.BotwOverallChannelID
-		messageID = guild.BotwOverallMsgID
+		channelID = guild.BOTWOverallChannelID
+		messageID = guild.BOTWOverallMsgID
 	} else {
-		channelID = guild.SotwOverallChannelID
-		messageID = guild.SotwOverallMsgID
+		channelID = guild.SOTWOverallChannelID
+		messageID = guild.SOTWOverallMsgID
 	}
 
 	if channelID == "" || messageID == "" {
@@ -150,7 +150,7 @@ func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guild
 }
 
 func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
-	snapshotsWithAccounts, err := s.store.GetSnapshotsWithAccounts(ctx, event.ID)
+	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get snapshots: %w", err)
 	}
@@ -243,7 +243,7 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 	if event.Type == "botw" {
 		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, bossDisplayName))
 	} else {
-		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, event.MetricJsonID))
+		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, event.MetricJSONID))
 	}
 	description.WriteString(fmt.Sprintf("**%s:** %s\n", thresholdLabel, formatNumber(int64(thresholdValue))))
 	if event.Type == "botw" {
@@ -347,7 +347,7 @@ func formatTimeUntil(endTime time.Time) string {
 func buildBossDisplayName(event *database.Event) string {
 	var bossesToTrack []string
 	if err := json.Unmarshal([]byte(event.BossesToTrack), &bossesToTrack); err != nil || len(bossesToTrack) == 0 {
-		return event.MetricJsonID
+		return event.MetricJSONID
 	}
 	if len(bossesToTrack) == 1 {
 		return bossesToTrack[0]
@@ -379,12 +379,12 @@ func formatOverallEntryGainedLine(entry LeaderboardEntry, eventType string) stri
 }
 
 func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType string) (*discordgo.MessageEmbed, error) {
-	participants, err := s.store.GetParticipantsByGuild(ctx, guildID)
+	participants, err := s.store.ParticipantsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get participants: %w", err)
 	}
 
-	totalGained, err := s.store.GetTotalGainedByParticipant(ctx, guildID, eventType)
+	totalGained, err := s.store.TotalGainedByParticipant(ctx, guildID, eventType)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get total gained by participant: %w", err)
 	}
@@ -393,9 +393,9 @@ func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, g
 	for _, p := range participants {
 		var totalPoints int
 		if eventType == "botw" {
-			totalPoints = p.TotalPointsBotw
+			totalPoints = p.TotalPointsBOTW
 		} else {
-			totalPoints = p.TotalPointsSotw
+			totalPoints = p.TotalPointsSOTW
 		}
 		if totalPoints == 0 {
 			continue

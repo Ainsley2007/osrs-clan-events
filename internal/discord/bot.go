@@ -172,7 +172,7 @@ func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.Interacti
 		return
 	}
 
-	accounts, err := b.accountService.GetTrackedAccounts(ctx, userID)
+	accounts, err := b.accountService.TrackedAccounts(ctx, userID)
 	if err != nil {
 		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionApplicationCommandAutocompleteResult,

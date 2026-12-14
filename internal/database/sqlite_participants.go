@@ -14,7 +14,7 @@ func (s *SQLiteStore) SaveParticipant(ctx context.Context, p *Participant) error
 		total_points_botw = excluded.total_points_botw,
 		total_points_sotw = excluded.total_points_sotw;`
 
-	_, err := s.db.ExecContext(ctx, query, p.DiscordUserID, p.GuildID, p.TotalPointsBotw, p.TotalPointsSotw)
+	_, err := s.db.ExecContext(ctx, query, p.DiscordUserID, p.GuildID, p.TotalPointsBOTW, p.TotalPointsSOTW)
 	return err
 }
 
@@ -32,15 +32,15 @@ func (s *SQLiteStore) EnsureParticipant(ctx context.Context, discordUserID, guil
 	return nil
 }
 
-// GetParticipant returns the participant row for the user in the guild.
+// Participant returns the participant row for the user in the guild.
 // It returns an error wrapping ErrNotFound if no such row exists.
-func (s *SQLiteStore) GetParticipant(ctx context.Context, discordUserID, guildID string) (*Participant, error) {
+func (s *SQLiteStore) Participant(ctx context.Context, discordUserID, guildID string) (*Participant, error) {
 	query := `SELECT discord_user_id, guild_id, total_points_botw, total_points_sotw
 		FROM participants WHERE discord_user_id = ? AND guild_id = ?`
 
 	var p Participant
 	err := s.db.QueryRowContext(ctx, query, discordUserID, guildID).Scan(
-		&p.DiscordUserID, &p.GuildID, &p.TotalPointsBotw, &p.TotalPointsSotw,
+		&p.DiscordUserID, &p.GuildID, &p.TotalPointsBOTW, &p.TotalPointsSOTW,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("participant: %w", ErrNotFound)
@@ -51,7 +51,7 @@ func (s *SQLiteStore) GetParticipant(ctx context.Context, discordUserID, guildID
 	return &p, nil
 }
 
-func (s *SQLiteStore) GetParticipantsByGuild(ctx context.Context, guildID string) ([]*Participant, error) {
+func (s *SQLiteStore) ParticipantsByGuild(ctx context.Context, guildID string) ([]*Participant, error) {
 	query := `SELECT discord_user_id, guild_id, total_points_botw, total_points_sotw
 		FROM participants WHERE guild_id = ?`
 	rows, err := s.db.QueryContext(ctx, query, guildID)
@@ -62,7 +62,7 @@ func (s *SQLiteStore) GetParticipantsByGuild(ctx context.Context, guildID string
 	var participants []*Participant
 	for rows.Next() {
 		var p Participant
-		if err := rows.Scan(&p.DiscordUserID, &p.GuildID, &p.TotalPointsBotw, &p.TotalPointsSotw); err != nil {
+		if err := rows.Scan(&p.DiscordUserID, &p.GuildID, &p.TotalPointsBOTW, &p.TotalPointsSOTW); err != nil {
 			return nil, err
 		}
 		participants = append(participants, &p)
@@ -76,7 +76,7 @@ func (s *SQLiteStore) DeleteParticipant(ctx context.Context, discordUserID, guil
 	return err
 }
 
-func (s *SQLiteStore) GetTotalGainedByParticipant(ctx context.Context, guildID, eventType string) (map[string]int64, error) {
+func (s *SQLiteStore) TotalGainedByParticipant(ctx context.Context, guildID, eventType string) (map[string]int64, error) {
 	query := `SELECT p.discord_user_id, SUM(s.current_value - s.start_value) AS total_gained
 		FROM participants p
 		INNER JOIN accounts a ON a.discord_user_id = p.discord_user_id

@@ -33,7 +33,7 @@ func NewInitializerService(session *discordgo.Session, store InitializerStore, l
 }
 
 func (s *InitializerService) InitializeGuild(ctx context.Context, guildID string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	newGuild := false
 	if err != nil {
 		guild = &database.Guild{
@@ -90,26 +90,26 @@ func categoryDisplayName(eventType, metricName string) string {
 
 func (s *InitializerService) ensureCategories(ctx context.Context, guild *database.Guild) (modified bool, err error) {
 	botwMetric := ""
-	if e, eerr := s.store.GetActiveEvent(ctx, guild.GuildID, "botw"); eerr == nil && e != nil {
-		botwMetric = e.MetricJsonID
+	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, "botw"); eerr == nil && e != nil {
+		botwMetric = e.MetricJSONID
 	}
-	mod, err := s.ensureCategory(ctx, guild.GuildID, "botw", botwMetric, &guild.BotwCategoryID)
+	mod, err := s.ensureCategory(ctx, guild.GuildID, "botw", botwMetric, &guild.BOTWCategoryID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
 
 	sotwMetric := ""
-	if e, eerr := s.store.GetActiveEvent(ctx, guild.GuildID, "sotw"); eerr == nil && e != nil {
-		sotwMetric = e.MetricJsonID
+	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, "sotw"); eerr == nil && e != nil {
+		sotwMetric = e.MetricJSONID
 	}
-	mod, err = s.ensureCategory(ctx, guild.GuildID, "sotw", sotwMetric, &guild.SotwCategoryID)
+	mod, err = s.ensureCategory(ctx, guild.GuildID, "sotw", sotwMetric, &guild.SOTWCategoryID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
 
-	mod, err = s.ensureNamedCategory(guild.GuildID, "pb Leaderboards", &guild.PbCategoryID)
+	mod, err = s.ensureNamedCategory(guild.GuildID, "pb Leaderboards", &guild.PBCategoryID)
 	if err != nil {
 		return false, err
 	}
@@ -162,45 +162,45 @@ func (s *InitializerService) RenameCategory(ctx context.Context, guildID, catego
 func (s *InitializerService) RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType string, event *database.Event) error {
 	var categoryID string
 	if eventType == "botw" {
-		categoryID = guild.BotwCategoryID
+		categoryID = guild.BOTWCategoryID
 	} else {
-		categoryID = guild.SotwCategoryID
+		categoryID = guild.SOTWCategoryID
 	}
 	if categoryID == "" {
 		return nil
 	}
-	// Use MetricJsonID (boss/skill name), not tracked bosses
-	newName := categoryDisplayName(eventType, event.MetricJsonID)
+	// Use MetricJSONID (boss/skill name), not tracked bosses
+	newName := categoryDisplayName(eventType, event.MetricJSONID)
 	return s.RenameCategory(ctx, guild.GuildID, categoryID, newName)
 }
 
 func (s *InitializerService) ensureChannels(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	mod, err := s.ensureChannel(ctx, guild.GuildID, "botw-weekly", guild.BotwCategoryID, &guild.BotwChannelID)
+	mod, err := s.ensureChannel(ctx, guild.GuildID, "botw-weekly", guild.BOTWCategoryID, &guild.BOTWChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "botw-overall", guild.BotwCategoryID, &guild.BotwOverallChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "botw-overall", guild.BOTWCategoryID, &guild.BOTWOverallChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-weekly", guild.SotwCategoryID, &guild.SotwChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-weekly", guild.SOTWCategoryID, &guild.SOTWChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-overall", guild.SotwCategoryID, &guild.SotwOverallChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-overall", guild.SOTWCategoryID, &guild.SOTWOverallChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-leaderboard", guild.PbCategoryID, &guild.PbLeaderboardChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-leaderboard", guild.PBCategoryID, &guild.PBLeaderboardChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-proofs", guild.PbCategoryID, &guild.PbProofsChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-proofs", guild.PBCategoryID, &guild.PBProofsChannelID)
 	if err != nil {
 		return false, err
 	}
@@ -288,22 +288,22 @@ func (s *InitializerService) buildReadOnlyPermissions(guildID string) []*discord
 }
 
 func (s *InitializerService) ensureMessages(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	mod, err := s.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", "botw", "weekly", guild.BotwChannelID, &guild.BotwMsgID)
+	mod, err := s.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", "botw", "weekly", guild.BOTWChannelID, &guild.BOTWMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "BOTW Overall", "botw", "overall", guild.BotwOverallChannelID, &guild.BotwOverallMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "BOTW Overall", "botw", "overall", guild.BOTWOverallChannelID, &guild.BOTWOverallMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Weekly", "sotw", "weekly", guild.SotwChannelID, &guild.SotwMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Weekly", "sotw", "weekly", guild.SOTWChannelID, &guild.SOTWMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Overall", "sotw", "overall", guild.SotwOverallChannelID, &guild.SotwOverallMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Overall", "sotw", "overall", guild.SOTWOverallChannelID, &guild.SOTWOverallMsgID)
 	if err != nil {
 		return false, err
 	}
@@ -354,14 +354,14 @@ func (s *InitializerService) refreshLeaderboards(ctx context.Context, guildID st
 }
 
 func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, guild *database.Guild) (bool, error) {
-	if guild.PbLeaderboardChannelID == "" {
+	if guild.PBLeaderboardChannelID == "" {
 		return false, nil
 	}
 	if s.pbService == nil {
 		return false, fmt.Errorf("pb service is required for grouped leaderboard initialization")
 	}
 
-	categories, err := s.store.GetActivePBCategories(ctx)
+	categories, err := s.store.ActivePBCategories(ctx)
 	if err != nil {
 		return false, fmt.Errorf("failed to load pb categories: %w", err)
 	}

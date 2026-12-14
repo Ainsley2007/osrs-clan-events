@@ -26,7 +26,7 @@ func (s *ParticipantService) AddPoints(ctx context.Context, guildID, discordUser
 		return fmt.Errorf("event type must be botw or sotw, got %q", eventType)
 	}
 
-	if _, err := s.store.GetParticipant(ctx, discordUserID, guildID); err != nil {
+	if _, err := s.store.Participant(ctx, discordUserID, guildID); err != nil {
 		if errors.Is(err, database.ErrNotFound) {
 			return ErrParticipantNotFound
 		}
@@ -36,13 +36,13 @@ func (s *ParticipantService) AddPoints(ctx context.Context, guildID, discordUser
 	update := &database.ParticipantPointUpdate{
 		DiscordUserID: discordUserID,
 		GuildID:       guildID,
-		BotwPoints:    0,
-		SotwPoints:    0,
+		BOTWPoints:    0,
+		SOTWPoints:    0,
 	}
 	if eventType == "botw" {
-		update.BotwPoints = amount
+		update.BOTWPoints = amount
 	} else {
-		update.SotwPoints = amount
+		update.SOTWPoints = amount
 	}
 	return s.store.UpdateParticipantPoints(ctx, []*database.ParticipantPointUpdate{update})
 }

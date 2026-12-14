@@ -19,7 +19,7 @@ type activeEventsStore struct {
 	active []*database.Event
 }
 
-func (s *activeEventsStore) GetAllActiveEvents(context.Context) ([]*database.Event, error) {
+func (s *activeEventsStore) AllActiveEvents(context.Context) ([]*database.Event, error) {
 	return s.active, nil
 }
 

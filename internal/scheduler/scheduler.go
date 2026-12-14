@@ -60,7 +60,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 
 	// Process expired active events synchronously on startup (events that ended while bot was offline)
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	expiredEvents, err := s.store.GetExpiredActiveEvents(readCtx)
+	expiredEvents, err := s.store.ExpiredActiveEvents(readCtx)
 	cancel()
 	if err != nil {
 		log.Printf("Error getting expired active events on startup: %v", err)

@@ -24,19 +24,19 @@ func newMockHourlyStore() *mockHourlyStore {
 	}
 }
 
-func (m *mockHourlyStore) GetExpiredActiveEvents(context.Context) ([]*database.Event, error) {
+func (m *mockHourlyStore) ExpiredActiveEvents(context.Context) ([]*database.Event, error) {
 	return nil, nil
 }
-func (m *mockHourlyStore) GetPendingStartEvents(context.Context) ([]*database.Event, error) {
+func (m *mockHourlyStore) PendingStartEvents(context.Context) ([]*database.Event, error) {
 	return nil, nil
 }
-func (m *mockHourlyStore) GetSnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
+func (m *mockHourlyStore) SnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
 	return nil, nil
 }
-func (m *mockHourlyStore) GetAllActiveEvents(context.Context) ([]*database.Event, error) {
+func (m *mockHourlyStore) AllActiveEvents(context.Context) ([]*database.Event, error) {
 	return nil, nil
 }
-func (m *mockHourlyStore) GetGuild(context.Context, string) (*database.Guild, error) {
+func (m *mockHourlyStore) Guild(context.Context, string) (*database.Guild, error) {
 	return nil, nil
 }
 func (m *mockHourlyStore) DeactivateEvent(context.Context, int64) error {
@@ -60,7 +60,7 @@ func (m *mockHourlyStore) UpsertMissingAccountNotificationFailure(_ context.Cont
 	return nil
 }
 
-func (m *mockHourlyStore) GetPendingMissingAccountNotifications(context.Context) ([]*database.MissingAccountNotification, error) {
+func (m *mockHourlyStore) PendingMissingAccountNotifications(context.Context) ([]*database.MissingAccountNotification, error) {
 	var pending []*database.MissingAccountNotification
 	for _, notification := range m.notifications {
 		if notification.ResolvedAt == nil && notification.DMSentAt == nil {
@@ -92,7 +92,7 @@ func (m *mockHourlyStore) ResolveMissingAccountNotification(_ context.Context, a
 	return nil
 }
 
-func (m *mockHourlyStore) GetUnresolvedMissingAccountNotificationsByGuild(_ context.Context, guildID string) ([]*database.MissingAccountNotification, error) {
+func (m *mockHourlyStore) UnresolvedMissingAccountNotificationsByGuild(_ context.Context, guildID string) ([]*database.MissingAccountNotification, error) {
 	var unresolved []*database.MissingAccountNotification
 	for _, notification := range m.notifications {
 		if notification.GuildID == guildID && notification.ResolvedAt == nil {
@@ -149,7 +149,7 @@ func TestProcessMissingAccountNotifications_ResolvesAfterSuccessfulFetch(t *test
 		},
 	})
 
-	unresolved, err := store.GetUnresolvedMissingAccountNotificationsByGuild(context.Background(), "g1")
+	unresolved, err := store.UnresolvedMissingAccountNotificationsByGuild(context.Background(), "g1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

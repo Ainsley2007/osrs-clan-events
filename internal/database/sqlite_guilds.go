@@ -34,15 +34,15 @@ func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 		interval_time = excluded.interval_time;`
 
 	_, err := s.db.ExecContext(ctx, query,
-		g.GuildID, g.LogChannelID, g.BotwCategoryID, g.BotwChannelID, g.BotwOverallChannelID,
-		g.BotwMsgID, g.BotwOverallMsgID, g.SotwCategoryID, g.SotwChannelID, g.SotwOverallChannelID,
-		g.SotwMsgID, g.SotwOverallMsgID, g.PbCategoryID, g.PbLeaderboardChannelID, g.PbProofsChannelID,
+		g.GuildID, g.LogChannelID, g.BOTWCategoryID, g.BOTWChannelID, g.BOTWOverallChannelID,
+		g.BOTWMsgID, g.BOTWOverallMsgID, g.SOTWCategoryID, g.SOTWChannelID, g.SOTWOverallChannelID,
+		g.SOTWMsgID, g.SOTWOverallMsgID, g.PBCategoryID, g.PBLeaderboardChannelID, g.PBProofsChannelID,
 		g.DonationChannelID, g.DonationMsgID, g.IntervalDay, g.IntervalTime,
 	)
 	return err
 }
 
-func (s *SQLiteStore) GetGuild(ctx context.Context, guildID string) (*Guild, error) {
+func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error) {
 	query := `SELECT guild_id, log_channel_id, botw_category_id, botw_channel_id, botw_overall_channel_id,
 		botw_msg_id, botw_overall_msg_id, sotw_category_id, sotw_channel_id, sotw_overall_channel_id,
 		sotw_msg_id, sotw_overall_msg_id, COALESCE(pb_category_id, '') as pb_category_id,
@@ -54,9 +54,9 @@ func (s *SQLiteStore) GetGuild(ctx context.Context, guildID string) (*Guild, err
 
 	var g Guild
 	err := s.db.QueryRowContext(ctx, query, guildID).Scan(
-		&g.GuildID, &g.LogChannelID, &g.BotwCategoryID, &g.BotwChannelID, &g.BotwOverallChannelID,
-		&g.BotwMsgID, &g.BotwOverallMsgID, &g.SotwCategoryID, &g.SotwChannelID, &g.SotwOverallChannelID,
-		&g.SotwMsgID, &g.SotwOverallMsgID, &g.PbCategoryID, &g.PbLeaderboardChannelID, &g.PbProofsChannelID,
+		&g.GuildID, &g.LogChannelID, &g.BOTWCategoryID, &g.BOTWChannelID, &g.BOTWOverallChannelID,
+		&g.BOTWMsgID, &g.BOTWOverallMsgID, &g.SOTWCategoryID, &g.SOTWChannelID, &g.SOTWOverallChannelID,
+		&g.SOTWMsgID, &g.SOTWOverallMsgID, &g.PBCategoryID, &g.PBLeaderboardChannelID, &g.PBProofsChannelID,
 		&g.DonationChannelID, &g.DonationMsgID, &g.IntervalDay, &g.IntervalTime,
 	)
 	if err == sql.ErrNoRows {

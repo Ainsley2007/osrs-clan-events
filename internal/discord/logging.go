@@ -9,7 +9,7 @@ import (
 )
 
 func (b *Bot) logAction(ctx context.Context, guildID, message string) {
-	guild, err := b.guildService.GetOrCreateGuild(ctx, guildID)
+	guild, err := b.guildService.OrCreateGuild(ctx, guildID)
 	if err != nil || guild.LogChannelID == "" {
 		return
 	}

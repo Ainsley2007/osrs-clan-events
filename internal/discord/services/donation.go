@@ -60,7 +60,7 @@ func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP
 		return fmt.Errorf("amount must be positive")
 	}
 
-	summary, err := s.GetFundsSummary(ctx, guildID)
+	summary, err := s.FundsSummary(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to get funds summary: %w", err)
 	}
@@ -80,8 +80,8 @@ func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP
 	return s.store.SaveDonationSpending(ctx, spending)
 }
 
-func (s *DonationService) GetFundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
-	donations, err := s.store.GetDonationsByGuild(ctx, guildID)
+func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
+	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get donations: %w", err)
 	}
@@ -91,7 +91,7 @@ func (s *DonationService) GetFundsSummary(ctx context.Context, guildID string) (
 		totalDonated += d.Amount
 	}
 
-	totalSpent, err := s.store.GetTotalSpent(ctx, guildID)
+	totalSpent, err := s.store.TotalSpent(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get total spent: %w", err)
 	}
@@ -103,8 +103,8 @@ func (s *DonationService) GetFundsSummary(ctx context.Context, guildID string) (
 	}, nil
 }
 
-func (s *DonationService) GetDonationLeaderboard(ctx context.Context, guildID string) ([]DonationLeaderboardEntry, error) {
-	donations, err := s.store.GetDonationsByGuild(ctx, guildID)
+func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID string) ([]DonationLeaderboardEntry, error) {
+	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get donations: %w", err)
 	}
@@ -152,7 +152,7 @@ func (s *DonationService) GetDonationLeaderboard(ctx context.Context, guildID st
 }
 
 func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to get guild: %w", err)
 	}
@@ -189,12 +189,12 @@ func (s *DonationService) UpdateLeaderboard(ctx context.Context, guildID string)
 }
 
 func (s *DonationService) buildDonationLeaderboardEmbed(ctx context.Context, guildID string) (*discordgo.MessageEmbed, error) {
-	entries, err := s.GetDonationLeaderboard(ctx, guildID)
+	entries, err := s.DonationLeaderboard(ctx, guildID)
 	if err != nil {
 		return nil, err
 	}
 
-	summary, err := s.GetFundsSummary(ctx, guildID)
+	summary, err := s.FundsSummary(ctx, guildID)
 	if err != nil {
 		return nil, err
 	}

@@ -39,8 +39,8 @@ type StartEventResult struct {
 	SnapshotResult *InitialSnapshotResult
 }
 
-func (s *EventService) StartBotw(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
-	event, metricName, err := s.prepareBotwEvent(ctx, guildID, startTime)
+func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
+	event, metricName, err := s.prepareBOTWEvent(ctx, guildID, startTime)
 	if err != nil {
 		return nil, err
 	}
@@ -58,14 +58,14 @@ func (s *EventService) StartBotw(ctx context.Context, guildID string, startTime 
 	}, nil
 }
 
-// prepareBotwEvent builds a BOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
-func (s *EventService) prepareBotwEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
+// prepareBOTWEvent builds a BOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
+func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
 	isRunning, err := s.IsEventRunning(ctx, guildID, "botw")
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to check event status: %w", err)
 	}
 	if isRunning {
-		activeEvent, _ := s.GetActiveEvent(ctx, guildID, "botw")
+		activeEvent, _ := s.ActiveEvent(ctx, guildID, "botw")
 		if activeEvent != nil {
 			return nil, "", fmt.Errorf("⏰ A BOTW competition is already running! Ends: %s", activeEvent.EndTime.Format("2006-01-02 15:04"))
 		}
@@ -79,7 +79,7 @@ func (s *EventService) prepareBotwEvent(ctx context.Context, guildID string, sta
 		return nil, "", fmt.Errorf("no bosses configured")
 	}
 	var recentBosses []string
-	if events, err := s.store.GetAllEventsByGuildAndType(ctx, guildID, "botw"); err == nil {
+	if events, err := s.store.AllEventsByGuildAndType(ctx, guildID, "botw"); err == nil {
 		recentBosses = lastMetricNames(events, recentEventsWeightWindow)
 	}
 	weights, totalWeight := metricPickWeights(config.Bosses, recentBosses, func(b firebase.BossConfig) string { return b.Name })
@@ -88,7 +88,7 @@ func (s *EventService) prepareBotwEvent(ctx context.Context, guildID string, sta
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to marshal bosses to track: %w", err)
 	}
-	weekNumber, err := s.GetNextWeekNumber(ctx, guildID, "botw")
+	weekNumber, err := s.NextWeekNumber(ctx, guildID, "botw")
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to get week number: %w", err)
 	}
@@ -97,7 +97,7 @@ func (s *EventService) prepareBotwEvent(ctx context.Context, guildID string, sta
 		GuildID:       guildID,
 		Type:          "botw",
 		WeekNumber:    weekNumber,
-		MetricJsonID:  bossConfig.Name,
+		MetricJSONID:  bossConfig.Name,
 		BossesToTrack: string(bossesToTrackJSON),
 		StartTime:     startTime,
 		PointsPerKC:   bossConfig.PointsPerKC,
@@ -106,8 +106,8 @@ func (s *EventService) prepareBotwEvent(ctx context.Context, guildID string, sta
 	return event, bossConfig.Name, nil
 }
 
-func (s *EventService) StartSotw(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
-	event, metricName, err := s.prepareSotwEvent(ctx, guildID, startTime)
+func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
+	event, metricName, err := s.prepareSOTWEvent(ctx, guildID, startTime)
 	if err != nil {
 		return nil, err
 	}
@@ -125,14 +125,14 @@ func (s *EventService) StartSotw(ctx context.Context, guildID string, startTime 
 	}, nil
 }
 
-// prepareSotwEvent builds a SOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
-func (s *EventService) prepareSotwEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
+// prepareSOTWEvent builds a SOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
+func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
 	isRunning, err := s.IsEventRunning(ctx, guildID, "sotw")
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to check event status: %w", err)
 	}
 	if isRunning {
-		activeEvent, _ := s.GetActiveEvent(ctx, guildID, "sotw")
+		activeEvent, _ := s.ActiveEvent(ctx, guildID, "sotw")
 		if activeEvent != nil {
 			return nil, "", fmt.Errorf("⏰ A SOTW competition is already running! Ends: %s", activeEvent.EndTime.Format("2006-01-02 15:04"))
 		}
@@ -146,12 +146,12 @@ func (s *EventService) prepareSotwEvent(ctx context.Context, guildID string, sta
 		return nil, "", fmt.Errorf("no skills configured")
 	}
 	var recentSkills []string
-	if events, err := s.store.GetAllEventsByGuildAndType(ctx, guildID, "sotw"); err == nil {
+	if events, err := s.store.AllEventsByGuildAndType(ctx, guildID, "sotw"); err == nil {
 		recentSkills = lastMetricNames(events, recentEventsWeightWindow)
 	}
 	weights, totalWeight := metricPickWeights(config.Skills, recentSkills, func(sk firebase.SkillConfig) string { return sk.Name })
 	skillConfig, roll := weightedPickFromWeights(config.Skills, weights, totalWeight)
-	weekNumber, err := s.GetNextWeekNumber(ctx, guildID, "sotw")
+	weekNumber, err := s.NextWeekNumber(ctx, guildID, "sotw")
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to get week number: %w", err)
 	}
@@ -160,7 +160,7 @@ func (s *EventService) prepareSotwEvent(ctx context.Context, guildID string, sta
 		GuildID:      guildID,
 		Type:         "sotw",
 		WeekNumber:   weekNumber,
-		MetricJsonID: skillConfig.Name,
+		MetricJSONID: skillConfig.Name,
 		StartTime:    startTime,
 		PointsPerXP:  skillConfig.PointsPerXP,
 		XPThreshold:  skillConfig.XPThreshold,
@@ -182,7 +182,7 @@ func (s *EventService) createSnapshotsIfStarted(ctx context.Context, event *data
 }
 
 func (s *EventService) IsEventRunning(ctx context.Context, guildID, eventType string) (bool, error) {
-	event, err := s.store.GetActiveEvent(ctx, guildID, eventType)
+	event, err := s.store.ActiveEvent(ctx, guildID, eventType)
 	if err != nil {
 		if errors.Is(err, database.ErrNoActiveEvent) {
 			return false, nil
@@ -200,16 +200,16 @@ func (s *EventService) CreateEvent(ctx context.Context, event *database.Event) e
 	return s.store.CreateEvent(ctx, event)
 }
 
-func (s *EventService) GetActiveEvent(ctx context.Context, guildID, eventType string) (*database.Event, error) {
-	return s.store.GetActiveEvent(ctx, guildID, eventType)
+func (s *EventService) ActiveEvent(ctx context.Context, guildID, eventType string) (*database.Event, error) {
+	return s.store.ActiveEvent(ctx, guildID, eventType)
 }
 
-func (s *EventService) GetActiveEvents(ctx context.Context, guildID, eventType string) ([]*database.Event, error) {
-	return s.store.GetActiveEvents(ctx, guildID, eventType)
+func (s *EventService) ActiveEvents(ctx context.Context, guildID, eventType string) ([]*database.Event, error) {
+	return s.store.ActiveEvents(ctx, guildID, eventType)
 }
 
-func (s *EventService) GetNextWeekNumber(ctx context.Context, guildID, eventType string) (int, error) {
-	events, err := s.store.GetAllEventsByGuildAndType(ctx, guildID, eventType)
+func (s *EventService) NextWeekNumber(ctx context.Context, guildID, eventType string) (int, error) {
+	events, err := s.store.AllEventsByGuildAndType(ctx, guildID, eventType)
 	if err != nil {
 		return 1, nil
 	}
@@ -257,7 +257,7 @@ func (s *EventService) AbortStartedEvent(ctx context.Context, event *database.Ev
 
 // AbortActiveEventIfPresent deactivates the guild's active event of the given type when present.
 func (s *EventService) AbortActiveEventIfPresent(ctx context.Context, guildID, eventType string) error {
-	event, err := s.GetActiveEvent(ctx, guildID, eventType)
+	event, err := s.ActiveEvent(ctx, guildID, eventType)
 	if err != nil {
 		if errors.Is(err, database.ErrNoActiveEvent) {
 			return nil
@@ -271,9 +271,9 @@ func (s *EventService) AbortActiveEventIfPresent(ctx context.Context, guildID, e
 // Uses the API to create initial snapshots.
 func (s *EventService) StartNewEvent(ctx context.Context, guildID string, eventType string, startTime time.Time) (*StartEventResult, error) {
 	if eventType == "botw" {
-		return s.StartBotw(ctx, guildID, startTime)
+		return s.StartBOTW(ctx, guildID, startTime)
 	}
-	return s.StartSotw(ctx, guildID, startTime)
+	return s.StartSOTW(ctx, guildID, startTime)
 }
 
 // PreparedRolloverEvent holds a validated but not-yet-persisted next-week event.
@@ -291,9 +291,9 @@ func (s *EventService) PrepareRolloverEvent(ctx context.Context, guildID, eventT
 	var metricName string
 	var err error
 	if eventType == "botw" {
-		event, metricName, err = s.prepareBotwEvent(ctx, guildID, startTime)
+		event, metricName, err = s.prepareBOTWEvent(ctx, guildID, startTime)
 	} else {
-		event, metricName, err = s.prepareSotwEvent(ctx, guildID, startTime)
+		event, metricName, err = s.prepareSOTWEvent(ctx, guildID, startTime)
 	}
 	if err != nil {
 		return nil, err
@@ -322,7 +322,7 @@ func lastMetricNames(events []*database.Event, n int) []string {
 	}
 	out := make([]string, 0, n)
 	for i := 0; i < n; i++ {
-		if m := events[i].MetricJsonID; m != "" {
+		if m := events[i].MetricJSONID; m != "" {
 			out = append(out, m)
 		}
 	}

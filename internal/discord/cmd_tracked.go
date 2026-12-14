@@ -37,7 +37,7 @@ func (b *Bot) trackedCommand() Command {
 				return
 			}
 
-			accounts, err := b.accountService.GetTrackedAccounts(ctx, targetUser)
+			accounts, err := b.accountService.TrackedAccounts(ctx, targetUser)
 			if err != nil {
 				respondError(s, i.Interaction, err)
 				return

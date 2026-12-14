@@ -9,7 +9,7 @@ import (
 
 func TestBuildBossDisplayName(t *testing.T) {
 	// This table verifies that the boss display name is always derived
-	// from the configured BossesToTrack list, falling back to MetricJsonID
+	// from the configured BossesToTrack list, falling back to MetricJSONID
 	// when that list is empty or invalid.
 	tests := []struct {
 		name       string
@@ -19,7 +19,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 		{
 			name: "invalid json falls back to metric name",
 			event: &database.Event{
-				MetricJsonID:  "Vorkath",
+				MetricJSONID:  "Vorkath",
 				BossesToTrack: "not-json",
 			},
 			wantOutput: "Vorkath",
@@ -27,7 +27,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 		{
 			name: "single boss returns the only entry",
 			event: &database.Event{
-				MetricJsonID:  "Ignored",
+				MetricJSONID:  "Ignored",
 				BossesToTrack: `["Zulrah"]`,
 			},
 			wantOutput: "Zulrah",
@@ -35,7 +35,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 		{
 			name: "multiple bosses are joined with plus signs",
 			event: &database.Event{
-				MetricJsonID:  "Ignored",
+				MetricJSONID:  "Ignored",
 				BossesToTrack: `["Dagannoth Prime","Dagannoth Rex","Dagannoth Supreme"]`,
 			},
 			wantOutput: "Dagannoth Prime + Dagannoth Rex + Dagannoth Supreme",
@@ -43,7 +43,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 		{
 			name: "empty boss list falls back to metric name",
 			event: &database.Event{
-				MetricJsonID:  "Kal'gerion demon",
+				MetricJSONID:  "Kal'gerion demon",
 				BossesToTrack: `[]`,
 			},
 			wantOutput: "Kal'gerion demon",

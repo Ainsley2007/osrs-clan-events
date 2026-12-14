@@ -61,7 +61,7 @@ The bot had grown a wide public `Bot` API, handlers calling `database.Store` dir
 
 If BOTW starts but SOTW fails, call `EventService.AbortStartedEvent` on the BOTW row and `AbortActiveEventIfPresent` for `sotw` in case SOTW was persisted before snapshot seeding failed.
 
-Pre-check `/start` with `GetActiveEvents` (any `is_active` row), not `IsEventRunning` (end time in the future), so expired-but-active competitions still block until `/stop` or rollover.
+Pre-check `/start` with `ActiveEvents` (any `is_active` row), not `IsEventRunning` (end time in the future), so expired-but-active competitions still block until `/stop` or rollover.
 
 ## Key files
 

@@ -116,7 +116,7 @@ func sanitizeErrorMessage(body []byte, statusCode int) string {
 	return bodyStr
 }
 
-func (c *Client) GetPlayerStats(ctx context.Context, rsn string) (*PlayerStats, error) {
+func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, error) {
 	requestURL := fmt.Sprintf("%s/index_lite.json?player=%s", c.baseURL, url.QueryEscape(rsn))
 
 	var lastErr error
@@ -195,7 +195,7 @@ func (c *Client) GetPlayerStats(ctx context.Context, rsn string) (*PlayerStats, 
 }
 
 func (c *Client) PlayerExists(ctx context.Context, rsn string) (bool, error) {
-	_, err := c.GetPlayerStats(ctx, rsn)
+	_, err := c.PlayerStats(ctx, rsn)
 	if err != nil {
 		var notFoundErr *PlayerNotFoundError
 		if errors.As(err, &notFoundErr) {

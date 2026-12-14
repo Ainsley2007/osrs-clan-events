@@ -25,7 +25,7 @@ func (s *SQLiteStore) SaveDonation(ctx context.Context, donation *Donation) erro
 	return nil
 }
 
-func (s *SQLiteStore) GetDonationsByGuild(ctx context.Context, guildID string) ([]*Donation, error) {
+func (s *SQLiteStore) DonationsByGuild(ctx context.Context, guildID string) ([]*Donation, error) {
 	query := `SELECT id, guild_id, discord_user_id, amount, created_at, created_by
 		FROM donations WHERE guild_id = ? ORDER BY created_at DESC`
 
@@ -48,7 +48,7 @@ func (s *SQLiteStore) GetDonationsByGuild(ctx context.Context, guildID string) (
 	return donations, rows.Err()
 }
 
-func (s *SQLiteStore) GetTotalDonatedByUser(ctx context.Context, guildID, discordUserID string) (int64, error) {
+func (s *SQLiteStore) TotalDonatedByUser(ctx context.Context, guildID, discordUserID string) (int64, error) {
 	query := `SELECT COALESCE(SUM(amount), 0) FROM donations WHERE guild_id = ? AND discord_user_id = ?`
 
 	var total int64
@@ -80,7 +80,7 @@ func (s *SQLiteStore) SaveDonationSpending(ctx context.Context, spending *Donati
 	return nil
 }
 
-func (s *SQLiteStore) GetTotalSpent(ctx context.Context, guildID string) (int64, error) {
+func (s *SQLiteStore) TotalSpent(ctx context.Context, guildID string) (int64, error) {
 	query := `SELECT COALESCE(SUM(amount), 0) FROM donation_spending WHERE guild_id = ?`
 
 	var total int64
@@ -93,7 +93,7 @@ func (s *SQLiteStore) GetTotalSpent(ctx context.Context, guildID string) (int64,
 }
 
 func (s *SQLiteStore) UpdateDonationChannel(ctx context.Context, guildID, channelID string) error {
-	guild, err := s.GetGuild(ctx, guildID)
+	guild, err := s.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to get guild: %w", err)
 	}
@@ -103,7 +103,7 @@ func (s *SQLiteStore) UpdateDonationChannel(ctx context.Context, guildID, channe
 }
 
 func (s *SQLiteStore) UpdateDonationMessageID(ctx context.Context, guildID, messageID string) error {
-	guild, err := s.GetGuild(ctx, guildID)
+	guild, err := s.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to get guild: %w", err)
 	}

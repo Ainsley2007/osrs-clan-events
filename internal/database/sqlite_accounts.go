@@ -26,7 +26,7 @@ func (s *SQLiteStore) SaveAccount(ctx context.Context, acc *Account) error {
 	return err
 }
 
-func (s *SQLiteStore) GetAccount(ctx context.Context, id int64) (*Account, error) {
+func (s *SQLiteStore) Account(ctx context.Context, id int64) (*Account, error) {
 	query := `SELECT id, rsn, discord_user_id, error_count, is_active FROM accounts WHERE id = ?`
 	var acc Account
 	err := s.db.QueryRowContext(ctx, query, id).Scan(
@@ -38,7 +38,7 @@ func (s *SQLiteStore) GetAccount(ctx context.Context, id int64) (*Account, error
 	return &acc, err
 }
 
-func (s *SQLiteStore) GetAccountsByDiscordID(ctx context.Context, discordUserID string) ([]*Account, error) {
+func (s *SQLiteStore) AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*Account, error) {
 	query := `SELECT id, rsn, discord_user_id, error_count, is_active FROM accounts WHERE discord_user_id = ?`
 	rows, err := s.db.QueryContext(ctx, query, discordUserID)
 	if err != nil {
@@ -63,7 +63,7 @@ func (s *SQLiteStore) CountActiveAccountsByDiscordID(ctx context.Context, discor
 	return count, err
 }
 
-func (s *SQLiteStore) GetAccountsByGuild(ctx context.Context, guildID string) ([]*Account, error) {
+func (s *SQLiteStore) AccountsByGuild(ctx context.Context, guildID string) ([]*Account, error) {
 	query := `SELECT DISTINCT a.id, a.rsn, a.discord_user_id, a.error_count, a.is_active 
 		FROM accounts a
 		INNER JOIN participants p ON a.discord_user_id = p.discord_user_id
@@ -85,7 +85,7 @@ func (s *SQLiteStore) GetAccountsByGuild(ctx context.Context, guildID string) ([
 	return accounts, rows.Err()
 }
 
-func (s *SQLiteStore) GetAccountByRSN(ctx context.Context, rsn, discordUserID string) (*Account, error) {
+func (s *SQLiteStore) AccountByRSN(ctx context.Context, rsn, discordUserID string) (*Account, error) {
 	query := `SELECT id, rsn, discord_user_id, error_count, is_active 
 		FROM accounts WHERE LOWER(rsn) = LOWER(?) AND discord_user_id = ?`
 

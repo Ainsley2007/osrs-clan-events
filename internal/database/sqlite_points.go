@@ -24,7 +24,7 @@ func (s *SQLiteStore) UpdateParticipantPoints(ctx context.Context, updates []*Pa
 	defer stmt.Close()
 
 	for _, update := range updates {
-		if _, err := stmt.ExecContext(ctx, update.BotwPoints, update.SotwPoints, update.DiscordUserID, update.GuildID); err != nil {
+		if _, err := stmt.ExecContext(ctx, update.BOTWPoints, update.SOTWPoints, update.DiscordUserID, update.GuildID); err != nil {
 			return fmt.Errorf("failed to update participant %s: %w", update.DiscordUserID, err)
 		}
 	}

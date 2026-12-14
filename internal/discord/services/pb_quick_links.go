@@ -72,7 +72,7 @@ func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID strin
 	}
 
 	now := time.Now().UTC()
-	state, err := s.store.GetPBGroupBundleMessage(ctx, guildID, QuickLinksStateGroupName)
+	state, err := s.store.PBGroupBundleMessage(ctx, guildID, QuickLinksStateGroupName)
 	if err != nil || state == nil || state.MessageID == "" {
 		msg, err := s.session.ChannelMessageSendEmbed(channelID, embed)
 		if err != nil {

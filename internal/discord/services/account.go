@@ -37,7 +37,7 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 		return nil, fmt.Errorf("RSN cannot be empty")
 	}
 
-	existing, err := s.store.GetAccountByRSN(ctx, rsn, discordUserID)
+	existing, err := s.store.AccountByRSN(ctx, rsn, discordUserID)
 	if err != nil && !errors.Is(err, database.ErrNotFound) {
 		return nil, fmt.Errorf("look up account %s: %w", rsn, err)
 	}
@@ -74,7 +74,7 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 }
 
 func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, account *database.Account, guildID string) error {
-	botwEvent, err := s.store.GetActiveEvent(ctx, guildID, "botw")
+	botwEvent, err := s.store.ActiveEvent(ctx, guildID, "botw")
 	if err != nil {
 		if !isNoActiveEventErr(err) {
 			return fmt.Errorf("failed to get active BOTW event: %w", err)
@@ -82,7 +82,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 		botwEvent = nil
 	}
 
-	sotwEvent, err := s.store.GetActiveEvent(ctx, guildID, "sotw")
+	sotwEvent, err := s.store.ActiveEvent(ctx, guildID, "sotw")
 	if err != nil {
 		if !isNoActiveEventErr(err) {
 			return fmt.Errorf("failed to get active SOTW event: %w", err)
@@ -134,7 +134,7 @@ func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guild
 		return fmt.Errorf("RSN cannot be empty")
 	}
 
-	account, err := s.store.GetAccountByRSN(ctx, rsn, discordUserID)
+	account, err := s.store.AccountByRSN(ctx, rsn, discordUserID)
 	if errors.Is(err, database.ErrNotFound) {
 		return fmt.Errorf("account not found")
 	}
@@ -159,7 +159,7 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 		return fmt.Errorf("RSN cannot be empty")
 	}
 
-	account, err := s.store.GetAccountByRSN(ctx, oldRSN, discordUserID)
+	account, err := s.store.AccountByRSN(ctx, oldRSN, discordUserID)
 	if errors.Is(err, database.ErrNotFound) {
 		return fmt.Errorf("account not found")
 	}
@@ -181,8 +181,8 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	return nil
 }
 
-func (s *AccountService) GetTrackedAccounts(ctx context.Context, discordUserID string) ([]*database.Account, error) {
-	accounts, err := s.store.GetAccountsByDiscordID(ctx, discordUserID)
+func (s *AccountService) TrackedAccounts(ctx context.Context, discordUserID string) ([]*database.Account, error) {
+	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get accounts: %w", err)
 	}
@@ -190,7 +190,7 @@ func (s *AccountService) GetTrackedAccounts(ctx context.Context, discordUserID s
 }
 
 func (s *AccountService) ExitCompetition(ctx context.Context, discordUserID, guildID string) error {
-	accounts, err := s.store.GetAccountsByDiscordID(ctx, discordUserID)
+	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil {
 		return fmt.Errorf("failed to get accounts: %w", err)
 	}

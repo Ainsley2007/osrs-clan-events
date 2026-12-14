@@ -19,19 +19,19 @@ type mockCompletionStore struct {
 	upsert404Count  int
 }
 
-func (m *mockCompletionStore) GetExpiredActiveEvents(context.Context) ([]*database.Event, error) {
+func (m *mockCompletionStore) ExpiredActiveEvents(context.Context) ([]*database.Event, error) {
 	return nil, nil
 }
-func (m *mockCompletionStore) GetPendingStartEvents(context.Context) ([]*database.Event, error) {
+func (m *mockCompletionStore) PendingStartEvents(context.Context) ([]*database.Event, error) {
 	return nil, nil
 }
-func (m *mockCompletionStore) GetSnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
+func (m *mockCompletionStore) SnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
 	return nil, nil
 }
-func (m *mockCompletionStore) GetAllActiveEvents(context.Context) ([]*database.Event, error) {
+func (m *mockCompletionStore) AllActiveEvents(context.Context) ([]*database.Event, error) {
 	return nil, nil
 }
-func (m *mockCompletionStore) GetGuild(ctx context.Context, guildID string) (*database.Guild, error) {
+func (m *mockCompletionStore) Guild(ctx context.Context, guildID string) (*database.Guild, error) {
 	if m.getGuildFn != nil {
 		return m.getGuildFn(ctx, guildID)
 	}
@@ -46,7 +46,7 @@ func (m *mockCompletionStore) UpsertMissingAccountNotificationFailure(context.Co
 	m.upsert404Count++
 	return nil
 }
-func (m *mockCompletionStore) GetPendingMissingAccountNotifications(context.Context) ([]*database.MissingAccountNotification, error) {
+func (m *mockCompletionStore) PendingMissingAccountNotifications(context.Context) ([]*database.MissingAccountNotification, error) {
 	return nil, nil
 }
 func (m *mockCompletionStore) MarkMissingAccountNotificationDMSent(context.Context, int64, time.Time) error {
@@ -55,7 +55,7 @@ func (m *mockCompletionStore) MarkMissingAccountNotificationDMSent(context.Conte
 func (m *mockCompletionStore) ResolveMissingAccountNotification(context.Context, int64, string, time.Time) error {
 	return nil
 }
-func (m *mockCompletionStore) GetUnresolvedMissingAccountNotificationsByGuild(context.Context, string) ([]*database.MissingAccountNotification, error) {
+func (m *mockCompletionStore) UnresolvedMissingAccountNotificationsByGuild(context.Context, string) ([]*database.MissingAccountNotification, error) {
 	return nil, nil
 }
 

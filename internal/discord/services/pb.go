@@ -67,8 +67,8 @@ func NewPBService(store PBStore, proofStore proofstorage.Store, session *discord
 	return s
 }
 
-func (s *PBService) GetActivePBCategories(ctx context.Context) ([]*database.PBCategory, error) {
-	return s.store.GetActivePBCategories(ctx)
+func (s *PBService) ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error) {
+	return s.store.ActivePBCategories(ctx)
 }
 
 func IsPBSubmissionAlreadyReviewed(err error) bool {
@@ -148,7 +148,7 @@ func FormatPBTimeCentiseconds(total int64) string {
 }
 
 func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*database.PBSubmission, *database.PBCategory, error) {
-	category, err := s.store.GetPBCategoryBySlug(ctx, input.CategorySlug)
+	category, err := s.store.PBCategoryBySlug(ctx, input.CategorySlug)
 	if err != nil {
 		return nil, nil, fmt.Errorf("unknown PB category")
 	}
@@ -156,11 +156,11 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 		return nil, nil, fmt.Errorf("that PB category is not active yet")
 	}
 
-	guild, err := s.store.GetGuild(ctx, input.GuildID)
+	guild, err := s.store.Guild(ctx, input.GuildID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to load guild settings: %w", err)
 	}
-	if guild.PbProofsChannelID == "" {
+	if guild.PBProofsChannelID == "" {
 		return nil, nil, fmt.Errorf("PB channels are not initialized yet")
 	}
 
@@ -222,7 +222,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 	submission.ProofURL = proofURL
 
 	embed := s.buildSubmissionProofEmbed(submission, category)
-	msg, err := s.session.ChannelMessageSendEmbed(guild.PbProofsChannelID, embed)
+	msg, err := s.session.ChannelMessageSendEmbed(guild.PBProofsChannelID, embed)
 	if err != nil {
 		s.abandonSubmission(ctx, submission.ID)
 		return nil, nil, fmt.Errorf("failed to post proof for review: %w", err)
@@ -230,7 +230,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 
 	if err := s.store.UpdatePBSubmissionProofMessageID(ctx, submission.ID, msg.ID, now); err != nil {
 		s.abandonSubmission(ctx, submission.ID)
-		if delErr := s.session.ChannelMessageDelete(guild.PbProofsChannelID, msg.ID); delErr != nil && s.logger != nil {
+		if delErr := s.session.ChannelMessageDelete(guild.PBProofsChannelID, msg.ID); delErr != nil && s.logger != nil {
 			s.logger.Printf("failed to delete orphaned pb proof message %s: %v", msg.ID, delErr)
 		}
 		return nil, nil, fmt.Errorf("failed to save proof message id: %w", err)
@@ -238,10 +238,10 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 
 	submission.ProofMessageID = &msg.ID
 
-	if err := s.session.MessageReactionAdd(guild.PbProofsChannelID, msg.ID, PBApproveEmoji); err != nil && s.logger != nil {
+	if err := s.session.MessageReactionAdd(guild.PBProofsChannelID, msg.ID, PBApproveEmoji); err != nil && s.logger != nil {
 		s.logger.Printf("failed to add approve reaction for pb submission %d: %v", submission.ID, err)
 	}
-	if err := s.session.MessageReactionAdd(guild.PbProofsChannelID, msg.ID, PBRejectEmoji); err != nil && s.logger != nil {
+	if err := s.session.MessageReactionAdd(guild.PBProofsChannelID, msg.ID, PBRejectEmoji); err != nil && s.logger != nil {
 		s.logger.Printf("failed to add reject reaction for pb submission %d: %v", submission.ID, err)
 	}
 
@@ -249,11 +249,11 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 }
 
 func (s *PBService) PendingProofSubmissionForReaction(ctx context.Context, guildID, channelID, proofMessageID string) (*database.PBSubmission, bool) {
-	guild, err := s.store.GetGuild(ctx, guildID)
-	if err != nil || guild.PbProofsChannelID == "" || guild.PbProofsChannelID != channelID {
+	guild, err := s.store.Guild(ctx, guildID)
+	if err != nil || guild.PBProofsChannelID == "" || guild.PBProofsChannelID != channelID {
 		return nil, false
 	}
-	submission, err := s.store.GetPendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
+	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, false
 	}
@@ -265,7 +265,7 @@ func (s *PBService) PendingProofSubmissionForReaction(ctx context.Context, guild
 // transaction: if the time no longer beats the current PB, nothing changes
 // and the submission stays pending so it can be rejected.
 func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*PBModerationResult, error) {
-	submission, err := s.store.GetPendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
+	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 		return nil, fmt.Errorf("proof storage is not configured")
 	}
 
-	existing, err := s.store.GetPBRecordByUserAndCategory(ctx, submission.GuildID, submission.CategorySlug, submission.DiscordUserID)
+	existing, err := s.store.PBRecordByUserAndCategory(ctx, submission.GuildID, submission.CategorySlug, submission.DiscordUserID)
 	if err != nil && !errors.Is(err, database.ErrPBRecordNotFound) {
 		return nil, fmt.Errorf("failed to load existing pb record: %w", err)
 	}
@@ -330,7 +330,7 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 		}
 	}
 
-	category, err := s.store.GetPBCategoryBySlug(ctx, submission.CategorySlug)
+	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load pb category: %w", err)
 	}
@@ -345,7 +345,7 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 }
 
 func (s *PBService) validateImprovingSubmission(ctx context.Context, guildID, categorySlug, discordUserID string, timeCS int64, forApproval bool) error {
-	existing, err := s.store.GetPBRecordByUserAndCategory(ctx, guildID, categorySlug, discordUserID)
+	existing, err := s.store.PBRecordByUserAndCategory(ctx, guildID, categorySlug, discordUserID)
 	if errors.Is(err, database.ErrPBRecordNotFound) {
 		return nil
 	}
@@ -380,7 +380,7 @@ func (s *PBService) rollbackUploadedProof(ctx context.Context, submissionID int6
 }
 
 func (s *PBService) HandleRejection(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*database.PBSubmission, error) {
-	submission, err := s.store.GetPendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
+	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +393,7 @@ func (s *PBService) HandleRejection(ctx context.Context, guildID, proofMessageID
 }
 
 func (s *PBService) RefreshLeaderboard(ctx context.Context, guildID, categorySlug string) error {
-	category, err := s.store.GetPBCategoryBySlug(ctx, categorySlug)
+	category, err := s.store.PBCategoryBySlug(ctx, categorySlug)
 	if err != nil {
 		return err
 	}
@@ -401,11 +401,11 @@ func (s *PBService) RefreshLeaderboard(ctx context.Context, guildID, categorySlu
 }
 
 func (s *PBService) RefreshGroupBundle(ctx context.Context, guildID, groupName string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to load guild settings: %w", err)
 	}
-	if guild.PbLeaderboardChannelID == "" {
+	if guild.PBLeaderboardChannelID == "" {
 		return fmt.Errorf("PB leaderboard channel is not configured")
 	}
 
@@ -431,7 +431,7 @@ func (s *PBService) RefreshGroupBundle(ctx context.Context, guildID, groupName s
 	}
 
 	now := time.Now().UTC()
-	state, err := s.store.GetPBGroupBundleMessage(ctx, guildID, groupName)
+	state, err := s.store.PBGroupBundleMessage(ctx, guildID, groupName)
 	if err != nil || state == nil {
 		return s.GlobalRebuildGroupBundles(ctx, guildID)
 	}
@@ -453,15 +453,15 @@ func (s *PBService) RefreshGroupBundle(ctx context.Context, guildID, groupName s
 	if err := s.store.UpsertPBGroupBundleMessage(ctx, state); err != nil {
 		return err
 	}
-	return s.refreshQuickLinksForGuild(ctx, guildID, guild.PbLeaderboardChannelID)
+	return s.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
 }
 
 func (s *PBService) RefreshAllGroupBundles(ctx context.Context, guildID string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to load guild settings: %w", err)
 	}
-	if guild.PbLeaderboardChannelID == "" {
+	if guild.PBLeaderboardChannelID == "" {
 		return fmt.Errorf("PB leaderboard channel is not configured")
 	}
 
@@ -513,7 +513,7 @@ func (s *PBService) RefreshAllGroupBundles(ctx context.Context, guildID string) 
 		}
 	}
 
-	return s.refreshQuickLinksForGuild(ctx, guildID, guild.PbLeaderboardChannelID)
+	return s.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
 }
 
 func (s *PBService) refreshQuickLinksForGuild(ctx context.Context, guildID, channelID string) error {
@@ -529,11 +529,11 @@ func (s *PBService) refreshQuickLinksForGuild(ctx context.Context, guildID, chan
 }
 
 func (s *PBService) GlobalRebuildGroupBundles(ctx context.Context, guildID string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("failed to load guild settings: %w", err)
 	}
-	if guild.PbLeaderboardChannelID == "" {
+	if guild.PBLeaderboardChannelID == "" {
 		return fmt.Errorf("PB leaderboard channel is not configured")
 	}
 
@@ -564,7 +564,7 @@ func (s *PBService) GlobalRebuildGroupBundles(ctx context.Context, guildID strin
 		if err != nil {
 			return err
 		}
-		msg, err := s.session.ChannelMessageSendComplex(guild.PbLeaderboardChannelID, &discordgo.MessageSend{
+		msg, err := s.session.ChannelMessageSendComplex(guild.PBLeaderboardChannelID, &discordgo.MessageSend{
 			Content: s.buildGroupBundleContent(group.Name),
 			Embeds:  embeds,
 		})
@@ -575,14 +575,14 @@ func (s *PBService) GlobalRebuildGroupBundles(ctx context.Context, guildID strin
 		if err := s.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
 			GuildID:   guildID,
 			GroupName: group.Name,
-			ChannelID: guild.PbLeaderboardChannelID,
+			ChannelID: guild.PBLeaderboardChannelID,
 			MessageID: msg.ID,
 			UpdatedAt: now,
 		}); err != nil {
 			return err
 		}
 	}
-	return s.syncQuickLinks(ctx, guildID, guild.PbLeaderboardChannelID, groups, groupMessageIDs)
+	return s.syncQuickLinks(ctx, guildID, guild.PBLeaderboardChannelID, groups, groupMessageIDs)
 }
 
 func (s *PBService) allLeaderboardGroups(ctx context.Context) ([]*pbCategoryGroup, error) {
@@ -606,7 +606,7 @@ func (s *PBService) buildEmbedsForGroup(ctx context.Context, guildID string, gro
 func (s *PBService) buildGroupEmbeds(ctx context.Context, guildID string, categories []*database.PBCategory) ([]*discordgo.MessageEmbed, error) {
 	embeds := make([]*discordgo.MessageEmbed, 0, len(categories))
 	for _, category := range categories {
-		records, err := s.store.GetPBRecordsByCategory(ctx, guildID, category.Slug)
+		records, err := s.store.PBRecordsByCategory(ctx, guildID, category.Slug)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load top pb records for %s: %w", category.Slug, err)
 		}
@@ -624,7 +624,7 @@ func (s *PBService) buildGroupBundleContent(groupName string) string {
 }
 
 func (s *PBService) groupActiveCategories(ctx context.Context) ([]*pbCategoryGroup, error) {
-	categories, err := s.store.GetActivePBCategories(ctx)
+	categories, err := s.store.ActivePBCategories(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load pb categories: %w", err)
 	}
