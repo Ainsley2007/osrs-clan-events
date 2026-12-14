@@ -21,13 +21,15 @@ func respondError(s *discordgo.Session, i *discordgo.Interaction, err error) {
 }
 
 func respondSuccess(s *discordgo.Session, i *discordgo.Interaction, message string) {
-	s.InteractionRespond(i, &discordgo.InteractionResponse{
+	if err := s.InteractionRespond(i, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
 			Content: message,
 			Flags:   discordgo.MessageFlagsEphemeral,
 		},
-	})
+	}); err != nil {
+		log.Printf("Failed to respond to interaction: %v", err)
+	}
 }
 
 // respondDeferred sends a deferred response (use within 3s) so the work can continue async.

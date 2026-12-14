@@ -10,14 +10,16 @@ import (
 	"firebase.google.com/go/v4/remoteconfig"
 )
 
+// RemoteConfigClient reads the event pools from Firebase Remote Config.
 type RemoteConfigClient struct {
 	client *remoteconfig.Client
 }
 
+// NewRemoteConfigClient returns a RemoteConfigClient for app.
 func NewRemoteConfigClient(ctx context.Context, app *firebase.App) (*RemoteConfigClient, error) {
 	client, err := app.RemoteConfig(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize remote config client: %w", err)
+		return nil, fmt.Errorf("initialize remote config client: %w", err)
 	}
 
 	return &RemoteConfigClient{
@@ -25,17 +27,18 @@ func NewRemoteConfigClient(ctx context.Context, app *firebase.App) (*RemoteConfi
 	}, nil
 }
 
+// FetchOSRSConfig fetches the current boss and skill pools.
 func (rc *RemoteConfigClient) FetchOSRSConfig(ctx context.Context) (*OSRSConfig, error) {
 	template, err := rc.client.GetServerTemplate(ctx, nil)
 	if err != nil {
 		log.Printf("Firebase Remote Config: fetch failed: %v", err)
-		return nil, fmt.Errorf("failed to fetch remote config template: %w", err)
+		return nil, fmt.Errorf("fetch remote config template: %w", err)
 	}
 
 	config, err := template.Evaluate(nil)
 	if err != nil {
 		log.Printf("Firebase Remote Config: fetch failed: %v", err)
-		return nil, fmt.Errorf("failed to evaluate remote config template: %w", err)
+		return nil, fmt.Errorf("evaluate remote config template: %w", err)
 	}
 
 	bossesJSON := config.GetString("osrs_bosses")

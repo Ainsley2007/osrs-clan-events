@@ -88,7 +88,7 @@ func TestCreateEvent(t *testing.T) {
 		GuildID:      "test-guild",
 		Type:         "botw",
 		WeekNumber:   1,
-		MetricJsonID: "Vorkath",
+		MetricJSONID: "Vorkath",
 		StartTime:    startTime,
 	}
 

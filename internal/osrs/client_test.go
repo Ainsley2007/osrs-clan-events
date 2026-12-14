@@ -33,7 +33,7 @@ func TestGetPlayerStats_Success(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.GetPlayerStats(context.Background(), "TestPlayer")
+	stats, err := client.PlayerStats(context.Background(), "TestPlayer")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestGetPlayerStats_NonExistentAccount(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.GetPlayerStats(context.Background(), "UnknownPlayer")
+	stats, err := client.PlayerStats(context.Background(), "UnknownPlayer")
 	if err == nil {
 		t.Fatal("expected error for non-existent account, got nil")
 	}
@@ -121,7 +121,7 @@ func TestRateLimiter(t *testing.T) {
 	client := newTestClient(server)
 	start := time.Now()
 	for i := 0; i < 6; i++ {
-		if _, err := client.GetPlayerStats(context.Background(), "TestPlayer"); err != nil {
+		if _, err := client.PlayerStats(context.Background(), "TestPlayer"); err != nil {
 			t.Fatalf("request %d: %v", i, err)
 		}
 	}
@@ -146,7 +146,7 @@ func TestGetPlayerStats_429RetrySuccess(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.GetPlayerStats(context.Background(), "TestPlayer")
+	stats, err := client.PlayerStats(context.Background(), "TestPlayer")
 	if err != nil {
 		t.Fatalf("expected success after retry, got: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestGetPlayerStats_429WithRetryAfterHonored(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.GetPlayerStats(context.Background(), "TestPlayer")
+	stats, err := client.PlayerStats(context.Background(), "TestPlayer")
 	if err != nil {
 		t.Fatalf("expected success after Retry-After retry, got: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestGetPlayerStats_429Exhaustion_ReturnsRateLimitError(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	_, err := client.GetPlayerStats(context.Background(), "TestPlayer")
+	_, err := client.PlayerStats(context.Background(), "TestPlayer")
 	if err == nil {
 		t.Fatal("expected error after exhausting retries")
 	}

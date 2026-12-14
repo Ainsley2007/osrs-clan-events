@@ -46,9 +46,9 @@ func TestNewSQLiteStore_MigratesLegacyPBCategoriesSchema(t *testing.T) {
 	}
 	defer store.Close()
 
-	categories, err := store.GetActivePBCategories(context.Background())
+	categories, err := store.ActivePBCategories(context.Background())
 	if err != nil {
-		t.Fatalf("GetActivePBCategories: %v", err)
+		t.Fatalf("ActivePBCategories: %v", err)
 	}
 	if len(categories) == 0 {
 		t.Fatalf("expected seeded categories after migration")

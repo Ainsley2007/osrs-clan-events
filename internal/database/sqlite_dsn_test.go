@@ -46,7 +46,7 @@ func TestBusyTimeoutAppliesToEveryPooledConnection(t *testing.T) {
 		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
-	db := store.(*SQLiteStore).db
+	db := store.db
 
 	// Hold several connections open at once so the pool must create new ones.
 	const n = 4

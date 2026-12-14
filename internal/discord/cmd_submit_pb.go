@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -118,22 +118,26 @@ func (b *Bot) handlePBCategoryAutocomplete(s *discordgo.Session, i *discordgo.In
 	ctx, cancel := cmdContext()
 	defer cancel()
 
-	categories, err := b.pbService.GetActivePBCategories(ctx)
+	categories, err := b.pbService.ActivePBCategories(ctx)
 	if err != nil {
-		s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 			Data: &discordgo.InteractionResponseData{Choices: []*discordgo.ApplicationCommandOptionChoice{}},
-		})
+		}); err != nil {
+			log.Printf("Failed to respond to interaction: %v", err)
+		}
 		return
 	}
 
 	query := pbCategoryAutocompleteQuery(i.ApplicationCommandData().Options)
 	choices := pbCategoryAutocompleteChoices(categories, query)
 
-	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 		Data: &discordgo.InteractionResponseData{Choices: choices},
-	})
+	}); err != nil {
+		log.Printf("Failed to respond to interaction: %v", err)
+	}
 }
 
 func pbCategoryAutocompleteQuery(options []*discordgo.ApplicationCommandInteractionDataOption) string {

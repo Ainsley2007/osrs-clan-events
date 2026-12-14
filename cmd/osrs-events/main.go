@@ -1,14 +1,15 @@
+// Command osrs-events runs the OSRS clan events Discord bot: weekly Boss of
+// the Week and Skill of the Week competitions, PB leaderboards and donation
+// tracking. Configuration comes from the environment; see README.md.
 package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"osrs-events/internal/config"
@@ -34,6 +35,9 @@ func run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("invalid config: %w", err)
 	}
 
 	// ─── Logging (colored stdout + plain rotating file) ───────────
@@ -78,9 +82,6 @@ func run() error {
 	log.Println("OSRS API client initialized successfully")
 
 	// ─── Proof storage (Cloudflare R2) ─────────────────────────────
-	if missing := cfg.R2.MissingEnvVars(); len(missing) > 0 {
-		return errors.New("R2 proof storage is required but not configured. Missing or empty: " + strings.Join(missing, ", "))
-	}
 	r2Store, err := proofstorage.NewR2Store(cfg.R2)
 	if err != nil {
 		return fmt.Errorf("initialize R2 proof storage: %w", err)

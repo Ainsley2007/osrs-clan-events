@@ -1,3 +1,5 @@
+// Command r2-check verifies that the configured Cloudflare R2 bucket can be
+// reached, by uploading and deleting a test object.
 package main
 
 import (

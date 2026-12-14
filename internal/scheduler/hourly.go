@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/services"
 )
 
 func (s *Scheduler) runHourlyUpdates(ctx context.Context) {
@@ -33,7 +33,7 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	events, err := s.store.GetAllActiveEvents(ctx)
+	events, err := s.store.AllActiveEvents(ctx)
 	if err != nil {
 		log.Printf("Error getting active events: %v", err)
 		return
@@ -49,7 +49,7 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	var eventsToProcess []*database.Event
 	for _, event := range events {
 		if guildsMap[event.GuildID] == nil {
-			guild, err := s.store.GetGuild(ctx, event.GuildID)
+			guild, err := s.store.Guild(ctx, event.GuildID)
 			if err != nil {
 				log.Printf("Guild %s not found for event %d — skipping event", event.GuildID, event.ID)
 				continue
@@ -132,7 +132,7 @@ func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now 
 		}
 	}
 
-	pendingDMs, err := s.store.GetPendingMissingAccountNotifications(ctx)
+	pendingDMs, err := s.store.PendingMissingAccountNotifications(ctx)
 	if err != nil {
 		log.Printf("Failed to load pending missing account DMs: %v", err)
 	} else {

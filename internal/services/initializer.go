@@ -11,6 +11,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// InitializerService creates the categories, channels and messages the bot
+// needs in a guild.
 type InitializerService struct {
 	session            *discordgo.Session
 	store              InitializerStore
@@ -23,6 +25,7 @@ type pbBundleRefresher interface {
 	RefreshAllGroupBundles(ctx context.Context, guildID string) error
 }
 
+// NewInitializerService returns an InitializerService.
 func NewInitializerService(session *discordgo.Session, store InitializerStore, leaderboardService *LeaderboardService, pbService pbBundleRefresher) *InitializerService {
 	return &InitializerService{
 		session:            session,
@@ -32,8 +35,10 @@ func NewInitializerService(session *discordgo.Session, store InitializerStore, l
 	}
 }
 
+// InitializeGuild creates any missing categories, channels and messages for
+// the guild. It is safe to run again.
 func (s *InitializerService) InitializeGuild(ctx context.Context, guildID string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	newGuild := false
 	if err != nil {
 		guild = &database.Guild{
@@ -43,32 +48,32 @@ func (s *InitializerService) InitializeGuild(ctx context.Context, guildID string
 		}
 		log.Printf("[Guild %s] Creating new guild entry", guildID)
 		if err := s.store.SaveGuild(ctx, guild); err != nil {
-			return fmt.Errorf("failed to create guild entry: %w", err)
+			return fmt.Errorf("create guild entry: %w", err)
 		}
 		newGuild = true
 	}
 
 	modCategories, err := s.ensureCategories(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure categories: %w", err)
+		return fmt.Errorf("ensure categories: %w", err)
 	}
 	modChannels, err := s.ensureChannels(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure channels: %w", err)
+		return fmt.Errorf("ensure channels: %w", err)
 	}
 	modMessages, err := s.ensureMessages(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure messages: %w", err)
+		return fmt.Errorf("ensure messages: %w", err)
 	}
 	modPBMessages, err := s.ensurePBLeaderboardMessages(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure pb messages: %w", err)
+		return fmt.Errorf("ensure pb messages: %w", err)
 	}
 
 	// Only persist guild when we created something (new guild or recreated category/channel/message)
 	if newGuild || modCategories || modChannels || modMessages || modPBMessages {
 		if err := s.store.SaveGuild(ctx, guild); err != nil {
-			return fmt.Errorf("failed to save guild: %w", err)
+			return fmt.Errorf("save guild: %w", err)
 		}
 	}
 
@@ -90,26 +95,26 @@ func categoryDisplayName(eventType, metricName string) string {
 
 func (s *InitializerService) ensureCategories(ctx context.Context, guild *database.Guild) (modified bool, err error) {
 	botwMetric := ""
-	if e, eerr := s.store.GetActiveEvent(ctx, guild.GuildID, "botw"); eerr == nil && e != nil {
-		botwMetric = e.MetricJsonID
+	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, "botw"); eerr == nil && e != nil {
+		botwMetric = e.MetricJSONID
 	}
-	mod, err := s.ensureCategory(ctx, guild.GuildID, "botw", botwMetric, &guild.BotwCategoryID)
+	mod, err := s.ensureCategory(ctx, guild.GuildID, "botw", botwMetric, &guild.BOTWCategoryID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
 
 	sotwMetric := ""
-	if e, eerr := s.store.GetActiveEvent(ctx, guild.GuildID, "sotw"); eerr == nil && e != nil {
-		sotwMetric = e.MetricJsonID
+	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, "sotw"); eerr == nil && e != nil {
+		sotwMetric = e.MetricJSONID
 	}
-	mod, err = s.ensureCategory(ctx, guild.GuildID, "sotw", sotwMetric, &guild.SotwCategoryID)
+	mod, err = s.ensureCategory(ctx, guild.GuildID, "sotw", sotwMetric, &guild.SOTWCategoryID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
 
-	mod, err = s.ensureNamedCategory(guild.GuildID, "pb Leaderboards", &guild.PbCategoryID)
+	mod, err = s.ensureNamedCategory(guild.GuildID, "pb Leaderboards", &guild.PBCategoryID)
 	if err != nil {
 		return false, err
 	}
@@ -133,7 +138,7 @@ func (s *InitializerService) ensureCategory(_ context.Context, guildID, eventTyp
 		Type: discordgo.ChannelTypeGuildCategory,
 	})
 	if err != nil {
-		return false, fmt.Errorf("failed to create category %s: %w", name, err)
+		return false, fmt.Errorf("create category %s: %w", name, err)
 	}
 
 	*categoryID = channel.ID
@@ -151,7 +156,7 @@ func (s *InitializerService) RenameCategory(ctx context.Context, guildID, catego
 		Name: newName,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to rename category %s to %s: %w", categoryID, newName, err)
+		return fmt.Errorf("rename category %s to %s: %w", categoryID, newName, err)
 	}
 
 	log.Printf("[Guild %s] Renamed category %s to %s", guildID, categoryID, newName)
@@ -162,45 +167,45 @@ func (s *InitializerService) RenameCategory(ctx context.Context, guildID, catego
 func (s *InitializerService) RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType string, event *database.Event) error {
 	var categoryID string
 	if eventType == "botw" {
-		categoryID = guild.BotwCategoryID
+		categoryID = guild.BOTWCategoryID
 	} else {
-		categoryID = guild.SotwCategoryID
+		categoryID = guild.SOTWCategoryID
 	}
 	if categoryID == "" {
 		return nil
 	}
-	// Use MetricJsonID (boss/skill name), not tracked bosses
-	newName := categoryDisplayName(eventType, event.MetricJsonID)
+	// Use MetricJSONID (boss/skill name), not tracked bosses
+	newName := categoryDisplayName(eventType, event.MetricJSONID)
 	return s.RenameCategory(ctx, guild.GuildID, categoryID, newName)
 }
 
 func (s *InitializerService) ensureChannels(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	mod, err := s.ensureChannel(ctx, guild.GuildID, "botw-weekly", guild.BotwCategoryID, &guild.BotwChannelID)
+	mod, err := s.ensureChannel(ctx, guild.GuildID, "botw-weekly", guild.BOTWCategoryID, &guild.BOTWChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "botw-overall", guild.BotwCategoryID, &guild.BotwOverallChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "botw-overall", guild.BOTWCategoryID, &guild.BOTWOverallChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-weekly", guild.SotwCategoryID, &guild.SotwChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-weekly", guild.SOTWCategoryID, &guild.SOTWChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-overall", guild.SotwCategoryID, &guild.SotwOverallChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "sotw-overall", guild.SOTWCategoryID, &guild.SOTWOverallChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-leaderboard", guild.PbCategoryID, &guild.PbLeaderboardChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-leaderboard", guild.PBCategoryID, &guild.PBLeaderboardChannelID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-proofs", guild.PbCategoryID, &guild.PbProofsChannelID)
+	mod, err = s.ensureChannel(ctx, guild.GuildID, "pb-proofs", guild.PBCategoryID, &guild.PBProofsChannelID)
 	if err != nil {
 		return false, err
 	}
@@ -222,7 +227,7 @@ func (s *InitializerService) ensureNamedCategory(guildID, name string, categoryI
 		Type: discordgo.ChannelTypeGuildCategory,
 	})
 	if err != nil {
-		return false, fmt.Errorf("failed to create category %s: %w", name, err)
+		return false, fmt.Errorf("create category %s: %w", name, err)
 	}
 
 	*categoryID = channel.ID
@@ -248,7 +253,7 @@ func (s *InitializerService) ensureChannel(_ context.Context, guildID, name, par
 		PermissionOverwrites: overwrites,
 	})
 	if err != nil {
-		return false, fmt.Errorf("failed to create channel %s: %w", name, err)
+		return false, fmt.Errorf("create channel %s: %w", name, err)
 	}
 
 	*channelID = channel.ID
@@ -288,22 +293,22 @@ func (s *InitializerService) buildReadOnlyPermissions(guildID string) []*discord
 }
 
 func (s *InitializerService) ensureMessages(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	mod, err := s.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", "botw", "weekly", guild.BotwChannelID, &guild.BotwMsgID)
+	mod, err := s.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", "botw", "weekly", guild.BOTWChannelID, &guild.BOTWMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "BOTW Overall", "botw", "overall", guild.BotwOverallChannelID, &guild.BotwOverallMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "BOTW Overall", "botw", "overall", guild.BOTWOverallChannelID, &guild.BOTWOverallMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Weekly", "sotw", "weekly", guild.SotwChannelID, &guild.SotwMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Weekly", "sotw", "weekly", guild.SOTWChannelID, &guild.SOTWMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Overall", "sotw", "overall", guild.SotwOverallChannelID, &guild.SotwOverallMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Overall", "sotw", "overall", guild.SOTWOverallChannelID, &guild.SOTWOverallMsgID)
 	if err != nil {
 		return false, err
 	}
@@ -329,7 +334,7 @@ func (s *InitializerService) ensureMessage(ctx context.Context, guildID, dashboa
 
 	msg, err := s.session.ChannelMessageSendEmbed(channelID, embed)
 	if err != nil {
-		return false, fmt.Errorf("failed to create message for %s: %w", dashboardType, err)
+		return false, fmt.Errorf("create message for %s: %w", dashboardType, err)
 	}
 
 	*messageID = msg.ID
@@ -354,16 +359,16 @@ func (s *InitializerService) refreshLeaderboards(ctx context.Context, guildID st
 }
 
 func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, guild *database.Guild) (bool, error) {
-	if guild.PbLeaderboardChannelID == "" {
+	if guild.PBLeaderboardChannelID == "" {
 		return false, nil
 	}
 	if s.pbService == nil {
 		return false, fmt.Errorf("pb service is required for grouped leaderboard initialization")
 	}
 
-	categories, err := s.store.GetActivePBCategories(ctx)
+	categories, err := s.store.ActivePBCategories(ctx)
 	if err != nil {
-		return false, fmt.Errorf("failed to load pb categories: %w", err)
+		return false, fmt.Errorf("load pb categories: %w", err)
 	}
 	if len(categories) == 0 {
 		return false, nil
@@ -381,7 +386,7 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 
 	states, err := s.store.ListPBGroupBundleMessagesByGuild(ctx, guild.GuildID)
 	if err != nil {
-		return false, fmt.Errorf("failed to load pb group bundle states: %w", err)
+		return false, fmt.Errorf("load pb group bundle states: %w", err)
 	}
 
 	needsGlobalRebuild := len(states) == 0
@@ -423,7 +428,7 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 	}
 
 	if err := s.pbService.RefreshAllGroupBundles(ctx, guild.GuildID); err != nil {
-		return false, fmt.Errorf("failed to refresh pb group bundles: %w", err)
+		return false, fmt.Errorf("refresh pb group bundles: %w", err)
 	}
 	return false, nil
 }

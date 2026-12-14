@@ -27,39 +27,41 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	ctx, cancel := cmdContext()
 	defer cancel()
 
-	activeBotwEvents, err := b.eventService.GetActiveEvents(ctx, i.GuildID, "botw")
+	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "botw")
 	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("failed to get BOTW events: %w", err))
+		respondError(s, i.Interaction, fmt.Errorf("get BOTW events: %w", err))
 		return
 	}
 
-	activeSotwEvents, err := b.eventService.GetActiveEvents(ctx, i.GuildID, "sotw")
+	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "sotw")
 	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("failed to get SOTW events: %w", err))
+		respondError(s, i.Interaction, fmt.Errorf("get SOTW events: %w", err))
 		return
 	}
 
-	if len(activeBotwEvents) == 0 && len(activeSotwEvents) == 0 {
+	if len(activeBOTWEvents) == 0 && len(activeSOTWEvents) == 0 {
 		respondError(s, i.Interaction, errors.New("no active competitions to stop"))
 		return
 	}
 
 	// Build stopped events for logging (detailed info goes to logging channel only)
 	var stoppedEvents []string
-	for _, event := range activeBotwEvents {
-		stoppedEvents = append(stoppedEvents, fmt.Sprintf("**BOTW:** %s (Week %d)", event.MetricJsonID, event.WeekNumber))
+	for _, event := range activeBOTWEvents {
+		stoppedEvents = append(stoppedEvents, fmt.Sprintf("**BOTW:** %s (Week %d)", event.MetricJSONID, event.WeekNumber))
 	}
-	for _, event := range activeSotwEvents {
-		stoppedEvents = append(stoppedEvents, fmt.Sprintf("**SOTW:** %s (Week %d)", event.MetricJsonID, event.WeekNumber))
+	for _, event := range activeSOTWEvents {
+		stoppedEvents = append(stoppedEvents, fmt.Sprintf("**SOTW:** %s (Week %d)", event.MetricJSONID, event.WeekNumber))
 	}
 
-	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
 			Content: "✅ Weekly competitions stopped successfully!",
 			Flags:   discordgo.MessageFlagsEphemeral,
 		},
-	})
+	}); err != nil {
+		log.Printf("Failed to respond to interaction: %v", err)
+	}
 
 	// Do heavy work asynchronously (completing events, leaderboard updates, logging)
 	goSafe("stop", func() {
@@ -67,7 +69,7 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		defer cancel()
 		var botwPointsAwarded, sotwPointsAwarded int
 
-		for _, event := range activeBotwEvents {
+		for _, event := range activeBOTWEvents {
 			if err := b.eventService.CompleteEvent(ctx, event); err != nil {
 				log.Printf("Failed to complete BOTW event: %v", err)
 				continue
@@ -80,7 +82,7 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			}
 		}
 
-		for _, event := range activeSotwEvents {
+		for _, event := range activeSOTWEvents {
 			if err := b.eventService.CompleteEvent(ctx, event); err != nil {
 				log.Printf("Failed to complete SOTW event: %v", err)
 				continue
@@ -93,7 +95,7 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			}
 		}
 
-		if len(activeBotwEvents) > 0 || len(activeSotwEvents) > 0 {
+		if len(activeBOTWEvents) > 0 || len(activeSOTWEvents) > 0 {
 			b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
 		}
 
@@ -102,7 +104,7 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			stoppedBy = actor.ID
 		}
 
-		guild, err := b.guildService.GetGuild(ctx, i.GuildID)
+		guild, err := b.guildService.Guild(ctx, i.GuildID)
 		if err == nil && guild.LogChannelID != "" {
 			sendCompetitionStoppedLog(s, guild.LogChannelID, stoppedEvents, botwPointsAwarded, sotwPointsAwarded, stoppedBy)
 		}

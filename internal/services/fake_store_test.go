@@ -17,16 +17,16 @@ type fakeEventStore struct {
 	deactivateEventFn            func(ctx context.Context, eventID int64) error
 }
 
-func (f *fakeEventStore) GetActiveEvent(ctx context.Context, guildID, eventType string) (*database.Event, error) {
+func (f *fakeEventStore) ActiveEvent(ctx context.Context, guildID, eventType string) (*database.Event, error) {
 	if f.getActiveEventFn != nil {
 		return f.getActiveEventFn(ctx, guildID, eventType)
 	}
 	return nil, fmt.Errorf("not implemented")
 }
-func (f *fakeEventStore) GetActiveEvents(context.Context, string, string) ([]*database.Event, error) {
+func (f *fakeEventStore) ActiveEvents(context.Context, string, string) ([]*database.Event, error) {
 	return nil, fmt.Errorf("not implemented")
 }
-func (f *fakeEventStore) GetAllEventsByGuildAndType(ctx context.Context, guildID, eventType string) ([]*database.Event, error) {
+func (f *fakeEventStore) AllEventsByGuildAndType(ctx context.Context, guildID, eventType string) ([]*database.Event, error) {
 	if f.getAllEventsByGuildAndTypeFn != nil {
 		return f.getAllEventsByGuildAndTypeFn(ctx, guildID, eventType)
 	}

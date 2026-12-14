@@ -5,24 +5,26 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/services"
 )
 
+// Store is the storage the scheduler needs.
 type Store interface {
-	GetExpiredActiveEvents(ctx context.Context) ([]*database.Event, error)
-	GetPendingStartEvents(ctx context.Context) ([]*database.Event, error)
-	GetSnapshotsByEvent(ctx context.Context, eventID int64) ([]*database.Snapshot, error)
-	GetAllActiveEvents(ctx context.Context) ([]*database.Event, error)
-	GetGuild(ctx context.Context, guildID string) (*database.Guild, error)
+	ExpiredActiveEvents(ctx context.Context) ([]*database.Event, error)
+	PendingStartEvents(ctx context.Context) ([]*database.Event, error)
+	SnapshotsByEvent(ctx context.Context, eventID int64) ([]*database.Snapshot, error)
+	AllActiveEvents(ctx context.Context) ([]*database.Event, error)
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	DeactivateEvent(ctx context.Context, eventID int64) error
 	UpsertMissingAccountNotificationFailure(ctx context.Context, notification *database.MissingAccountNotification) error
-	GetPendingMissingAccountNotifications(ctx context.Context) ([]*database.MissingAccountNotification, error)
+	PendingMissingAccountNotifications(ctx context.Context) ([]*database.MissingAccountNotification, error)
 	MarkMissingAccountNotificationDMSent(ctx context.Context, notificationID int64, sentAt time.Time) error
 	ResolveMissingAccountNotification(ctx context.Context, accountID int64, guildID string, resolvedAt time.Time) error
-	GetUnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*database.MissingAccountNotification, error)
+	UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*database.MissingAccountNotification, error)
 }
 
+// EventService is the part of services.EventService the scheduler uses.
 type EventService interface {
 	CompleteEvent(ctx context.Context, event *database.Event) error
 	CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error
@@ -31,6 +33,7 @@ type EventService interface {
 	CommitRolloverEvent(ctx context.Context, prepared *services.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
 }
 
+// SnapshotService is the part of services.SnapshotService the scheduler uses.
 type SnapshotService interface {
 	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]services.FailedAccountUpdate, error)
 	UpdateSnapshotsForEvents(ctx context.Context, events []*database.Event) ([]services.FailedAccountUpdate, error)
@@ -40,11 +43,13 @@ type SnapshotService interface {
 	ValidateRolloverCommitReadiness(ctx context.Context, expiringEvents []*database.Event, guildID string) error
 }
 
+// LeaderboardService is the part of services.LeaderboardService the scheduler uses.
 type LeaderboardService interface {
 	UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType string) error
 	UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType string) error
 }
 
+// InitializerService is the part of services.InitializerService the scheduler uses.
 type InitializerService interface {
 	RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType string, event *database.Event) error
 }

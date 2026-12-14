@@ -42,7 +42,7 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 	// Create two SOTW events
 	start1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	event1 := &Event{
-		GuildID: guildID, Type: "sotw", WeekNumber: 1, MetricJsonID: "Attack",
+		GuildID: guildID, Type: "sotw", WeekNumber: 1, MetricJSONID: "Attack",
 		StartTime: start1, EndTime: start1.Add(7 * 24 * time.Hour), IsActive: false,
 		PointsPerXP: 0.001, XPThreshold: 1000,
 	}
@@ -50,7 +50,7 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 		t.Fatalf("create event 1: %v", err)
 	}
 	event2 := &Event{
-		GuildID: guildID, Type: "sotw", WeekNumber: 2, MetricJsonID: "Strength",
+		GuildID: guildID, Type: "sotw", WeekNumber: 2, MetricJSONID: "Strength",
 		StartTime: start1.Add(7 * 24 * time.Hour), EndTime: start1.Add(14 * 24 * time.Hour), IsActive: false,
 		PointsPerXP: 0.001, XPThreshold: 1000,
 	}
@@ -59,8 +59,8 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 	}
 
 	// Get account IDs (SaveAccount with AUTOINCREMENT sets ID)
-	acc2, _ = store.GetAccountByRSN(ctx, "P2", "user1")
-	acc3, _ = store.GetAccountByRSN(ctx, "P3", "user2")
+	acc2, _ = store.AccountByRSN(ctx, "P2", "user1")
+	acc3, _ = store.AccountByRSN(ctx, "P3", "user2")
 	if acc2 == nil || acc3 == nil {
 		t.Fatal("accounts not found")
 	}
@@ -86,9 +86,9 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 		}
 	}
 
-	got, err := store.GetTotalGainedByParticipant(ctx, guildID, "sotw")
+	got, err := store.TotalGainedByParticipant(ctx, guildID, "sotw")
 	if err != nil {
-		t.Fatalf("GetTotalGainedByParticipant: %v", err)
+		t.Fatalf("TotalGainedByParticipant: %v", err)
 	}
 	// user1: (2000-1000)+(4000-2000) = 3000
 	if got["user1"] != 3000 {
@@ -117,29 +117,29 @@ func TestEnsureParticipantKeepsExistingPoints(t *testing.T) {
 	if err := store.EnsureParticipant(ctx, userID, guildID); err != nil {
 		t.Fatalf("EnsureParticipant (create): %v", err)
 	}
-	p, err := store.GetParticipant(ctx, userID, guildID)
+	p, err := store.Participant(ctx, userID, guildID)
 	if err != nil {
-		t.Fatalf("GetParticipant: %v", err)
+		t.Fatalf("Participant: %v", err)
 	}
-	if p.TotalPointsBotw != 0 || p.TotalPointsSotw != 0 {
-		t.Fatalf("new participant points = (%d, %d), want (0, 0)", p.TotalPointsBotw, p.TotalPointsSotw)
+	if p.TotalPointsBOTW != 0 || p.TotalPointsSOTW != 0 {
+		t.Fatalf("new participant points = (%d, %d), want (0, 0)", p.TotalPointsBOTW, p.TotalPointsSOTW)
 	}
 
 	// Existing participant's points survive a second EnsureParticipant.
 	if err := store.UpdateParticipantPoints(ctx, []*ParticipantPointUpdate{
-		{DiscordUserID: userID, GuildID: guildID, BotwPoints: 40, SotwPoints: 12},
+		{DiscordUserID: userID, GuildID: guildID, BOTWPoints: 40, SOTWPoints: 12},
 	}); err != nil {
 		t.Fatalf("UpdateParticipantPoints: %v", err)
 	}
 	if err := store.EnsureParticipant(ctx, userID, guildID); err != nil {
 		t.Fatalf("EnsureParticipant (existing): %v", err)
 	}
-	p, err = store.GetParticipant(ctx, userID, guildID)
+	p, err = store.Participant(ctx, userID, guildID)
 	if err != nil {
-		t.Fatalf("GetParticipant: %v", err)
+		t.Fatalf("Participant: %v", err)
 	}
-	if p.TotalPointsBotw != 40 || p.TotalPointsSotw != 12 {
-		t.Errorf("points after EnsureParticipant = (%d, %d), want (40, 12)", p.TotalPointsBotw, p.TotalPointsSotw)
+	if p.TotalPointsBOTW != 40 || p.TotalPointsSOTW != 12 {
+		t.Errorf("points after EnsureParticipant = (%d, %d), want (40, 12)", p.TotalPointsBOTW, p.TotalPointsSOTW)
 	}
 }
 
@@ -151,11 +151,11 @@ func TestGetParticipantNotFound(t *testing.T) {
 	}
 	defer store.Close()
 
-	p, err := store.GetParticipant(ctx, "nobody", "guild1")
+	p, err := store.Participant(ctx, "nobody", "guild1")
 	if !errors.Is(err, ErrNotFound) {
-		t.Errorf("GetParticipant err = %v, want ErrNotFound", err)
+		t.Errorf("Participant err = %v, want ErrNotFound", err)
 	}
 	if p != nil {
-		t.Errorf("GetParticipant returned %+v alongside an error, want nil", p)
+		t.Errorf("Participant returned %+v alongside an error, want nil", p)
 	}
 }

@@ -12,12 +12,15 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// DonationService records clan bank donations and spending and keeps the
+// donation leaderboard message up to date.
 type DonationService struct {
 	store   DonationStore
 	session *discordgo.Session
 	logger  Logger
 }
 
+// NewDonationService returns a DonationService.
 func NewDonationService(store DonationStore, session *discordgo.Session, logger Logger) *DonationService {
 	return &DonationService{
 		store:   store,
@@ -26,6 +29,7 @@ func NewDonationService(store DonationStore, session *discordgo.Session, logger 
 	}
 }
 
+// DonationLeaderboardEntry is one row of the donation leaderboard.
 type DonationLeaderboardEntry struct {
 	DiscordID   string
 	DiscordName string
@@ -33,12 +37,15 @@ type DonationLeaderboardEntry struct {
 	CurrentRank int
 }
 
+// FundsSummary is the clan bank balance: total donated, total spent and
+// what is left.
 type FundsSummary struct {
 	TotalDonated int64
 	TotalSpent   int64
 	Available    int64
 }
 
+// AddDonation records a donation by userID.
 func (s *DonationService) AddDonation(ctx context.Context, guildID, userID string, amountGP int64, createdBy string) error {
 	if amountGP <= 0 {
 		return fmt.Errorf("donation amount must be positive")
@@ -55,14 +62,15 @@ func (s *DonationService) AddDonation(ctx context.Context, guildID, userID strin
 	return s.store.SaveDonation(ctx, donation)
 }
 
+// UseFunds records money spent from the clan bank.
 func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP int64, description string, createdBy string) error {
 	if amountGP <= 0 {
 		return fmt.Errorf("amount must be positive")
 	}
 
-	summary, err := s.GetFundsSummary(ctx, guildID)
+	summary, err := s.FundsSummary(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get funds summary: %w", err)
+		return fmt.Errorf("get funds summary: %w", err)
 	}
 
 	if summary.Available < amountGP {
@@ -80,10 +88,11 @@ func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP
 	return s.store.SaveDonationSpending(ctx, spending)
 }
 
-func (s *DonationService) GetFundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
-	donations, err := s.store.GetDonationsByGuild(ctx, guildID)
+// FundsSummary returns the guild's clan bank balance.
+func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
+	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get donations: %w", err)
+		return nil, fmt.Errorf("get donations: %w", err)
 	}
 
 	var totalDonated int64
@@ -91,9 +100,9 @@ func (s *DonationService) GetFundsSummary(ctx context.Context, guildID string) (
 		totalDonated += d.Amount
 	}
 
-	totalSpent, err := s.store.GetTotalSpent(ctx, guildID)
+	totalSpent, err := s.store.TotalSpent(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get total spent: %w", err)
+		return nil, fmt.Errorf("get total spent: %w", err)
 	}
 
 	return &FundsSummary{
@@ -103,10 +112,11 @@ func (s *DonationService) GetFundsSummary(ctx context.Context, guildID string) (
 	}, nil
 }
 
-func (s *DonationService) GetDonationLeaderboard(ctx context.Context, guildID string) ([]DonationLeaderboardEntry, error) {
-	donations, err := s.store.GetDonationsByGuild(ctx, guildID)
+// DonationLeaderboard returns donors ranked by total donated.
+func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID string) ([]DonationLeaderboardEntry, error) {
+	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get donations: %w", err)
+		return nil, fmt.Errorf("get donations: %w", err)
 	}
 
 	userTotals := make(map[string]int64)
@@ -151,10 +161,12 @@ func (s *DonationService) GetDonationLeaderboard(ctx context.Context, guildID st
 	return entries, nil
 }
 
+// CreateOrUpdateLeaderboard posts the donation leaderboard, or edits the
+// existing message if there is one.
 func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID string) error {
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get guild: %w", err)
+		return fmt.Errorf("get guild: %w", err)
 	}
 
 	if guild.DonationChannelID == "" {
@@ -163,38 +175,39 @@ func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID
 
 	embed, err := s.buildDonationLeaderboardEmbed(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to build leaderboard embed: %w", err)
+		return fmt.Errorf("build leaderboard embed: %w", err)
 	}
 
 	if guild.DonationMsgID == "" {
 		msg, err := s.session.ChannelMessageSendEmbed(guild.DonationChannelID, embed)
 		if err != nil {
-			return fmt.Errorf("failed to create leaderboard message: %w", err)
+			return fmt.Errorf("create leaderboard message: %w", err)
 		}
 		if err := s.store.UpdateDonationMessageID(ctx, guildID, msg.ID); err != nil {
-			return fmt.Errorf("failed to save message ID: %w", err)
+			return fmt.Errorf("save message ID: %w", err)
 		}
 	} else {
 		_, err = s.session.ChannelMessageEditEmbed(guild.DonationChannelID, guild.DonationMsgID, embed)
 		if err != nil {
-			return fmt.Errorf("failed to update leaderboard message: %w", err)
+			return fmt.Errorf("update leaderboard message: %w", err)
 		}
 	}
 
 	return nil
 }
 
+// UpdateLeaderboard is an alias for CreateOrUpdateLeaderboard.
 func (s *DonationService) UpdateLeaderboard(ctx context.Context, guildID string) error {
 	return s.CreateOrUpdateLeaderboard(ctx, guildID)
 }
 
 func (s *DonationService) buildDonationLeaderboardEmbed(ctx context.Context, guildID string) (*discordgo.MessageEmbed, error) {
-	entries, err := s.GetDonationLeaderboard(ctx, guildID)
+	entries, err := s.DonationLeaderboard(ctx, guildID)
 	if err != nil {
 		return nil, err
 	}
 
-	summary, err := s.GetFundsSummary(ctx, guildID)
+	summary, err := s.FundsSummary(ctx, guildID)
 	if err != nil {
 		return nil, err
 	}

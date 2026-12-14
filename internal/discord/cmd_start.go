@@ -44,34 +44,34 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 	ctx, cancel := cmdContext()
 	defer cancel()
 
-	activeBotwEvents, err := b.eventService.GetActiveEvents(ctx, i.GuildID, "botw")
+	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "botw")
 	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to check BOTW status: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("check BOTW status: %w", err))
 		return
 	}
-	if len(activeBotwEvents) > 0 {
+	if len(activeBOTWEvents) > 0 {
 		editDeferredWithError(s, i.Interaction, errors.New("⏰ BOTW competition is already running! Use /stop first"))
 		return
 	}
-	activeSotwEvents, err := b.eventService.GetActiveEvents(ctx, i.GuildID, "sotw")
+	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "sotw")
 	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to check SOTW status: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("check SOTW status: %w", err))
 		return
 	}
-	if len(activeSotwEvents) > 0 {
+	if len(activeSOTWEvents) > 0 {
 		editDeferredWithError(s, i.Interaction, errors.New("⏰ SOTW competition is already running! Use /stop first"))
 		return
 	}
 
 	startTime := time.Now().UTC()
 
-	botwResult, err := b.eventService.StartBotw(ctx, i.GuildID, startTime)
+	botwResult, err := b.eventService.StartBOTW(ctx, i.GuildID, startTime)
 	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to start BOTW: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("start BOTW: %w", err))
 		return
 	}
 
-	sotwResult, err := b.eventService.StartSotw(ctx, i.GuildID, startTime)
+	sotwResult, err := b.eventService.StartSOTW(ctx, i.GuildID, startTime)
 	if err != nil {
 		if abortErr := b.eventService.AbortStartedEvent(ctx, botwResult.Event); abortErr != nil {
 			log.Printf("Failed to roll back BOTW after SOTW start failed: %v", abortErr)
@@ -79,13 +79,13 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		if abortErr := b.eventService.AbortActiveEventIfPresent(ctx, i.GuildID, "sotw"); abortErr != nil {
 			log.Printf("Failed to roll back partial SOTW after start failed: %v", abortErr)
 		}
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to start SOTW: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("start SOTW: %w", err))
 		return
 	}
 
 	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
 
-	guild, err := b.guildService.GetGuild(ctx, i.GuildID)
+	guild, err := b.guildService.Guild(ctx, i.GuildID)
 	if err == nil {
 		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, "botw", botwResult.Event); err != nil {
 			log.Printf("Failed to rename BOTW category: %v", err)

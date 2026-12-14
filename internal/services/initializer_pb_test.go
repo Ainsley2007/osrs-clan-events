@@ -13,16 +13,16 @@ type mockInitializerPBStore struct {
 	states     []*database.PBLeaderboardMessage
 }
 
-func (m *mockInitializerPBStore) GetGuild(context.Context, string) (*database.Guild, error) {
+func (m *mockInitializerPBStore) Guild(context.Context, string) (*database.Guild, error) {
 	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockInitializerPBStore) SaveGuild(context.Context, *database.Guild) error {
 	return fmt.Errorf("not implemented")
 }
-func (m *mockInitializerPBStore) GetActiveEvent(context.Context, string, string) (*database.Event, error) {
+func (m *mockInitializerPBStore) ActiveEvent(context.Context, string, string) (*database.Event, error) {
 	return nil, fmt.Errorf("not implemented")
 }
-func (m *mockInitializerPBStore) GetActivePBCategories(context.Context) ([]*database.PBCategory, error) {
+func (m *mockInitializerPBStore) ActivePBCategories(context.Context) ([]*database.PBCategory, error) {
 	return m.categories, nil
 }
 func (m *mockInitializerPBStore) ListPBGroupBundleMessagesByGuild(context.Context, string) ([]*database.PBLeaderboardMessage, error) {
@@ -58,7 +58,7 @@ func TestEnsurePBLeaderboardMessages_GlobalRebuildWhenGroupStateMissing(t *testi
 
 	modified, err := initializer.ensurePBLeaderboardMessages(context.Background(), &database.Guild{
 		GuildID:                "g1",
-		PbLeaderboardChannelID: "channel-1",
+		PBLeaderboardChannelID: "channel-1",
 	})
 	if err != nil {
 		t.Fatalf("ensurePBLeaderboardMessages returned error: %v", err)

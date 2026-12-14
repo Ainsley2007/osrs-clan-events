@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/services"
 )
 
 func (s *Scheduler) runCompletionCheck(ctx context.Context) {
@@ -40,7 +40,7 @@ func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
 	work, cancel := detached(ctx, 2*time.Minute)
 	defer cancel()
 
-	events, err := s.store.GetPendingStartEvents(work)
+	events, err := s.store.PendingStartEvents(work)
 	if err != nil {
 		log.Printf("Error getting pending start events: %v", err)
 		return
@@ -54,7 +54,7 @@ func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
 		ctx := work // everything below must finish once started
 
 		// Check if snapshots already exist for this event
-		snapshots, err := s.store.GetSnapshotsByEvent(ctx, event.ID)
+		snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
 		if err != nil {
 			log.Printf("Error checking snapshots for event %d: %v", event.ID, err)
 			continue
@@ -63,7 +63,7 @@ func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
 		// If snapshots don't exist, create them now
 		if len(snapshots) == 0 {
 			log.Printf("Creating initial snapshots for event %d (%s) that just started", event.ID, event.Type)
-			metricName := event.MetricJsonID
+			metricName := event.MetricJSONID
 
 			if _, err := s.snapshotService.CreateInitialSnapshots(ctx, event.ID, event.GuildID, metricName, event.Type); err != nil {
 				log.Printf("Failed to create initial snapshots for event %d: %v", event.ID, err)
@@ -90,7 +90,7 @@ func (s *Scheduler) processEventCompletions(ctx context.Context) {
 	}
 
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	events, err := s.store.GetExpiredActiveEvents(readCtx)
+	events, err := s.store.ExpiredActiveEvents(readCtx)
 	cancel()
 	if err != nil {
 		log.Printf("Error getting expired active events: %v", err)
@@ -108,7 +108,7 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 	defer cancel()
 
 	// Get all active events grouped by guild and type
-	allActiveEvents, err := s.store.GetAllActiveEvents(ctx)
+	allActiveEvents, err := s.store.AllActiveEvents(ctx)
 	if err != nil {
 		log.Printf("Error getting active events for cleanup: %v", err)
 		return
@@ -237,7 +237,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 	}
 	log.Printf("[Guild %s] Starting rollover (%d events: %s)", guildID, len(events), strings.Join(eventTypes, ", "))
 
-	guild, err := s.store.GetGuild(ctx, guildID)
+	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		log.Printf("[Guild %s] Failed to load guild for rollover: %v", guildID, err)
 	}
@@ -276,7 +276,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 
 		completedEvents = append(completedEvents, RolloverEvent{
 			EventType:  event.Type,
-			MetricName: event.MetricJsonID,
+			MetricName: event.MetricJSONID,
 			WeekNumber: event.WeekNumber,
 		})
 		newEvents = append(newEvents, RolloverEvent{
@@ -320,7 +320,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 }
 
 func (s *Scheduler) unresolvedMissingAccountRSNs(ctx context.Context, guildID string) []string {
-	unresolved, err := s.store.GetUnresolvedMissingAccountNotificationsByGuild(ctx, guildID)
+	unresolved, err := s.store.UnresolvedMissingAccountNotificationsByGuild(ctx, guildID)
 	if err != nil {
 		log.Printf("Failed to load unresolved missing account notifications for guild %s: %v", guildID, err)
 		return nil

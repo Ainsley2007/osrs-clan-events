@@ -2,13 +2,14 @@ package discord
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
 
 func (b *Bot) logAction(ctx context.Context, guildID, message string) {
-	guild, err := b.guildService.GetOrCreateGuild(ctx, guildID)
+	guild, err := b.guildService.EnsureGuild(ctx, guildID)
 	if err != nil || guild.LogChannelID == "" {
 		return
 	}
@@ -34,5 +35,7 @@ func logAction(s *discordgo.Session, channelID, title, description string, color
 		Timestamp:   time.Now().UTC().Format(time.RFC3339),
 	}
 
-	s.ChannelMessageSendEmbed(channelID, embed)
+	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
+		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
+	}
 }

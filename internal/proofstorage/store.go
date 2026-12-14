@@ -1,3 +1,5 @@
+// Package proofstorage keeps copies of PB proof images, so they outlive the
+// Discord attachment URLs they were submitted with.
 package proofstorage
 
 import (
@@ -6,11 +8,19 @@ import (
 	"fmt"
 )
 
+// ErrUnavailableProof is returned when a proof image could not be downloaded
+// or stored.
 var ErrUnavailableProof = errors.New("proof media could not be persisted")
 
+// Store keeps durable copies of PB proof images.
 type Store interface {
+	// PersistFromURL downloads sourceURL and stores it under submissionID,
+	// returning the durable public URL of the copy.
 	PersistFromURL(ctx context.Context, submissionID int64, sourceURL string) (proofURL string, err error)
+	// DeleteBySubmissionID removes every stored object for submissionID.
 	DeleteBySubmissionID(ctx context.Context, submissionID int64) error
+	// Owns reports whether proofURL already points at a copy in this store.
+	Owns(proofURL string) bool
 }
 
 func objectKey(submissionID int64, ext string) string {

@@ -64,7 +64,7 @@ func (b *Bot) handleAddDonation(s *discordgo.Session, i *discordgo.InteractionCr
 	}
 
 	// Check if donation channel is set (hidden error if not)
-	guild, err := b.guildService.GetGuild(ctx, i.GuildID)
+	guild, err := b.guildService.Guild(ctx, i.GuildID)
 	if err != nil || guild.DonationChannelID == "" {
 		respondError(s, i.Interaction, errors.New("donation channel not configured. Use /setup-donation-channel first"))
 		return
@@ -78,7 +78,7 @@ func (b *Bot) handleAddDonation(s *discordgo.Session, i *discordgo.InteractionCr
 
 	err = b.donationService.AddDonation(ctx, i.GuildID, targetUserID, amountGP, actor.ID)
 	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("failed to add donation: %w", err))
+		respondError(s, i.Interaction, fmt.Errorf("add donation: %w", err))
 		return
 	}
 

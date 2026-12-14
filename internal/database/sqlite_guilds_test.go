@@ -21,7 +21,7 @@ func TestDeleteGuildRemovesEvents(t *testing.T) {
 
 	start := time.Now().UTC()
 	event := &Event{
-		GuildID: guildID, Type: "botw", WeekNumber: 1, MetricJsonID: "Vorkath",
+		GuildID: guildID, Type: "botw", WeekNumber: 1, MetricJSONID: "Vorkath",
 		StartTime: start, EndTime: start.Add(7 * 24 * time.Hour), IsActive: true,
 	}
 	if err := store.CreateEvent(ctx, event); err != nil {
@@ -32,7 +32,7 @@ func TestDeleteGuildRemovesEvents(t *testing.T) {
 		t.Fatalf("delete guild: %v", err)
 	}
 
-	events, err := store.GetAllActiveEvents(ctx)
+	events, err := store.AllActiveEvents(ctx)
 	if err != nil {
 		t.Fatalf("get active events: %v", err)
 	}
@@ -50,10 +50,7 @@ func TestPurgeOrphanedEvents(t *testing.T) {
 		t.Fatalf("failed to create store: %v", err)
 	}
 	defer store.Close()
-	sqliteStore, ok := store.(*SQLiteStore)
-	if !ok {
-		t.Fatal("expected *SQLiteStore from NewSQLiteStore")
-	}
+	sqliteStore := store
 
 	guildID := "orphan-guild"
 	if err := store.SaveGuild(ctx, &Guild{GuildID: guildID}); err != nil {
@@ -61,7 +58,7 @@ func TestPurgeOrphanedEvents(t *testing.T) {
 	}
 	start := time.Now().UTC()
 	event := &Event{
-		GuildID: guildID, Type: "sotw", WeekNumber: 1, MetricJsonID: "Attack",
+		GuildID: guildID, Type: "sotw", WeekNumber: 1, MetricJSONID: "Attack",
 		StartTime: start, EndTime: start.Add(7 * 24 * time.Hour), IsActive: true,
 	}
 	if err := store.CreateEvent(ctx, event); err != nil {
@@ -87,7 +84,7 @@ func TestPurgeOrphanedEvents(t *testing.T) {
 		t.Fatalf("expected 1 orphaned guild purged, got %d", n)
 	}
 
-	events, err := store.GetAllActiveEvents(ctx)
+	events, err := store.AllActiveEvents(ctx)
 	if err != nil {
 		t.Fatalf("get active events: %v", err)
 	}

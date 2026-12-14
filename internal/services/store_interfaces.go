@@ -1,3 +1,6 @@
+// Package services holds the bot's business logic: accounts, events and
+// rollover, snapshots and points, leaderboards, PBs and donations. It is
+// shared by the Discord handlers and the scheduler.
 package services
 
 import (
@@ -12,59 +15,59 @@ import (
 // AccountStore is the minimal persistence interface for account workflows.
 type AccountStore interface {
 	SaveAccount(ctx context.Context, acc *database.Account) error
-	GetAccountByRSN(ctx context.Context, rsn, discordUserID string) (*database.Account, error)
-	GetAccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
+	AccountByRSN(ctx context.Context, rsn, discordUserID string) (*database.Account, error)
+	AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
 	DeleteAccount(ctx context.Context, id int64) error
 	UpdateAccountRSN(ctx context.Context, id int64, newRSN string) error
-	GetParticipant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
+	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
 	EnsureParticipant(ctx context.Context, discordUserID, guildID string) error
 	DeleteParticipant(ctx context.Context, discordUserID, guildID string) error
-	GetActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
 }
 
 // SnapshotStore is the minimal persistence interface for snapshot workflows.
 type SnapshotStore interface {
-	GetAccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
-	GetEvent(ctx context.Context, id int64) (*database.Event, error)
+	AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
+	Event(ctx context.Context, id int64) (*database.Event, error)
 	CreateSnapshot(ctx context.Context, snap *database.Snapshot) error
-	GetSnapshot(ctx context.Context, eventID, accountID int64) (*database.Snapshot, error)
+	Snapshot(ctx context.Context, eventID, accountID int64) (*database.Snapshot, error)
 	UpdateSnapshotCurrentValue(ctx context.Context, snapshotID int64, currentValue int64) error
-	GetSnapshotsByEvent(ctx context.Context, eventID int64) ([]*database.Snapshot, error)
-	GetAccount(ctx context.Context, id int64) (*database.Account, error)
-	GetSnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
+	SnapshotsByEvent(ctx context.Context, eventID int64) ([]*database.Snapshot, error)
+	Account(ctx context.Context, id int64) (*database.Account, error)
+	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
 	UpdateParticipantPoints(ctx context.Context, updates []*database.ParticipantPointUpdate) error
 }
 
 // EventStore is the minimal persistence interface for event workflows.
 type EventStore interface {
-	GetActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
-	GetActiveEvents(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
-	GetAllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
+	ActiveEvents(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
+	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
 	CreateEvent(ctx context.Context, event *database.Event) error
 	DeactivateEvent(ctx context.Context, eventID int64) error
 }
 
 // ParticipantStore is the minimal persistence interface for participant points workflows.
 type ParticipantStore interface {
-	GetParticipant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
+	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
 	UpdateParticipantPoints(ctx context.Context, updates []*database.ParticipantPointUpdate) error
 }
 
 // LeaderboardStore is the minimal persistence interface for leaderboard workflows.
 type LeaderboardStore interface {
-	GetGuild(ctx context.Context, guildID string) (*database.Guild, error)
-	GetActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
-	GetSnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
-	GetAccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
+	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
+	AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
 	CountActiveAccountsByDiscordID(ctx context.Context, discordUserID string) (int, error)
-	GetParticipant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	GetParticipantsByGuild(ctx context.Context, guildID string) ([]*database.Participant, error)
-	GetTotalGainedByParticipant(ctx context.Context, guildID, eventType string) (map[string]int64, error)
+	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
+	ParticipantsByGuild(ctx context.Context, guildID string) ([]*database.Participant, error)
+	TotalGainedByParticipant(ctx context.Context, guildID, eventType string) (map[string]int64, error)
 }
 
 // GuildStore is the minimal persistence interface for guild workflows.
 type GuildStore interface {
-	GetGuild(ctx context.Context, guildID string) (*database.Guild, error)
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	SaveGuild(ctx context.Context, guild *database.Guild) error
 	ListGuildIDs(ctx context.Context) ([]string, error)
 	DeleteGuild(ctx context.Context, guildID string) error
@@ -73,10 +76,10 @@ type GuildStore interface {
 
 // InitializerStore is the minimal persistence interface for guild initialization.
 type InitializerStore interface {
-	GetGuild(ctx context.Context, guildID string) (*database.Guild, error)
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	SaveGuild(ctx context.Context, guild *database.Guild) error
-	GetActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
-	GetActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
+	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
 	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 }
 
@@ -95,28 +98,29 @@ type SnapshotManager interface {
 
 // DonationStore is the minimal persistence interface for donation workflows.
 type DonationStore interface {
-	GetGuild(ctx context.Context, guildID string) (*database.Guild, error)
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	SaveDonation(ctx context.Context, donation *database.Donation) error
-	GetDonationsByGuild(ctx context.Context, guildID string) ([]*database.Donation, error)
-	GetTotalDonatedByUser(ctx context.Context, guildID, discordUserID string) (int64, error)
+	DonationsByGuild(ctx context.Context, guildID string) ([]*database.Donation, error)
+	TotalDonatedByUser(ctx context.Context, guildID, discordUserID string) (int64, error)
 	SaveDonationSpending(ctx context.Context, spending *database.DonationSpending) error
-	GetTotalSpent(ctx context.Context, guildID string) (int64, error)
+	TotalSpent(ctx context.Context, guildID string) (int64, error)
 	UpdateDonationMessageID(ctx context.Context, guildID, messageID string) error
 }
 
+// PBStore is the storage PBService needs.
 type PBStore interface {
-	GetGuild(ctx context.Context, guildID string) (*database.Guild, error)
-	GetActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
-	GetPBCategoryBySlug(ctx context.Context, slug string) (*database.PBCategory, error)
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
+	PBCategoryBySlug(ctx context.Context, slug string) (*database.PBCategory, error)
 	CreatePBSubmission(ctx context.Context, submission *database.PBSubmission) error
 	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
-	GetPendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
-	ApprovePBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
+	PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
+	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord) error
+	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
 	RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
-	UpsertPBRecordIfBetter(ctx context.Context, record *database.PBRecord) (bool, error)
-	GetPBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
-	GetPBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*database.PBRecord, error)
-	GetPBGroupBundleMessage(ctx context.Context, guildID, groupName string) (*database.PBLeaderboardMessage, error)
+	PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
+	PBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*database.PBRecord, error)
+	PBGroupBundleMessage(ctx context.Context, guildID, groupName string) (*database.PBLeaderboardMessage, error)
 	UpsertPBGroupBundleMessage(ctx context.Context, message *database.PBLeaderboardMessage) error
 	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 	DeletePBGroupBundleMessagesByGuild(ctx context.Context, guildID string) error

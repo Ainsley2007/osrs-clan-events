@@ -64,7 +64,7 @@ func (b *Bot) handleUseFunds(s *discordgo.Session, i *discordgo.InteractionCreat
 		return
 	}
 
-	guild, err := b.guildService.GetGuild(ctx, i.GuildID)
+	guild, err := b.guildService.Guild(ctx, i.GuildID)
 	if err != nil || guild.DonationChannelID == "" {
 		respondError(s, i.Interaction, errors.New("donation channel not configured. Use /setup-donation-channel first"))
 		return

@@ -2,6 +2,7 @@ package firebase
 
 import "fmt"
 
+// BossConfig is a BOTW option in the Remote Config pool.
 type BossConfig struct {
 	Name          string   `json:"name"`
 	BossesToTrack []string `json:"bosses_to_track"`
@@ -9,17 +10,20 @@ type BossConfig struct {
 	ThresholdKC   int      `json:"threshold_kc"`
 }
 
+// SkillConfig is a SOTW option in the Remote Config pool.
 type SkillConfig struct {
 	Name        string  `json:"name"`
 	XPThreshold int     `json:"xp_threshold"`
 	PointsPerXP float64 `json:"points_per_xp"`
 }
 
+// OSRSConfig is the pool of bosses and skills events are picked from.
 type OSRSConfig struct {
 	Bosses []BossConfig
 	Skills []SkillConfig
 }
 
+// ConfigNotFoundError is returned when a Remote Config parameter is missing.
 type ConfigNotFoundError struct {
 	ParameterName string
 }
@@ -28,6 +32,7 @@ func (e *ConfigNotFoundError) Error() string {
 	return fmt.Sprintf("config parameter not found: %s", e.ParameterName)
 }
 
+// ConfigParseError is returned when a Remote Config parameter is not valid JSON.
 type ConfigParseError struct {
 	ParameterName string
 	Err           error
