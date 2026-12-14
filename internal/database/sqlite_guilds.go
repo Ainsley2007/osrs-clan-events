@@ -60,7 +60,7 @@ func (s *SQLiteStore) GetGuild(ctx context.Context, guildID string) (*Guild, err
 		&g.DonationChannelID, &g.DonationMsgID, &g.IntervalDay, &g.IntervalTime,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("guild not found: %s", guildID)
+		return nil, fmt.Errorf("guild %s: %w", guildID, ErrNotFound)
 	}
 	return &g, err
 }

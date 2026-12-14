@@ -33,7 +33,7 @@ func (s *SQLiteStore) GetAccount(ctx context.Context, id int64) (*Account, error
 		&acc.ID, &acc.RSN, &acc.DiscordUserID, &acc.ErrorCount, &acc.IsActive,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("account not found")
+		return nil, fmt.Errorf("account: %w", ErrNotFound)
 	}
 	return &acc, err
 }
@@ -94,7 +94,7 @@ func (s *SQLiteStore) GetAccountByRSN(ctx context.Context, rsn, discordUserID st
 		&acc.ID, &acc.RSN, &acc.DiscordUserID, &acc.ErrorCount, &acc.IsActive,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("account not found")
+		return nil, fmt.Errorf("account: %w", ErrNotFound)
 	}
 	return &acc, err
 }

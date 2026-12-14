@@ -14,7 +14,7 @@ func (s *SQLiteStore) GetEvent(ctx context.Context, id int64) (*Event, error) {
 		&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJsonID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("event not found")
+		return nil, fmt.Errorf("event: %w", ErrNotFound)
 	}
 	return &e, err
 }

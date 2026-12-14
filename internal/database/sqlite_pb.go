@@ -64,7 +64,7 @@ func (s *SQLiteStore) GetPBCategoryBySlug(ctx context.Context, slug string) (*PB
 		&category.EmbedImageURL,
 	); err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("pb category not found")
+			return nil, fmt.Errorf("pb category: %w", ErrNotFound)
 		}
 		return nil, fmt.Errorf("failed to load pb category: %w", err)
 	}
@@ -350,7 +350,7 @@ func (s *SQLiteStore) GetPBGroupBundleMessage(ctx context.Context, guildID, grou
 		&message.UpdatedAt,
 	); err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("pb group bundle message not found")
+			return nil, fmt.Errorf("pb group bundle message: %w", ErrNotFound)
 		}
 		return nil, fmt.Errorf("failed to load pb group bundle message: %w", err)
 	}
@@ -442,7 +442,7 @@ func (s *SQLiteStore) getPBSubmissionWithArgs(ctx context.Context, query string,
 		&submission.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("pb submission not found")
+		return nil, fmt.Errorf("pb submission: %w", ErrNotFound)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to query pb submission: %w", err)

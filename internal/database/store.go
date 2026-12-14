@@ -7,9 +7,12 @@ import (
 )
 
 var (
-	ErrNoActiveEvent            = errors.New("no active event found")
-	ErrPBSubmissionNotPending   = errors.New("pb submission is not pending")
-	ErrPBRecordNotFound         = errors.New("pb record not found")
+	// ErrNotFound is wrapped by single-row lookups when no row matches.
+	// Callers should test for it with errors.Is.
+	ErrNotFound               = errors.New("not found")
+	ErrNoActiveEvent          = errors.New("no active event found")
+	ErrPBSubmissionNotPending = errors.New("pb submission is not pending")
+	ErrPBRecordNotFound       = errors.New("pb record not found")
 )
 
 type Guild struct {
@@ -174,6 +177,7 @@ type Store interface {
 	PurgeOrphanedEvents(ctx context.Context) (int, error)
 
 	SaveParticipant(ctx context.Context, p *Participant) error
+	EnsureParticipant(ctx context.Context, discordUserID, guildID string) error
 	GetParticipant(ctx context.Context, discordUserID, guildID string) (*Participant, error)
 	GetParticipantsByGuild(ctx context.Context, guildID string) ([]*Participant, error)
 	DeleteParticipant(ctx context.Context, discordUserID, guildID string) error

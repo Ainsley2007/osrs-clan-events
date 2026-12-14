@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -96,5 +97,65 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 	// user2: (1000-500)+(1500-1000) = 1000
 	if got["user2"] != 1000 {
 		t.Errorf("user2 total gained: want 1000, got %d", got["user2"])
+	}
+}
+
+func TestEnsureParticipantKeepsExistingPoints(t *testing.T) {
+	ctx := context.Background()
+	store, err := NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+	defer store.Close()
+
+	const guildID, userID = "guild1", "user1"
+	if err := store.SaveGuild(ctx, &Guild{GuildID: guildID}); err != nil {
+		t.Fatalf("save guild: %v", err)
+	}
+
+	// New participant is created with zero points.
+	if err := store.EnsureParticipant(ctx, userID, guildID); err != nil {
+		t.Fatalf("EnsureParticipant (create): %v", err)
+	}
+	p, err := store.GetParticipant(ctx, userID, guildID)
+	if err != nil {
+		t.Fatalf("GetParticipant: %v", err)
+	}
+	if p.TotalPointsBotw != 0 || p.TotalPointsSotw != 0 {
+		t.Fatalf("new participant points = (%d, %d), want (0, 0)", p.TotalPointsBotw, p.TotalPointsSotw)
+	}
+
+	// Existing participant's points survive a second EnsureParticipant.
+	if err := store.UpdateParticipantPoints(ctx, []*ParticipantPointUpdate{
+		{DiscordUserID: userID, GuildID: guildID, BotwPoints: 40, SotwPoints: 12},
+	}); err != nil {
+		t.Fatalf("UpdateParticipantPoints: %v", err)
+	}
+	if err := store.EnsureParticipant(ctx, userID, guildID); err != nil {
+		t.Fatalf("EnsureParticipant (existing): %v", err)
+	}
+	p, err = store.GetParticipant(ctx, userID, guildID)
+	if err != nil {
+		t.Fatalf("GetParticipant: %v", err)
+	}
+	if p.TotalPointsBotw != 40 || p.TotalPointsSotw != 12 {
+		t.Errorf("points after EnsureParticipant = (%d, %d), want (40, 12)", p.TotalPointsBotw, p.TotalPointsSotw)
+	}
+}
+
+func TestGetParticipantNotFound(t *testing.T) {
+	ctx := context.Background()
+	store, err := NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+	defer store.Close()
+
+	p, err := store.GetParticipant(ctx, "nobody", "guild1")
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetParticipant err = %v, want ErrNotFound", err)
+	}
+	if p != nil {
+		t.Errorf("GetParticipant returned %+v alongside an error, want nil", p)
 	}
 }
