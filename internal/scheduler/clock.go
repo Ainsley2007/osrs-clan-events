@@ -2,11 +2,13 @@ package scheduler
 
 import "time"
 
+// Clock is the scheduler's source of time, replaceable in tests.
 type Clock interface {
 	Now() time.Time
 	NewTicker(d time.Duration) Ticker
 }
 
+// Ticker is the part of time.Ticker the scheduler uses.
 type Ticker interface {
 	C() <-chan time.Time
 	Stop()

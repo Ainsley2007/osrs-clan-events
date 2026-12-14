@@ -50,15 +50,15 @@ func TestPBSubmissionModerationLifecycle(t *testing.T) {
 		t.Fatalf("pending submission mismatch: got %d want %d", pending.ID, sub.ID)
 	}
 
-	if err := store.ApprovePBSubmission(ctx, sub.ID, "admin-1", now); err != nil {
-		t.Fatalf("approve submission: %v", err)
+	if err := store.RejectPBSubmission(ctx, sub.ID, "admin-1", now); err != nil {
+		t.Fatalf("reject submission: %v", err)
 	}
 	if _, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1"); err == nil {
-		t.Fatalf("expected pending lookup to fail after approval")
+		t.Fatalf("expected pending lookup to fail after review")
 	}
 
-	if err := store.ApprovePBSubmission(ctx, sub.ID, "admin-1", now); err != ErrPBSubmissionNotPending {
-		t.Fatalf("expected ErrPBSubmissionNotPending on second approve, got %v", err)
+	if err := store.RejectPBSubmission(ctx, sub.ID, "admin-1", now); err != ErrPBSubmissionNotPending {
+		t.Fatalf("expected ErrPBSubmissionNotPending on second review, got %v", err)
 	}
 }
 

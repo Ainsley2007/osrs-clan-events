@@ -1,3 +1,5 @@
+// Package database stores the bot's state in SQLite: guilds, accounts,
+// events, snapshots, points, PB submissions and records, and donations.
 package database
 
 import (
@@ -8,15 +10,20 @@ import (
 var (
 	// ErrNotFound is wrapped by single-row lookups when no row matches.
 	// Callers should test for it with errors.Is.
-	ErrNotFound               = errors.New("not found")
-	ErrNoActiveEvent          = errors.New("no active event found")
+	ErrNotFound = errors.New("not found")
+	// ErrNoActiveEvent is returned by ActiveEvent when the guild has no running event of that type.
+	ErrNoActiveEvent = errors.New("no active event found")
+	// ErrPBSubmissionNotPending is returned when a submission was already approved or rejected.
 	ErrPBSubmissionNotPending = errors.New("pb submission is not pending")
-	ErrPBRecordNotFound       = errors.New("pb record not found")
+	// ErrPBRecordNotFound is returned when a user has no PB on record for a category.
+	ErrPBRecordNotFound = errors.New("pb record not found")
 	// ErrPBRecordNotImproved is returned when an approved time is not faster
 	// than the PB already on record.
 	ErrPBRecordNotImproved = errors.New("pb record not improved")
 )
 
+// Guild holds a Discord server's bot configuration: the channels, categories and
+// messages the bot manages, and the weekly rollover schedule.
 type Guild struct {
 	GuildID                string
 	LogChannelID           string
@@ -39,6 +46,7 @@ type Guild struct {
 	IntervalTime           string
 }
 
+// Participant is a Discord member's running BOTW and SOTW point totals in one guild.
 type Participant struct {
 	DiscordUserID   string
 	GuildID         string
@@ -46,6 +54,8 @@ type Participant struct {
 	TotalPointsSOTW int
 }
 
+// Account is an OSRS character (RSN) linked to a Discord user. ErrorCount
+// counts consecutive failed hiscore lookups.
 type Account struct {
 	ID            int64
 	RSN           string
@@ -54,6 +64,7 @@ type Account struct {
 	IsActive      bool
 }
 
+// Event is one weekly BOTW or SOTW competition in a guild.
 type Event struct {
 	ID            int64
 	GuildID       string
@@ -70,6 +81,8 @@ type Event struct {
 	XPThreshold   int
 }
 
+// Snapshot records an account's KC or XP at the start of an event and its
+// latest value, so gains are CurrentValue - StartValue.
 type Snapshot struct {
 	ID           int64
 	EventID      int64
@@ -78,11 +91,14 @@ type Snapshot struct {
 	CurrentValue int64
 }
 
+// SnapshotWithAccount pairs a snapshot with the account it belongs to.
 type SnapshotWithAccount struct {
 	Snapshot *Snapshot
 	Account  *Account
 }
 
+// MissingAccountNotification tracks an account whose hiscore lookups keep
+// failing, and whether its owner has been sent a DM about it.
 type MissingAccountNotification struct {
 	ID            int64
 	AccountID     int64
@@ -95,6 +111,8 @@ type MissingAccountNotification struct {
 	ResolvedAt    *time.Time
 }
 
+// PBCategory is a boss or activity that PBs can be submitted for. Categories
+// are seeded in seedPBCategories and grouped into leaderboard groups.
 type PBCategory struct {
 	ID            int64
 	Slug          string
@@ -106,6 +124,7 @@ type PBCategory struct {
 	EmbedImageURL string
 }
 
+// PBSubmission is a PB time waiting for, or past, moderator review.
 type PBSubmission struct {
 	ID                     int64
 	GuildID                string
@@ -124,6 +143,7 @@ type PBSubmission struct {
 	UpdatedAt              time.Time
 }
 
+// PBRecord is a user's approved best time in one PB category.
 type PBRecord struct {
 	ID                int64
 	GuildID           string
@@ -138,6 +158,7 @@ type PBRecord struct {
 	CreatedAt         time.Time
 }
 
+// PBLeaderboardMessage locates the Discord message that shows a leaderboard group.
 type PBLeaderboardMessage struct {
 	GuildID   string
 	GroupName string
@@ -146,6 +167,7 @@ type PBLeaderboardMessage struct {
 	UpdatedAt time.Time
 }
 
+// ParticipantPointUpdate is a points delta to add to a participant's totals.
 type ParticipantPointUpdate struct {
 	DiscordUserID string
 	GuildID       string
@@ -153,6 +175,7 @@ type ParticipantPointUpdate struct {
 	SOTWPoints    int
 }
 
+// Donation is an amount a member donated to the clan bank.
 type Donation struct {
 	ID            int64
 	GuildID       string
@@ -162,6 +185,7 @@ type Donation struct {
 	CreatedBy     string
 }
 
+// DonationSpending is an amount spent from the clan bank.
 type DonationSpending struct {
 	ID          int64
 	GuildID     string

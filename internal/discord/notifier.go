@@ -17,14 +17,17 @@ type SessionNotifier struct {
 	session *discordgo.Session
 }
 
+// NewSessionNotifier returns a SessionNotifier that sends through session.
 func NewSessionNotifier(session *discordgo.Session) *SessionNotifier {
 	return &SessionNotifier{session: session}
 }
 
+// SendRolloverCompleteLog posts the rollover summary to a guild's log channel.
 func (n *SessionNotifier) SendRolloverCompleteLog(channelID string, completed, new []scheduler.RolloverEvent, unresolvedRSNs []string) {
 	sendRolloverCompleteLog(n.session, channelID, completed, new, unresolvedRSNs)
 }
 
+// SendAccountNotFoundDM tells a user that rsn could not be found on the hiscores.
 func (n *SessionNotifier) SendAccountNotFoundDM(discordUserID, guildID, rsn string) error {
 	return sendAccountNotFoundDM(n.session, discordUserID, guildID, rsn)
 }

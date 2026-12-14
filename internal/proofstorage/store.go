@@ -1,3 +1,5 @@
+// Package proofstorage keeps copies of PB proof images, so they outlive the
+// Discord attachment URLs they were submitted with.
 package proofstorage
 
 import (
@@ -6,6 +8,8 @@ import (
 	"fmt"
 )
 
+// ErrUnavailableProof is returned when a proof image could not be downloaded
+// or stored.
 var ErrUnavailableProof = errors.New("proof media could not be persisted")
 
 // Store keeps durable copies of PB proof images.

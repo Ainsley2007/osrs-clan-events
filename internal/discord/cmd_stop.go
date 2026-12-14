@@ -29,13 +29,13 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 
 	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "botw")
 	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("failed to get BOTW events: %w", err))
+		respondError(s, i.Interaction, fmt.Errorf("get BOTW events: %w", err))
 		return
 	}
 
 	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "sotw")
 	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("failed to get SOTW events: %w", err))
+		respondError(s, i.Interaction, fmt.Errorf("get SOTW events: %w", err))
 		return
 	}
 

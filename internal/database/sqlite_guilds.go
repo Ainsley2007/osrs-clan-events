@@ -6,6 +6,7 @@ import (
 	"fmt"
 )
 
+// SaveGuild inserts or updates a guild's configuration.
 func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 	query := `INSERT INTO guilds (
 		guild_id, log_channel_id, botw_category_id, botw_channel_id, botw_overall_channel_id,
@@ -42,6 +43,7 @@ func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 	return err
 }
 
+// Guild returns a guild's configuration.
 func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error) {
 	query := `SELECT guild_id, log_channel_id, botw_category_id, botw_channel_id, botw_overall_channel_id,
 		botw_msg_id, botw_overall_msg_id, sotw_category_id, sotw_channel_id, sotw_overall_channel_id,
@@ -65,6 +67,7 @@ func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error)
 	return &g, err
 }
 
+// DeleteGuild deletes a guild and all of its data in one transaction.
 func (s *SQLiteStore) DeleteGuild(ctx context.Context, guildID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -100,6 +103,7 @@ func deleteGuildData(ctx context.Context, tx *sql.Tx, guildID string) error {
 	return nil
 }
 
+// ListGuildIDs returns the IDs of all configured guilds.
 func (s *SQLiteStore) ListGuildIDs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT guild_id FROM guilds`)
 	if err != nil {
@@ -118,6 +122,8 @@ func (s *SQLiteStore) ListGuildIDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
+// PurgeOrphanedEvents deletes the data of guilds that have events but no
+// guild row. It returns how many guilds it purged.
 func (s *SQLiteStore) PurgeOrphanedEvents(ctx context.Context) (int, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT e.guild_id FROM events e

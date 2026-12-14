@@ -1,3 +1,8 @@
+// Package logging writes the bot's logs to stdout, colored when stdout is a
+// terminal, and to a rotating log file.
+//
+// main routes the standard library log package through a Logger, so
+// log.Printf and an injected services.Logger write to the same place.
 package logging
 
 import (
@@ -29,6 +34,7 @@ type Logger struct {
 	useColor bool
 }
 
+// New returns a Logger that writes to stdout and to a rotating file at filePath.
 func New(filePath string) *Logger {
 	lj := &lumberjack.Logger{
 		Filename:   filePath,
@@ -59,6 +65,7 @@ func New(filePath string) *Logger {
 	}
 }
 
+// Printf logs a formatted message at info level.
 func (l *Logger) Printf(format string, v ...any) {
 	msg := fmt.Sprintf(format, v...)
 	l.console.Info().Msg(highlight(msg, l.useColor))
