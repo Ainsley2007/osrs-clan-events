@@ -32,10 +32,13 @@ type Scheduler struct {
 	stopOnce sync.Once
 }
 
+// New returns a Scheduler that uses the real clock. A nil notifier disables
+// notifications.
 func New(store Store, eventService EventService, snapshotService SnapshotService, leaderboardService LeaderboardService, initializerService InitializerService, notifier Notifier) *Scheduler {
 	return NewWithClock(store, eventService, snapshotService, leaderboardService, initializerService, notifier, realClock{})
 }
 
+// NewWithClock is like New but takes the clock to use, for tests.
 func NewWithClock(store Store, eventService EventService, snapshotService SnapshotService, leaderboardService LeaderboardService, initializerService InitializerService, notifier Notifier, clock Clock) *Scheduler {
 	if notifier == nil {
 		notifier = noopNotifier{}
@@ -60,7 +63,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 
 	// Process expired active events synchronously on startup (events that ended while bot was offline)
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	expiredEvents, err := s.store.GetExpiredActiveEvents(readCtx)
+	expiredEvents, err := s.store.ExpiredActiveEvents(readCtx)
 	cancel()
 	if err != nil {
 		log.Printf("Error getting expired active events on startup: %v", err)

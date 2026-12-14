@@ -2,6 +2,7 @@ package discord
 
 import (
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -36,7 +37,7 @@ func (b *Bot) trackedCommand() Command {
 				return
 			}
 
-			accounts, err := b.accountService.GetTrackedAccounts(ctx, targetUser)
+			accounts, err := b.accountService.TrackedAccounts(ctx, targetUser)
 			if err != nil {
 				respondError(s, i.Interaction, err)
 				return
@@ -56,13 +57,15 @@ func (b *Bot) trackedCommand() Command {
 					Description: "No accounts tracked",
 					Color:       0x5865F2,
 				}
-				s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+				if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 					Type: discordgo.InteractionResponseChannelMessageWithSource,
 					Data: &discordgo.InteractionResponseData{
 						Embeds: []*discordgo.MessageEmbed{embed},
 						Flags:  discordgo.MessageFlagsEphemeral,
 					},
-				})
+				}); err != nil {
+					log.Printf("Failed to respond to interaction: %v", err)
+				}
 				return
 			}
 
@@ -81,13 +84,15 @@ func (b *Bot) trackedCommand() Command {
 				Color:       0x5865F2,
 			}
 
-			s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+			if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 				Type: discordgo.InteractionResponseChannelMessageWithSource,
 				Data: &discordgo.InteractionResponseData{
 					Embeds: []*discordgo.MessageEmbed{embed},
 					Flags:  discordgo.MessageFlagsEphemeral,
 				},
-			})
+			}); err != nil {
+				log.Printf("Failed to respond to interaction: %v", err)
+			}
 		},
 	}
 }

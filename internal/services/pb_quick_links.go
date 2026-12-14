@@ -11,7 +11,10 @@ import (
 )
 
 const (
-	QuickLinksEmbedTitle      = "Quick Links"
+	// QuickLinksEmbedTitle is the title of the PB quick-links message.
+	QuickLinksEmbedTitle = "Quick Links"
+	// QuickLinksStateGroupName is the group name under which the quick-links
+	// message is stored with the leaderboard group messages.
 	QuickLinksStateGroupName  = "__quick_links__"
 	quickLinksHiddenFieldName = "\u200b"
 )
@@ -72,11 +75,11 @@ func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID strin
 	}
 
 	now := time.Now().UTC()
-	state, err := s.store.GetPBGroupBundleMessage(ctx, guildID, QuickLinksStateGroupName)
+	state, err := s.store.PBGroupBundleMessage(ctx, guildID, QuickLinksStateGroupName)
 	if err != nil || state == nil || state.MessageID == "" {
 		msg, err := s.session.ChannelMessageSendEmbed(channelID, embed)
 		if err != nil {
-			return fmt.Errorf("failed to post quick links message: %w", err)
+			return fmt.Errorf("post quick links message: %w", err)
 		}
 		return s.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
 			GuildID:   guildID,
@@ -97,7 +100,7 @@ func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID strin
 		Channel: state.ChannelID,
 		Embeds:  &embeds,
 	}); err != nil {
-		return fmt.Errorf("failed to update quick links message: %w", err)
+		return fmt.Errorf("update quick links message: %w", err)
 	}
 
 	state.UpdatedAt = now

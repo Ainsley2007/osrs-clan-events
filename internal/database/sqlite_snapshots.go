@@ -6,6 +6,7 @@ import (
 	"fmt"
 )
 
+// CreateSnapshot inserts a snapshot and sets its ID.
 func (s *SQLiteStore) CreateSnapshot(ctx context.Context, snap *Snapshot) error {
 	query := `INSERT INTO snapshots (event_id, account_id, start_value, current_value) VALUES (?, ?, ?, ?)`
 	res, err := s.db.ExecContext(ctx, query, snap.EventID, snap.AccountID, snap.StartValue, snap.CurrentValue)
@@ -20,7 +21,8 @@ func (s *SQLiteStore) CreateSnapshot(ctx context.Context, snap *Snapshot) error 
 	return nil
 }
 
-func (s *SQLiteStore) GetSnapshot(ctx context.Context, eventID, accountID int64) (*Snapshot, error) {
+// Snapshot returns an account's snapshot for an event.
+func (s *SQLiteStore) Snapshot(ctx context.Context, eventID, accountID int64) (*Snapshot, error) {
 	query := `SELECT id, event_id, account_id, start_value, current_value 
 		FROM snapshots WHERE event_id = ? AND account_id = ?`
 
@@ -34,7 +36,8 @@ func (s *SQLiteStore) GetSnapshot(ctx context.Context, eventID, accountID int64)
 	return &snap, err
 }
 
-func (s *SQLiteStore) GetSnapshotsByEvent(ctx context.Context, eventID int64) ([]*Snapshot, error) {
+// SnapshotsByEvent returns an event's snapshots.
+func (s *SQLiteStore) SnapshotsByEvent(ctx context.Context, eventID int64) ([]*Snapshot, error) {
 	query := `SELECT id, event_id, account_id, start_value, current_value FROM snapshots WHERE event_id = ?`
 	rows, err := s.db.QueryContext(ctx, query, eventID)
 	if err != nil {
@@ -53,13 +56,15 @@ func (s *SQLiteStore) GetSnapshotsByEvent(ctx context.Context, eventID int64) ([
 	return snapshots, rows.Err()
 }
 
+// UpdateSnapshotCurrentValue sets a snapshot's latest value.
 func (s *SQLiteStore) UpdateSnapshotCurrentValue(ctx context.Context, snapshotID int64, currentValue int64) error {
 	query := `UPDATE snapshots SET current_value = ? WHERE id = ?`
 	_, err := s.db.ExecContext(ctx, query, currentValue, snapshotID)
 	return err
 }
 
-func (s *SQLiteStore) GetSnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*SnapshotWithAccount, error) {
+// SnapshotsWithAccounts returns an event's snapshots with their accounts.
+func (s *SQLiteStore) SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*SnapshotWithAccount, error) {
 	query := `SELECT s.id, s.event_id, s.account_id, s.start_value, s.current_value,
 		a.id, a.rsn, a.discord_user_id, a.error_count, a.is_active
 		FROM snapshots s

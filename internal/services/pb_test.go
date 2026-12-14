@@ -246,13 +246,13 @@ type mockPBStore struct {
 	topRecordsBySlug map[string][]*database.PBRecord
 }
 
-func (m *mockPBStore) GetGuild(context.Context, string) (*database.Guild, error) {
+func (m *mockPBStore) Guild(context.Context, string) (*database.Guild, error) {
 	return nil, fmt.Errorf("not implemented")
 }
-func (m *mockPBStore) GetActivePBCategories(context.Context) ([]*database.PBCategory, error) {
+func (m *mockPBStore) ActivePBCategories(context.Context) ([]*database.PBCategory, error) {
 	return m.activeCategories, nil
 }
-func (m *mockPBStore) GetPBCategoryBySlug(context.Context, string) (*database.PBCategory, error) {
+func (m *mockPBStore) PBCategoryBySlug(context.Context, string) (*database.PBCategory, error) {
 	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockPBStore) CreatePBSubmission(context.Context, *database.PBSubmission) error {
@@ -261,7 +261,7 @@ func (m *mockPBStore) CreatePBSubmission(context.Context, *database.PBSubmission
 func (m *mockPBStore) UpdatePBSubmissionProofMessageID(context.Context, int64, string, time.Time) error {
 	return fmt.Errorf("not implemented")
 }
-func (m *mockPBStore) GetPendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
+func (m *mockPBStore) PendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
 	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockPBStore) ApprovePBSubmission(context.Context, int64, string, time.Time) error {
@@ -279,16 +279,16 @@ func (m *mockPBStore) ApprovePBSubmissionWithRecord(context.Context, int64, stri
 func (m *mockPBStore) UpdatePBSubmissionProofURL(context.Context, int64, string, time.Time) error {
 	return fmt.Errorf("not implemented")
 }
-func (m *mockPBStore) GetPBRecordByUserAndCategory(context.Context, string, string, string) (*database.PBRecord, error) {
+func (m *mockPBStore) PBRecordByUserAndCategory(context.Context, string, string, string) (*database.PBRecord, error) {
 	return nil, database.ErrPBRecordNotFound
 }
-func (m *mockPBStore) GetPBRecordsByCategory(_ context.Context, _ string, categorySlug string) ([]*database.PBRecord, error) {
+func (m *mockPBStore) PBRecordsByCategory(_ context.Context, _ string, categorySlug string) ([]*database.PBRecord, error) {
 	if records, ok := m.topRecordsBySlug[categorySlug]; ok {
 		return records, nil
 	}
 	return nil, nil
 }
-func (m *mockPBStore) GetPBGroupBundleMessage(context.Context, string, string) (*database.PBLeaderboardMessage, error) {
+func (m *mockPBStore) PBGroupBundleMessage(context.Context, string, string) (*database.PBLeaderboardMessage, error) {
 	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockPBStore) UpsertPBGroupBundleMessage(context.Context, *database.PBLeaderboardMessage) error {
@@ -308,11 +308,11 @@ type mockModerationGateStore struct {
 	pendingErr error
 }
 
-func (m *mockModerationGateStore) GetGuild(context.Context, string) (*database.Guild, error) {
+func (m *mockModerationGateStore) Guild(context.Context, string) (*database.Guild, error) {
 	return m.guild, nil
 }
 
-func (m *mockModerationGateStore) GetPendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
+func (m *mockModerationGateStore) PendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
 	if m.pendingErr != nil {
 		return nil, m.pendingErr
 	}
@@ -328,7 +328,7 @@ func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *te
 
 	t.Run("wrong channel", func(t *testing.T) {
 		service := &PBService{store: &mockModerationGateStore{
-			guild:   &database.Guild{GuildID: "g1", PbProofsChannelID: proofsChannel},
+			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 			pending: pending,
 		}}
 		if _, ok := service.PendingProofSubmissionForReaction(context.Background(), "g1", "other-ch", "msg-1"); ok {
@@ -338,7 +338,7 @@ func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *te
 
 	t.Run("no pending submission", func(t *testing.T) {
 		service := &PBService{store: &mockModerationGateStore{
-			guild: &database.Guild{GuildID: "g1", PbProofsChannelID: proofsChannel},
+			guild: &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 		}}
 		if _, ok := service.PendingProofSubmissionForReaction(context.Background(), "g1", proofsChannel, "msg-1"); ok {
 			t.Fatal("expected false when no pending submission")
@@ -347,7 +347,7 @@ func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *te
 
 	t.Run("proof queue pending submission", func(t *testing.T) {
 		service := &PBService{store: &mockModerationGateStore{
-			guild:   &database.Guild{GuildID: "g1", PbProofsChannelID: proofsChannel},
+			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 			pending: pending,
 		}}
 		got, ok := service.PendingProofSubmissionForReaction(context.Background(), "g1", proofsChannel, "msg-1")
@@ -455,15 +455,15 @@ type submitPBMockStore struct {
 	created  bool
 }
 
-func (m *submitPBMockStore) GetPBCategoryBySlug(context.Context, string) (*database.PBCategory, error) {
+func (m *submitPBMockStore) PBCategoryBySlug(context.Context, string) (*database.PBCategory, error) {
 	return m.category, nil
 }
 
-func (m *submitPBMockStore) GetGuild(context.Context, string) (*database.Guild, error) {
+func (m *submitPBMockStore) Guild(context.Context, string) (*database.Guild, error) {
 	return m.guild, nil
 }
 
-func (m *submitPBMockStore) GetPBRecordByUserAndCategory(context.Context, string, string, string) (*database.PBRecord, error) {
+func (m *submitPBMockStore) PBRecordByUserAndCategory(context.Context, string, string, string) (*database.PBRecord, error) {
 	if m.record == nil {
 		return nil, database.ErrPBRecordNotFound
 	}
@@ -478,7 +478,7 @@ func (m *submitPBMockStore) CreatePBSubmission(context.Context, *database.PBSubm
 func TestSubmitPB_InvalidTimeReturnsCanonicalMessage(t *testing.T) {
 	store := &submitPBMockStore{
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
-		guild:    &database.Guild{GuildID: "g1", PbProofsChannelID: "proofs"},
+		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}
 	service := &PBService{store: store}
 
@@ -500,7 +500,7 @@ func TestSubmitPB_InvalidTimeReturnsCanonicalMessage(t *testing.T) {
 func TestSubmitPB_RequiresDeclaredTime(t *testing.T) {
 	store := &submitPBMockStore{
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
-		guild:    &database.Guild{GuildID: "g1", PbProofsChannelID: "proofs"},
+		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}
 	service := &PBService{store: store}
 
@@ -520,7 +520,7 @@ func TestSubmitPB_RequiresDeclaredTime(t *testing.T) {
 func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 	store := &submitPBMockStore{
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
-		guild:    &database.Guild{GuildID: "g1", PbProofsChannelID: "proofs"},
+		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 		record: &database.PBRecord{
 			GuildID:          "g1",
 			CategorySlug:     "inferno",
@@ -610,14 +610,14 @@ func (m *approvalMockStore) RejectPBSubmission(context.Context, int64, string, t
 	return nil
 }
 
-func (m *approvalMockStore) GetPendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
+func (m *approvalMockStore) PendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
 	if m.pending == nil {
 		return nil, fmt.Errorf("pb submission not found")
 	}
 	return m.pending, nil
 }
 
-func (m *approvalMockStore) GetPBRecordByUserAndCategory(context.Context, string, string, string) (*database.PBRecord, error) {
+func (m *approvalMockStore) PBRecordByUserAndCategory(context.Context, string, string, string) (*database.PBRecord, error) {
 	if m.existing == nil {
 		return nil, database.ErrPBRecordNotFound
 	}
@@ -635,7 +635,7 @@ func (m *approvalMockStore) UpsertPBRecordIfBetter(_ context.Context, record *da
 	return true, nil
 }
 
-func (m *approvalMockStore) GetPBCategoryBySlug(context.Context, string) (*database.PBCategory, error) {
+func (m *approvalMockStore) PBCategoryBySlug(context.Context, string) (*database.PBCategory, error) {
 	return &database.PBCategory{Slug: "inferno", DisplayName: "Inferno"}, nil
 }
 

@@ -9,7 +9,7 @@ import (
 
 // newPendingPBSubmission creates a pending submission for user u1 in guild g1
 // with the given time, reachable through proof message msgID.
-func newPendingPBSubmission(t *testing.T, store Store, msgID string, timeCS int64) *PBSubmission {
+func newPendingPBSubmission(t *testing.T, store *SQLiteStore, msgID string, timeCS int64) *PBSubmission {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -56,10 +56,10 @@ func TestApprovePBSubmissionWithRecord(t *testing.T) {
 	if err := store.ApprovePBSubmissionWithRecord(ctx, first.ID, "admin", now, recordFor(first)); err != nil {
 		t.Fatalf("approve first: %v", err)
 	}
-	if _, err := store.GetPendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1"); err == nil {
+	if _, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1"); err == nil {
 		t.Error("first submission still pending after approval")
 	}
-	rec, err := store.GetPBRecordByUserAndCategory(ctx, "g1", "inferno", "u1")
+	rec, err := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "u1")
 	if err != nil || rec.TimeCentiseconds != 6000 || rec.ProofSubmissionID != first.ID {
 		t.Fatalf("record after first approval = %+v, %v; want 6000 from submission %d", rec, err, first.ID)
 	}
@@ -71,13 +71,13 @@ func TestApprovePBSubmissionWithRecord(t *testing.T) {
 	if !errors.Is(err, ErrPBRecordNotImproved) {
 		t.Fatalf("approve slower: err = %v, want ErrPBRecordNotImproved", err)
 	}
-	if _, err := store.GetPendingPBSubmissionByProofMessageID(ctx, "g1", "msg-2"); err != nil {
+	if _, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-2"); err != nil {
 		t.Errorf("slower submission no longer pending after a refused approval: %v", err)
 	}
 	if err := store.RejectPBSubmission(ctx, slower.ID, "admin", now); err != nil {
 		t.Errorf("refused submission cannot be rejected: %v", err)
 	}
-	if rec, _ := store.GetPBRecordByUserAndCategory(ctx, "g1", "inferno", "u1"); rec.TimeCentiseconds != 6000 {
+	if rec, _ := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "u1"); rec.TimeCentiseconds != 6000 {
 		t.Errorf("record changed by a refused approval: %d", rec.TimeCentiseconds)
 	}
 
@@ -90,7 +90,7 @@ func TestApprovePBSubmissionWithRecord(t *testing.T) {
 	if !errors.Is(err, ErrPBSubmissionNotPending) {
 		t.Fatalf("approve rejected submission: err = %v, want ErrPBSubmissionNotPending", err)
 	}
-	if rec, _ := store.GetPBRecordByUserAndCategory(ctx, "g1", "inferno", "u1"); rec.TimeCentiseconds != 6000 {
+	if rec, _ := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "u1"); rec.TimeCentiseconds != 6000 {
 		t.Errorf("record changed by approving a rejected submission: %d", rec.TimeCentiseconds)
 	}
 }

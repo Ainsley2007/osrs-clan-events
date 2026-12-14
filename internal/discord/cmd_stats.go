@@ -44,7 +44,7 @@ func (b *Bot) runStatsAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 	}
 	guildID := i.GuildID
 
-	botwStats, sotwStats, err := b.statsService.GetUserEventStats(ctx, userID, guildID)
+	botwStats, sotwStats, err := b.statsService.UserEventStats(ctx, userID, guildID)
 	if err != nil {
 		editDeferredWithError(s, i.Interaction, err)
 		return
@@ -52,9 +52,11 @@ func (b *Bot) runStatsAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 
 	if len(botwStats) == 0 && len(sotwStats) == 0 {
 		content := "No events found for this guild or no progress yet."
-		s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
+		if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
 			Content: &content,
-		})
+		}); err != nil {
+			log.Printf("Failed to edit interaction response: %v", err)
+		}
 		return
 	}
 

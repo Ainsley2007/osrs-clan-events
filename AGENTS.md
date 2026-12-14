@@ -61,9 +61,9 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 
 | Feature | Path |
 |---------|------|
-| PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `services/pb.go` |
+| PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `internal/services/pb.go` |
 | PB seeds | `internal/database/sqlite_store.go` |
 | Rollover | `internal/scheduler/completion.go` |
-| Metric pick | `internal/discord/services/event.go` |
-| Guild setup | `internal/discord/services/initializer.go` |
+| Metric pick | `internal/services/event.go` |
+| Guild setup | `internal/services/initializer.go` |
 | Proof storage | `internal/proofstorage/r2.go` |
