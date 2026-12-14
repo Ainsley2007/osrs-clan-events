@@ -11,10 +11,12 @@ import (
 // ErrParticipantNotFound is returned when the user is not a participant in the guild.
 var ErrParticipantNotFound = errors.New("participant not found")
 
+// ParticipantService reads and updates participants.
 type ParticipantService struct {
 	store ParticipantStore
 }
 
+// NewParticipantService returns a ParticipantService.
 func NewParticipantService(store ParticipantStore) *ParticipantService {
 	return &ParticipantService{store: store}
 }

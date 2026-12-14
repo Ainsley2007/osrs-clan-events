@@ -32,10 +32,13 @@ type Scheduler struct {
 	stopOnce sync.Once
 }
 
+// New returns a Scheduler that uses the real clock. A nil notifier disables
+// notifications.
 func New(store Store, eventService EventService, snapshotService SnapshotService, leaderboardService LeaderboardService, initializerService InitializerService, notifier Notifier) *Scheduler {
 	return NewWithClock(store, eventService, snapshotService, leaderboardService, initializerService, notifier, realClock{})
 }
 
+// NewWithClock is like New but takes the clock to use, for tests.
 func NewWithClock(store Store, eventService EventService, snapshotService SnapshotService, leaderboardService LeaderboardService, initializerService InitializerService, notifier Notifier, clock Clock) *Scheduler {
 	if notifier == nil {
 		notifier = noopNotifier{}

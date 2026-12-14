@@ -14,12 +14,14 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// LeaderboardService renders the weekly and overall BOTW and SOTW leaderboards.
 type LeaderboardService struct {
 	store   LeaderboardStore
 	session *discordgo.Session
 	logger  Logger
 }
 
+// NewLeaderboardService returns a LeaderboardService.
 func NewLeaderboardService(store LeaderboardStore, session *discordgo.Session, logger Logger) *LeaderboardService {
 	return &LeaderboardService{
 		store:   store,
@@ -50,6 +52,7 @@ func formatAmountM(gp int64) string {
 	return fmt.Sprintf("%gm", millions)
 }
 
+// LeaderboardEntry is one participant's row on a leaderboard.
 type LeaderboardEntry struct {
 	DiscordID    string
 	DiscordName  string
@@ -60,15 +63,18 @@ type LeaderboardEntry struct {
 	CurrentRank  int
 }
 
+// AccountContribution is one account's share of a participant's gain.
 type AccountContribution struct {
 	RSN  string
 	Gain int64
 }
 
+// UpdateWeeklyLeaderboard redraws the leaderboard for the running event of
+// the given type.
 func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get guild: %w", err)
+		return fmt.Errorf("get guild: %w", err)
 	}
 
 	event, err := s.store.ActiveEvent(ctx, guildID, eventType)
@@ -91,17 +97,18 @@ func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildI
 
 	embed, err := s.buildWeeklyLeaderboardEmbed(ctx, event)
 	if err != nil {
-		return fmt.Errorf("failed to build leaderboard embed: %w", err)
+		return fmt.Errorf("build leaderboard embed: %w", err)
 	}
 
 	_, err = s.session.ChannelMessageEditEmbed(channelID, messageID, embed)
 	if err != nil {
-		return fmt.Errorf("failed to update leaderboard message: %w", err)
+		return fmt.Errorf("update leaderboard message: %w", err)
 	}
 
 	return nil
 }
 
+// RefreshLeaderboards redraws all four leaderboards, logging any failures.
 func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID string) {
 	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, "botw"); err != nil {
 		s.logger.Printf("Failed to update BOTW weekly leaderboard: %v", err)
@@ -117,10 +124,12 @@ func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID st
 	}
 }
 
+// UpdateOverallLeaderboard redraws the all-time points leaderboard for the
+// given event type.
 func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get guild: %w", err)
+		return fmt.Errorf("get guild: %w", err)
 	}
 
 	var channelID, messageID string
@@ -138,12 +147,12 @@ func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guild
 
 	embed, err := s.buildOverallLeaderboardEmbed(ctx, guildID, eventType)
 	if err != nil {
-		return fmt.Errorf("failed to build overall leaderboard embed: %w", err)
+		return fmt.Errorf("build overall leaderboard embed: %w", err)
 	}
 
 	_, err = s.session.ChannelMessageEditEmbed(channelID, messageID, embed)
 	if err != nil {
-		return fmt.Errorf("failed to update overall leaderboard message: %w", err)
+		return fmt.Errorf("update overall leaderboard message: %w", err)
 	}
 
 	return nil
@@ -152,7 +161,7 @@ func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guild
 func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
 	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get snapshots: %w", err)
+		return nil, fmt.Errorf("get snapshots: %w", err)
 	}
 
 	userMap := make(map[string]*LeaderboardEntry)
@@ -381,12 +390,12 @@ func formatOverallEntryGainedLine(entry LeaderboardEntry, eventType string) stri
 func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType string) (*discordgo.MessageEmbed, error) {
 	participants, err := s.store.ParticipantsByGuild(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get participants: %w", err)
+		return nil, fmt.Errorf("get participants: %w", err)
 	}
 
 	totalGained, err := s.store.TotalGainedByParticipant(ctx, guildID, eventType)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get total gained by participant: %w", err)
+		return nil, fmt.Errorf("get total gained by participant: %w", err)
 	}
 
 	entries := make([]LeaderboardEntry, 0, len(participants))

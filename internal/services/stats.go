@@ -8,22 +8,26 @@ import (
 	"osrs-events/internal/database"
 )
 
+// StatsService builds a user's per-event history for the stats command.
 type StatsService struct {
 	store StatsStore
 }
 
+// StatsStore is the storage StatsService needs.
 type StatsStore interface {
 	AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
 	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
 	Snapshot(ctx context.Context, eventID, accountID int64) (*database.Snapshot, error)
 }
 
+// NewStatsService returns a StatsService.
 func NewStatsService(store StatsStore) *StatsService {
 	return &StatsService{
 		store: store,
 	}
 }
 
+// EventStats is a user's result in one event.
 type EventStats struct {
 	EventID      int64
 	EventType    string
@@ -34,11 +38,13 @@ type EventStats struct {
 	Points       int
 }
 
+// AccountStat is one account's gain in an event.
 type AccountStat struct {
 	RSN  string
 	Gain int64
 }
 
+// UserEventStats returns the user's BOTW results and SOTW results.
 func (s *StatsService) UserEventStats(ctx context.Context, discordUserID, guildID string) ([]EventStats, []EventStats, error) {
 	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil || len(accounts) == 0 {

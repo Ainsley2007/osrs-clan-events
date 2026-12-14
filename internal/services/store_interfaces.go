@@ -1,3 +1,6 @@
+// Package services holds the bot's business logic: accounts, events and
+// rollover, snapshots and points, leaderboards, PBs and donations. It is
+// shared by the Discord handlers and the scheduler.
 package services
 
 import (
@@ -104,6 +107,7 @@ type DonationStore interface {
 	UpdateDonationMessageID(ctx context.Context, guildID, messageID string) error
 }
 
+// PBStore is the storage PBService needs.
 type PBStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)

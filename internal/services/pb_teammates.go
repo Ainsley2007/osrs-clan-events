@@ -10,6 +10,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// MaxPBTeammates is the most teammates a PB submission can list.
 const MaxPBTeammates = 4
 
 var discordMentionPattern = regexp.MustCompile(`<@!?(\d+)>`)

@@ -17,6 +17,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// ErrSubmissionNotImproving is returned when an approved time does not beat
+// the user's current PB.
 var ErrSubmissionNotImproving = errors.New("pb submission is not improving")
 
 // ErrSelfApproval is returned when an admin tries to approve their own PB.
@@ -26,23 +28,30 @@ var ErrSelfApproval = errors.New("you cannot approve your own pb submission")
 // submission that could not be completed (e.g. its proof failed to upload).
 const systemReviewerID = "system"
 
+// IsSubmissionNotImproving reports whether err is ErrSubmissionNotImproving.
 func IsSubmissionNotImproving(err error) bool {
 	return errors.Is(err, ErrSubmissionNotImproving)
 }
 
+// IsUnavailableSubmissionProof reports whether err means the proof image
+// could not be fetched.
 func IsUnavailableSubmissionProof(err error) bool {
 	return errors.Is(err, proofstorage.ErrUnavailableProof)
 }
 
 const (
+	// PBApproveEmoji is the reaction moderators add to approve a submission.
 	PBApproveEmoji = "✅"
-	PBRejectEmoji  = "❌"
+	// PBRejectEmoji is the reaction moderators add to reject a submission.
+	PBRejectEmoji = "❌"
 
 	pbTimeFormatUserMessage = "Invalid time. Use MM:SS.xx or H:MM:SS.xx (e.g. 59:12.34 or 1:05:07.08)."
 )
 
 var pbTimePattern = regexp.MustCompile(`^(?:(\d+):)?([0-5]?\d):([0-5]\d)\.(\d{2})$`)
 
+// PBService handles PB submissions, their moderation in the proof queue,
+// and the PB leaderboards.
 type PBService struct {
 	store      PBStore
 	proofStore proofstorage.Store
@@ -54,6 +63,7 @@ type PBService struct {
 	leaderboardRefreshDebouncer *guildWorkDebouncer
 }
 
+// NewPBService returns a PBService.
 func NewPBService(store PBStore, proofStore proofstorage.Store, session *discordgo.Session, logger Logger) *PBService {
 	s := &PBService{
 		store:      store,
@@ -67,14 +77,18 @@ func NewPBService(store PBStore, proofStore proofstorage.Store, session *discord
 	return s
 }
 
+// ActivePBCategories returns the categories PBs can be submitted for.
 func (s *PBService) ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error) {
 	return s.store.ActivePBCategories(ctx)
 }
 
+// IsPBSubmissionAlreadyReviewed reports whether err means the submission was
+// already approved or rejected.
 func IsPBSubmissionAlreadyReviewed(err error) bool {
 	return errors.Is(err, database.ErrPBSubmissionNotPending)
 }
 
+// PBSubmissionInput is what a user provides when submitting a PB.
 type PBSubmissionInput struct {
 	GuildID       string
 	CategorySlug  string
@@ -85,6 +99,7 @@ type PBSubmissionInput struct {
 	ProofURL      string
 }
 
+// PBModerationResult describes an approved submission.
 type PBModerationResult struct {
 	Submission           *database.PBSubmission
 	Category             *database.PBCategory
@@ -98,6 +113,8 @@ type pbCategoryGroup struct {
 	RulesOnly  bool
 }
 
+// ParsePBTimeStrict parses a time written as MM:SS.xx or H:MM:SS.xx. It
+// returns the time in centiseconds and in canonical text form.
 func ParsePBTimeStrict(raw string) (int64, string, error) {
 	matches := pbTimePattern.FindStringSubmatch(strings.TrimSpace(raw))
 	if len(matches) != 5 {
@@ -133,6 +150,8 @@ func ParsePBTimeStrict(raw string) (int64, string, error) {
 	return totalCentiseconds, fmt.Sprintf("%02d:%02d.%02d", minutes, seconds, hundredths), nil
 }
 
+// FormatPBTimeCentiseconds formats centiseconds as MM:SS.xx, or H:MM:SS.xx
+// for an hour or more.
 func FormatPBTimeCentiseconds(total int64) string {
 	hours := total / 360000
 	remainder := total % 360000
@@ -147,6 +166,8 @@ func FormatPBTimeCentiseconds(total int64) string {
 	return fmt.Sprintf("%02d:%02d.%02d", minutes, seconds, hundredths)
 }
 
+// SubmitPB stores the proof image, saves a pending submission and posts it
+// to the proof queue for review.
 func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*database.PBSubmission, *database.PBCategory, error) {
 	category, err := s.store.PBCategoryBySlug(ctx, input.CategorySlug)
 	if err != nil {
@@ -158,7 +179,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 
 	guild, err := s.store.Guild(ctx, input.GuildID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to load guild settings: %w", err)
+		return nil, nil, fmt.Errorf("load guild settings: %w", err)
 	}
 	if guild.PBProofsChannelID == "" {
 		return nil, nil, fmt.Errorf("PB channels are not initialized yet")
@@ -217,7 +238,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 	}
 	if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, now); err != nil {
 		s.abandonSubmission(ctx, submission.ID)
-		return nil, nil, fmt.Errorf("failed to save proof url: %w", err)
+		return nil, nil, fmt.Errorf("save proof url: %w", err)
 	}
 	submission.ProofURL = proofURL
 
@@ -225,7 +246,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 	msg, err := s.session.ChannelMessageSendEmbed(guild.PBProofsChannelID, embed)
 	if err != nil {
 		s.abandonSubmission(ctx, submission.ID)
-		return nil, nil, fmt.Errorf("failed to post proof for review: %w", err)
+		return nil, nil, fmt.Errorf("post proof for review: %w", err)
 	}
 
 	if err := s.store.UpdatePBSubmissionProofMessageID(ctx, submission.ID, msg.ID, now); err != nil {
@@ -233,7 +254,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 		if delErr := s.session.ChannelMessageDelete(guild.PBProofsChannelID, msg.ID); delErr != nil && s.logger != nil {
 			s.logger.Printf("failed to delete orphaned pb proof message %s: %v", msg.ID, delErr)
 		}
-		return nil, nil, fmt.Errorf("failed to save proof message id: %w", err)
+		return nil, nil, fmt.Errorf("save proof message id: %w", err)
 	}
 
 	submission.ProofMessageID = &msg.ID
@@ -248,6 +269,8 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 	return submission, category, nil
 }
 
+// PendingProofSubmissionForReaction returns the pending submission behind a
+// reaction, and false if the message is not in the guild's proof queue.
 func (s *PBService) PendingProofSubmissionForReaction(ctx context.Context, guildID, channelID, proofMessageID string) (*database.PBSubmission, bool) {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil || guild.PBProofsChannelID == "" || guild.PBProofsChannelID != channelID {
@@ -288,7 +311,7 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 
 	existing, err := s.store.PBRecordByUserAndCategory(ctx, submission.GuildID, submission.CategorySlug, submission.DiscordUserID)
 	if err != nil && !errors.Is(err, database.ErrPBRecordNotFound) {
-		return nil, fmt.Errorf("failed to load existing pb record: %w", err)
+		return nil, fmt.Errorf("load existing pb record: %w", err)
 	}
 
 	proofURL := submission.ProofURL
@@ -300,7 +323,7 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 			return nil, err
 		}
 		if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, time.Now().UTC()); err != nil {
-			return nil, fmt.Errorf("failed to save proof url: %w", err)
+			return nil, fmt.Errorf("save proof url: %w", err)
 		}
 	}
 
@@ -332,7 +355,7 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 
 	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load pb category: %w", err)
+		return nil, fmt.Errorf("load pb category: %w", err)
 	}
 
 	submission.ProofURL = proofURL
@@ -350,7 +373,7 @@ func (s *PBService) validateImprovingSubmission(ctx context.Context, guildID, ca
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to load current pb record: %w", err)
+		return fmt.Errorf("load current pb record: %w", err)
 	}
 	if timeCS >= existing.TimeCentiseconds {
 		if forApproval {
@@ -379,6 +402,8 @@ func (s *PBService) rollbackUploadedProof(ctx context.Context, submissionID int6
 	}
 }
 
+// HandleRejection rejects the pending submission behind proofMessageID and
+// deletes its stored proof.
 func (s *PBService) HandleRejection(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*database.PBSubmission, error) {
 	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
@@ -392,6 +417,7 @@ func (s *PBService) HandleRejection(ctx context.Context, guildID, proofMessageID
 	return submission, nil
 }
 
+// RefreshLeaderboard redraws the leaderboard group that contains a category.
 func (s *PBService) RefreshLeaderboard(ctx context.Context, guildID, categorySlug string) error {
 	category, err := s.store.PBCategoryBySlug(ctx, categorySlug)
 	if err != nil {
@@ -400,10 +426,11 @@ func (s *PBService) RefreshLeaderboard(ctx context.Context, guildID, categorySlu
 	return s.RefreshGroupBundle(ctx, guildID, category.GroupName)
 }
 
+// RefreshGroupBundle redraws one leaderboard group's message.
 func (s *PBService) RefreshGroupBundle(ctx context.Context, guildID, groupName string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to load guild settings: %w", err)
+		return fmt.Errorf("load guild settings: %w", err)
 	}
 	if guild.PBLeaderboardChannelID == "" {
 		return fmt.Errorf("PB leaderboard channel is not configured")
@@ -456,10 +483,11 @@ func (s *PBService) RefreshGroupBundle(ctx context.Context, guildID, groupName s
 	return s.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
 }
 
+// RefreshAllGroupBundles redraws every leaderboard group's message.
 func (s *PBService) RefreshAllGroupBundles(ctx context.Context, guildID string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to load guild settings: %w", err)
+		return fmt.Errorf("load guild settings: %w", err)
 	}
 	if guild.PBLeaderboardChannelID == "" {
 		return fmt.Errorf("PB leaderboard channel is not configured")
@@ -528,10 +556,12 @@ func (s *PBService) refreshQuickLinksForGuild(ctx context.Context, guildID, chan
 	return s.syncQuickLinks(ctx, guildID, channelID, groups, groupMessageIDsFromStates(states))
 }
 
+// GlobalRebuildGroupBundles deletes the guild's leaderboard group messages
+// and posts them again, in order.
 func (s *PBService) GlobalRebuildGroupBundles(ctx context.Context, guildID string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to load guild settings: %w", err)
+		return fmt.Errorf("load guild settings: %w", err)
 	}
 	if guild.PBLeaderboardChannelID == "" {
 		return fmt.Errorf("PB leaderboard channel is not configured")
@@ -569,7 +599,7 @@ func (s *PBService) GlobalRebuildGroupBundles(ctx context.Context, guildID strin
 			Embeds:  embeds,
 		})
 		if err != nil {
-			return fmt.Errorf("failed to create pb group bundle %s: %w", group.Name, err)
+			return fmt.Errorf("create pb group bundle %s: %w", group.Name, err)
 		}
 		groupMessageIDs[group.Name] = msg.ID
 		if err := s.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
@@ -608,7 +638,7 @@ func (s *PBService) buildGroupEmbeds(ctx context.Context, guildID string, catego
 	for _, category := range categories {
 		records, err := s.store.PBRecordsByCategory(ctx, guildID, category.Slug)
 		if err != nil {
-			return nil, fmt.Errorf("failed to load top pb records for %s: %w", category.Slug, err)
+			return nil, fmt.Errorf("load top pb records for %s: %w", category.Slug, err)
 		}
 		embeds = append(embeds, s.buildLeaderboardEmbed(category, records))
 	}
@@ -626,7 +656,7 @@ func (s *PBService) buildGroupBundleContent(groupName string) string {
 func (s *PBService) groupActiveCategories(ctx context.Context) ([]*pbCategoryGroup, error) {
 	categories, err := s.store.ActivePBCategories(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load pb categories: %w", err)
+		return nil, fmt.Errorf("load pb categories: %w", err)
 	}
 
 	groupMap := make(map[string]*pbCategoryGroup)
@@ -806,6 +836,8 @@ func (s *PBService) buildLeaderboardEmbed(category *database.PBCategory, records
 	}
 }
 
+// MarkProofSubmissionAccepted clears the reactions on an approved
+// submission's proof-queue message and edits it to show the approval.
 func (s *PBService) MarkProofSubmissionAccepted(channelID string, result *PBModerationResult, reviewerDiscordID string, reviewedAt time.Time) error {
 	if result == nil || result.Submission == nil || result.Category == nil {
 		return nil
@@ -853,7 +885,7 @@ func (s *PBService) MarkProofSubmissionAccepted(channelID string, result *PBMode
 	}
 
 	if _, err := s.session.ChannelMessageEditEmbed(channelID, messageID, embed); err != nil {
-		return fmt.Errorf("failed to update accepted proof message: %w", err)
+		return fmt.Errorf("update accepted proof message: %w", err)
 	}
 
 	return nil
