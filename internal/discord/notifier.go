@@ -2,6 +2,7 @@ package discord
 
 import (
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -93,7 +94,9 @@ func sendRolloverCompleteLog(s *discordgo.Session, channelID string, completedEv
 		Timestamp:   time.Now().UTC().Format(time.RFC3339),
 	}
 
-	s.ChannelMessageSendEmbed(channelID, embed)
+	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
+		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
+	}
 }
 
 func formatUnresolvedMissingAccounts(rsns []string) string {

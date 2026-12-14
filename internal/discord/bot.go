@@ -34,7 +34,7 @@ type Bot struct {
 	logger         services.Logger
 }
 
-func New(token string, store database.Store, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, logger services.Logger) (*Bot, error) {
+func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, logger services.Logger) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		return nil, err
@@ -161,23 +161,27 @@ func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.Interacti
 
 	userID, ok := interactionActorID(i)
 	if !ok {
-		s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 			Data: &discordgo.InteractionResponseData{
 				Choices: []*discordgo.ApplicationCommandOptionChoice{},
 			},
-		})
+		}); err != nil {
+			log.Printf("Failed to respond to interaction: %v", err)
+		}
 		return
 	}
 
 	accounts, err := b.accountService.GetTrackedAccounts(ctx, userID)
 	if err != nil {
-		s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 			Data: &discordgo.InteractionResponseData{
 				Choices: []*discordgo.ApplicationCommandOptionChoice{},
 			},
-		})
+		}); err != nil {
+			log.Printf("Failed to respond to interaction: %v", err)
+		}
 		return
 	}
 
@@ -192,12 +196,14 @@ func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.Interacti
 		})
 	}
 
-	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 		Data: &discordgo.InteractionResponseData{
 			Choices: choices,
 		},
-	})
+	}); err != nil {
+		log.Printf("Failed to respond to interaction: %v", err)
+	}
 }
 
 func (b *Bot) guildCreate(s *discordgo.Session, event *discordgo.GuildCreate) {

@@ -135,8 +135,11 @@ func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guild
 	}
 
 	account, err := s.store.GetAccountByRSN(ctx, rsn, discordUserID)
-	if err != nil {
+	if errors.Is(err, database.ErrNotFound) {
 		return fmt.Errorf("account not found")
+	}
+	if err != nil {
+		return fmt.Errorf("look up account %s: %w", rsn, err)
 	}
 
 	if err := s.store.DeleteAccount(ctx, account.ID); err != nil {
@@ -157,8 +160,11 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	}
 
 	account, err := s.store.GetAccountByRSN(ctx, oldRSN, discordUserID)
-	if err != nil {
+	if errors.Is(err, database.ErrNotFound) {
 		return fmt.Errorf("account not found")
+	}
+	if err != nil {
+		return fmt.Errorf("look up account %s: %w", oldRSN, err)
 	}
 
 	if err := s.store.UpdateAccountRSN(ctx, account.ID, newRSN); err != nil {

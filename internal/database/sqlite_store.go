@@ -13,9 +13,9 @@ type SQLiteStore struct {
 	db *sql.DB
 }
 
-var _ Store = (*SQLiteStore)(nil)
-
-func NewSQLiteStore(path string) (Store, error) {
+// NewSQLiteStore opens (creating if needed) the SQLite database at path and
+// brings its schema up to date.
+func NewSQLiteStore(path string) (*SQLiteStore, error) {
 	dsn := sqliteDSN(path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

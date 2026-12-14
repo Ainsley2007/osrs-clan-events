@@ -9,7 +9,7 @@ import (
 
 // newPendingPBSubmission creates a pending submission for user u1 in guild g1
 // with the given time, reachable through proof message msgID.
-func newPendingPBSubmission(t *testing.T, store Store, msgID string, timeCS int64) *PBSubmission {
+func newPendingPBSubmission(t *testing.T, store *SQLiteStore, msgID string, timeCS int64) *PBSubmission {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now().UTC()

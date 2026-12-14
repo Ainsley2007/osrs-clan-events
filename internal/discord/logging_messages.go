@@ -2,6 +2,7 @@ package discord
 
 import (
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -20,7 +21,9 @@ func sendCompetitionStartedLog(s *discordgo.Session, channelID string, botwBoss,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 
-	s.ChannelMessageSendEmbed(channelID, embed)
+	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
+		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
+	}
 }
 
 func sendCompetitionStoppedLog(s *discordgo.Session, channelID string, stoppedEvents []string, botwPoints, sotwPoints int, stoppedBy string) {
@@ -42,5 +45,7 @@ func sendCompetitionStoppedLog(s *discordgo.Session, channelID string, stoppedEv
 		Timestamp:   time.Now().UTC().Format(time.RFC3339),
 	}
 
-	s.ChannelMessageSendEmbed(channelID, embed)
+	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
+		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
+	}
 }

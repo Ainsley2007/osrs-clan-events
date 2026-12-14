@@ -104,14 +104,7 @@ func sanitizeErrorMessage(body []byte, statusCode int) string {
 		strings.HasPrefix(bodyLower, "<html") ||
 		strings.Contains(bodyLower, "<html") ||
 		strings.Contains(bodyLower, "<body") {
-		// Try to extract a meaningful error message from HTML
-		if idx := strings.Index(bodyLower, "oops, something went wrong"); idx != -1 {
-			return fmt.Sprintf("OSRS API returned %d: server error (HTML error page)", statusCode)
-		}
-		if idx := strings.Index(bodyLower, "error"); idx != -1 {
-			// Try to find error text in common HTML error pages
-			return fmt.Sprintf("OSRS API returned %d: server error (HTML error page)", statusCode)
-		}
+		// HTML error pages carry no useful detail; report the status only.
 		return fmt.Sprintf("OSRS API returned %d: server error (HTML error page, %d bytes)", statusCode, len(body))
 	}
 

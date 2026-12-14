@@ -50,10 +50,7 @@ func TestPurgeOrphanedEvents(t *testing.T) {
 		t.Fatalf("failed to create store: %v", err)
 	}
 	defer store.Close()
-	sqliteStore, ok := store.(*SQLiteStore)
-	if !ok {
-		t.Fatal("expected *SQLiteStore from NewSQLiteStore")
-	}
+	sqliteStore := store
 
 	guildID := "orphan-guild"
 	if err := store.SaveGuild(ctx, &Guild{GuildID: guildID}); err != nil {
