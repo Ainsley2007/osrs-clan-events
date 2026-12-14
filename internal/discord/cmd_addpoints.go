@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"osrs-events/internal/discord/services"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )

@@ -5,11 +5,11 @@ import (
 	"sync"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/scheduler"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )

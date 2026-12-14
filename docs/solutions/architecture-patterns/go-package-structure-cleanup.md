@@ -35,7 +35,7 @@ The bot had grown a wide public `Bot` API, handlers calling `database.Store` dir
 |-------|----------------|------------|
 | `cmd/` | Wire dependencies, start/stop | Reach into bot internals |
 | `internal/discord` | Handlers, session, notifier impl | Query DB directly from handlers |
-| `internal/discord/services` | Business logic + narrow store interfaces | Import `discord` handlers |
+| `internal/services` | Business logic + narrow store interfaces | Import `internal/discord` |
 | `internal/scheduler` | Background jobs | Import `internal/discord` (use `Notifier` interface) |
 
 ### Bot wiring
@@ -70,7 +70,7 @@ Pre-check `/start` with `ActiveEvents` (any `is_active` row), not `IsEventRunnin
 - `internal/discord/notifier.go` — Discord implementation
 - `internal/discord/permissions.go` — `requireAdmin`, `requireGuildActor`
 - `internal/discord/async.go` — `goSafe`
-- `internal/discord/services/store_interfaces.go` — per-domain store slices
+- `internal/services/store_interfaces.go` — per-domain store slices
 
 ## Verification
 

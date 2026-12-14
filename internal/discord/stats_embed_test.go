@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"osrs-events/internal/discord/services"
+	"osrs-events/internal/services"
 )
 
 func TestBuildStatsEmbeds_UsesCodeBlockDescription(t *testing.T) {

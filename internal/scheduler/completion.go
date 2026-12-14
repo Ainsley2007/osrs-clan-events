@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/services"
 )
 
 func (s *Scheduler) runCompletionCheck(ctx context.Context) {

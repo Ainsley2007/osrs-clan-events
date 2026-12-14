@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/services"
 )
 
 // mockCompletionStore records calls for completion tests.

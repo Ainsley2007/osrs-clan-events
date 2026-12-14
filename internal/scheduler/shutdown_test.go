@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/discord/services"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/services"
 )
 
 // activeEventsStore reports a fixed set of active events, so Start's initial
