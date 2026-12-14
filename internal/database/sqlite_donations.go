@@ -13,12 +13,12 @@ func (s *SQLiteStore) SaveDonation(ctx context.Context, donation *Donation) erro
 		donation.GuildID, donation.DiscordUserID, donation.Amount, donation.CreatedAt, donation.CreatedBy,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to save donation: %w", err)
+		return fmt.Errorf("save donation: %w", err)
 	}
 
 	id, err := result.LastInsertId()
 	if err != nil {
-		return fmt.Errorf("failed to get donation ID: %w", err)
+		return fmt.Errorf("get donation ID: %w", err)
 	}
 
 	donation.ID = id
@@ -31,7 +31,7 @@ func (s *SQLiteStore) DonationsByGuild(ctx context.Context, guildID string) ([]*
 
 	rows, err := s.db.QueryContext(ctx, query, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query donations: %w", err)
+		return nil, fmt.Errorf("query donations: %w", err)
 	}
 	defer rows.Close()
 
@@ -40,7 +40,7 @@ func (s *SQLiteStore) DonationsByGuild(ctx context.Context, guildID string) ([]*
 		var d Donation
 		err := rows.Scan(&d.ID, &d.GuildID, &d.DiscordUserID, &d.Amount, &d.CreatedAt, &d.CreatedBy)
 		if err != nil {
-			return nil, fmt.Errorf("failed to scan donation: %w", err)
+			return nil, fmt.Errorf("scan donation: %w", err)
 		}
 		donations = append(donations, &d)
 	}
@@ -54,7 +54,7 @@ func (s *SQLiteStore) TotalDonatedByUser(ctx context.Context, guildID, discordUs
 	var total int64
 	err := s.db.QueryRowContext(ctx, query, guildID, discordUserID).Scan(&total)
 	if err != nil {
-		return 0, fmt.Errorf("failed to get total donated: %w", err)
+		return 0, fmt.Errorf("get total donated: %w", err)
 	}
 
 	return total, nil
@@ -68,12 +68,12 @@ func (s *SQLiteStore) SaveDonationSpending(ctx context.Context, spending *Donati
 		spending.GuildID, spending.Amount, spending.Description, spending.CreatedAt, spending.CreatedBy,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to save donation spending: %w", err)
+		return fmt.Errorf("save donation spending: %w", err)
 	}
 
 	id, err := result.LastInsertId()
 	if err != nil {
-		return fmt.Errorf("failed to get spending ID: %w", err)
+		return fmt.Errorf("get spending ID: %w", err)
 	}
 
 	spending.ID = id
@@ -86,7 +86,7 @@ func (s *SQLiteStore) TotalSpent(ctx context.Context, guildID string) (int64, er
 	var total int64
 	err := s.db.QueryRowContext(ctx, query, guildID).Scan(&total)
 	if err != nil {
-		return 0, fmt.Errorf("failed to get total spent: %w", err)
+		return 0, fmt.Errorf("get total spent: %w", err)
 	}
 
 	return total, nil
@@ -95,7 +95,7 @@ func (s *SQLiteStore) TotalSpent(ctx context.Context, guildID string) (int64, er
 func (s *SQLiteStore) UpdateDonationChannel(ctx context.Context, guildID, channelID string) error {
 	guild, err := s.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get guild: %w", err)
+		return fmt.Errorf("get guild: %w", err)
 	}
 
 	guild.DonationChannelID = channelID
@@ -105,7 +105,7 @@ func (s *SQLiteStore) UpdateDonationChannel(ctx context.Context, guildID, channe
 func (s *SQLiteStore) UpdateDonationMessageID(ctx context.Context, guildID, messageID string) error {
 	guild, err := s.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get guild: %w", err)
+		return fmt.Errorf("get guild: %w", err)
 	}
 
 	guild.DonationMsgID = messageID

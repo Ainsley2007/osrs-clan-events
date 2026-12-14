@@ -62,7 +62,7 @@ func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP
 
 	summary, err := s.FundsSummary(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get funds summary: %w", err)
+		return fmt.Errorf("get funds summary: %w", err)
 	}
 
 	if summary.Available < amountGP {
@@ -83,7 +83,7 @@ func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP
 func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
 	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get donations: %w", err)
+		return nil, fmt.Errorf("get donations: %w", err)
 	}
 
 	var totalDonated int64
@@ -93,7 +93,7 @@ func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*Fu
 
 	totalSpent, err := s.store.TotalSpent(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get total spent: %w", err)
+		return nil, fmt.Errorf("get total spent: %w", err)
 	}
 
 	return &FundsSummary{
@@ -106,7 +106,7 @@ func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*Fu
 func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID string) ([]DonationLeaderboardEntry, error) {
 	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get donations: %w", err)
+		return nil, fmt.Errorf("get donations: %w", err)
 	}
 
 	userTotals := make(map[string]int64)
@@ -154,7 +154,7 @@ func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID strin
 func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to get guild: %w", err)
+		return fmt.Errorf("get guild: %w", err)
 	}
 
 	if guild.DonationChannelID == "" {
@@ -163,21 +163,21 @@ func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID
 
 	embed, err := s.buildDonationLeaderboardEmbed(ctx, guildID)
 	if err != nil {
-		return fmt.Errorf("failed to build leaderboard embed: %w", err)
+		return fmt.Errorf("build leaderboard embed: %w", err)
 	}
 
 	if guild.DonationMsgID == "" {
 		msg, err := s.session.ChannelMessageSendEmbed(guild.DonationChannelID, embed)
 		if err != nil {
-			return fmt.Errorf("failed to create leaderboard message: %w", err)
+			return fmt.Errorf("create leaderboard message: %w", err)
 		}
 		if err := s.store.UpdateDonationMessageID(ctx, guildID, msg.ID); err != nil {
-			return fmt.Errorf("failed to save message ID: %w", err)
+			return fmt.Errorf("save message ID: %w", err)
 		}
 	} else {
 		_, err = s.session.ChannelMessageEditEmbed(guild.DonationChannelID, guild.DonationMsgID, embed)
 		if err != nil {
-			return fmt.Errorf("failed to update leaderboard message: %w", err)
+			return fmt.Errorf("update leaderboard message: %w", err)
 		}
 	}
 

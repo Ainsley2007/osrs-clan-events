@@ -127,12 +127,12 @@ func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, err
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create request: %w", err)
+			return nil, fmt.Errorf("create request: %w", err)
 		}
 
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
-			lastErr = fmt.Errorf("failed to execute request: %w", err)
+			lastErr = fmt.Errorf("execute request: %w", err)
 			if attempt < maxRetries {
 				sleepOrDone(ctx, c.backoffFor(attempt, 0))
 			}
@@ -144,12 +144,12 @@ func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, err
 			body, err := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			if err != nil {
-				return nil, fmt.Errorf("failed to read response body: %w", err)
+				return nil, fmt.Errorf("read response body: %w", err)
 			}
 
 			var stats PlayerStats
 			if err := json.Unmarshal(body, &stats); err != nil {
-				return nil, fmt.Errorf("failed to decode JSON response: %w", err)
+				return nil, fmt.Errorf("decode JSON response: %w", err)
 			}
 
 			if stats.Name == "" {

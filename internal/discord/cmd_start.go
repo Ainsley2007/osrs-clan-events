@@ -46,7 +46,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 
 	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "botw")
 	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to check BOTW status: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("check BOTW status: %w", err))
 		return
 	}
 	if len(activeBOTWEvents) > 0 {
@@ -55,7 +55,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 	}
 	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "sotw")
 	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to check SOTW status: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("check SOTW status: %w", err))
 		return
 	}
 	if len(activeSOTWEvents) > 0 {
@@ -67,7 +67,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 
 	botwResult, err := b.eventService.StartBOTW(ctx, i.GuildID, startTime)
 	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to start BOTW: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("start BOTW: %w", err))
 		return
 	}
 
@@ -79,7 +79,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		if abortErr := b.eventService.AbortActiveEventIfPresent(ctx, i.GuildID, "sotw"); abortErr != nil {
 			log.Printf("Failed to roll back partial SOTW after start failed: %v", abortErr)
 		}
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("failed to start SOTW: %w", err))
+		editDeferredWithError(s, i.Interaction, fmt.Errorf("start SOTW: %w", err))
 		return
 	}
 

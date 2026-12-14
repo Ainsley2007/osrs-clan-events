@@ -45,7 +45,7 @@ func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime 
 		return nil, err
 	}
 	if err := s.CreateEvent(ctx, event); err != nil {
-		return nil, fmt.Errorf("failed to create event: %w", err)
+		return nil, fmt.Errorf("create event: %w", err)
 	}
 	snapshotResult, err := s.createSnapshotsIfStarted(ctx, event, startTime, metricName, "boss")
 	if err != nil {
@@ -62,7 +62,7 @@ func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime 
 func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
 	isRunning, err := s.IsEventRunning(ctx, guildID, "botw")
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to check event status: %w", err)
+		return nil, "", fmt.Errorf("check event status: %w", err)
 	}
 	if isRunning {
 		activeEvent, _ := s.ActiveEvent(ctx, guildID, "botw")
@@ -73,7 +73,7 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	}
 	config, err := s.configProvider.FetchOSRSConfig(ctx)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to fetch OSRS config: %w", err)
+		return nil, "", fmt.Errorf("fetch OSRS config: %w", err)
 	}
 	if len(config.Bosses) == 0 {
 		return nil, "", fmt.Errorf("no bosses configured")
@@ -86,11 +86,11 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	bossConfig, roll := weightedPickFromWeights(config.Bosses, weights, totalWeight)
 	bossesToTrackJSON, err := json.Marshal(bossConfig.BossesToTrack)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to marshal bosses to track: %w", err)
+		return nil, "", fmt.Errorf("marshal bosses to track: %w", err)
 	}
 	weekNumber, err := s.NextWeekNumber(ctx, guildID, "botw")
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to get week number: %w", err)
+		return nil, "", fmt.Errorf("get week number: %w", err)
 	}
 	s.logMetricSelection(guildID, "botw", bossConfig.Name, weekNumber, len(config.Bosses), weights, totalWeight, recentBosses, roll)
 	event := &database.Event{
@@ -112,7 +112,7 @@ func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime 
 		return nil, err
 	}
 	if err := s.CreateEvent(ctx, event); err != nil {
-		return nil, fmt.Errorf("failed to create event: %w", err)
+		return nil, fmt.Errorf("create event: %w", err)
 	}
 	snapshotResult, err := s.createSnapshotsIfStarted(ctx, event, startTime, metricName, "skill")
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime 
 func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
 	isRunning, err := s.IsEventRunning(ctx, guildID, "sotw")
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to check event status: %w", err)
+		return nil, "", fmt.Errorf("check event status: %w", err)
 	}
 	if isRunning {
 		activeEvent, _ := s.ActiveEvent(ctx, guildID, "sotw")
@@ -140,7 +140,7 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 	}
 	config, err := s.configProvider.FetchOSRSConfig(ctx)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to fetch OSRS config: %w", err)
+		return nil, "", fmt.Errorf("fetch OSRS config: %w", err)
 	}
 	if len(config.Skills) == 0 {
 		return nil, "", fmt.Errorf("no skills configured")
@@ -153,7 +153,7 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 	skillConfig, roll := weightedPickFromWeights(config.Skills, weights, totalWeight)
 	weekNumber, err := s.NextWeekNumber(ctx, guildID, "sotw")
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to get week number: %w", err)
+		return nil, "", fmt.Errorf("get week number: %w", err)
 	}
 	s.logMetricSelection(guildID, "sotw", skillConfig.Name, weekNumber, len(config.Skills), weights, totalWeight, recentSkills, roll)
 	event := &database.Event{
@@ -176,7 +176,7 @@ func (s *EventService) createSnapshotsIfStarted(ctx context.Context, event *data
 	}
 	result, err := s.snapshotService.CreateInitialSnapshotsWithResult(ctx, event.ID, event.GuildID, metricName, metricType)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create initial snapshots: %w", err)
+		return nil, fmt.Errorf("create initial snapshots: %w", err)
 	}
 	return result, nil
 }
@@ -227,7 +227,7 @@ func (s *EventService) NextWeekNumber(ctx context.Context, guildID, eventType st
 func (s *EventService) CompleteEvent(ctx context.Context, event *database.Event) error {
 	_, err := s.snapshotService.UpdateSnapshotsForEvent(ctx, event)
 	if err != nil {
-		return fmt.Errorf("failed to update final snapshots: %w", err)
+		return fmt.Errorf("update final snapshots: %w", err)
 	}
 
 	return s.CompleteEventWithoutSnapshotUpdate(ctx, event)
@@ -236,11 +236,11 @@ func (s *EventService) CompleteEvent(ctx context.Context, event *database.Event)
 // CompleteEventWithoutSnapshotUpdate completes an event without updating snapshots (assumes they're already updated)
 func (s *EventService) CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error {
 	if err := s.snapshotService.CalculateAndAwardPoints(ctx, event); err != nil {
-		return fmt.Errorf("failed to calculate points: %w", err)
+		return fmt.Errorf("calculate points: %w", err)
 	}
 
 	if err := s.store.DeactivateEvent(ctx, event.ID); err != nil {
-		return fmt.Errorf("failed to deactivate event: %w", err)
+		return fmt.Errorf("deactivate event: %w", err)
 	}
 
 	return nil
@@ -305,10 +305,10 @@ func (s *EventService) PrepareRolloverEvent(ctx context.Context, guildID, eventT
 // pre-fetched stats so no extra hiscores API calls are needed.
 func (s *EventService) CommitRolloverEvent(ctx context.Context, prepared *PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error {
 	if err := s.CreateEvent(ctx, prepared.Event); err != nil {
-		return fmt.Errorf("failed to create event: %w", err)
+		return fmt.Errorf("create event: %w", err)
 	}
 	if err := s.snapshotService.CreateInitialSnapshotsForEventsFromStats(ctx, []*database.Event{prepared.Event}, statsByAccountID); err != nil {
-		return fmt.Errorf("failed to create initial snapshots from cache: %w", err)
+		return fmt.Errorf("create initial snapshots from cache: %w", err)
 	}
 	return nil
 }

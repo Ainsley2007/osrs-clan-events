@@ -76,7 +76,7 @@ func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID strin
 	if err != nil || state == nil || state.MessageID == "" {
 		msg, err := s.session.ChannelMessageSendEmbed(channelID, embed)
 		if err != nil {
-			return fmt.Errorf("failed to post quick links message: %w", err)
+			return fmt.Errorf("post quick links message: %w", err)
 		}
 		return s.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
 			GuildID:   guildID,
@@ -97,7 +97,7 @@ func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID strin
 		Channel: state.ChannelID,
 		Embeds:  &embeds,
 	}); err != nil {
-		return fmt.Errorf("failed to update quick links message: %w", err)
+		return fmt.Errorf("update quick links message: %w", err)
 	}
 
 	state.UpdatedAt = now

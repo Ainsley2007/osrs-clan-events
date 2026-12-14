@@ -38,7 +38,7 @@ func extractProjectIDFromFile(credentialsFile string) (string, error) {
 
 	data, err := os.ReadFile(credentialsFile)
 	if err != nil {
-		return "", fmt.Errorf("failed to read credentials file: %w", err)
+		return "", fmt.Errorf("read credentials file: %w", err)
 	}
 
 	var creds struct {
@@ -46,7 +46,7 @@ func extractProjectIDFromFile(credentialsFile string) (string, error) {
 	}
 
 	if err := json.Unmarshal(data, &creds); err != nil {
-		return "", fmt.Errorf("failed to parse credentials file: %w", err)
+		return "", fmt.Errorf("parse credentials file: %w", err)
 	}
 
 	if creds.ProjectID == "" {

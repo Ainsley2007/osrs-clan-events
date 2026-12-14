@@ -23,7 +23,7 @@ func (s *SQLiteStore) ActivePBCategories(ctx context.Context) ([]*PBCategory, er
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query active pb categories: %w", err)
+		return nil, fmt.Errorf("query active pb categories: %w", err)
 	}
 	defer rows.Close()
 
@@ -40,7 +40,7 @@ func (s *SQLiteStore) ActivePBCategories(ctx context.Context) ([]*PBCategory, er
 			&category.IsActive,
 			&category.EmbedImageURL,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan pb category: %w", err)
+			return nil, fmt.Errorf("scan pb category: %w", err)
 		}
 		categories = append(categories, &category)
 	}
@@ -67,7 +67,7 @@ func (s *SQLiteStore) PBCategoryBySlug(ctx context.Context, slug string) (*PBCat
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("pb category: %w", ErrNotFound)
 		}
-		return nil, fmt.Errorf("failed to load pb category: %w", err)
+		return nil, fmt.Errorf("load pb category: %w", err)
 	}
 	return &category, nil
 }
@@ -120,12 +120,12 @@ func (s *SQLiteStore) CreatePBSubmission(ctx context.Context, submission *PBSubm
 		submission.UpdatedAt,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to create pb submission: %w", err)
+		return fmt.Errorf("create pb submission: %w", err)
 	}
 
 	id, err := res.LastInsertId()
 	if err != nil {
-		return fmt.Errorf("failed to read pb submission id: %w", err)
+		return fmt.Errorf("read pb submission id: %w", err)
 	}
 	submission.ID = id
 	return nil
@@ -137,7 +137,7 @@ func (s *SQLiteStore) UpdatePBSubmissionProofMessageID(ctx context.Context, subm
 		SET proof_message_id = ?, updated_at = ?
 		WHERE id = ?`
 	if _, err := s.db.ExecContext(ctx, query, messageID, updatedAt, submissionID); err != nil {
-		return fmt.Errorf("failed to update pb proof message id: %w", err)
+		return fmt.Errorf("update pb proof message id: %w", err)
 	}
 	return nil
 }
@@ -177,11 +177,11 @@ func (s *SQLiteStore) updatePBSubmissionStatus(ctx context.Context, submissionID
 		pbSubmissionStatusPending,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to update pb submission status: %w", err)
+		return fmt.Errorf("update pb submission status: %w", err)
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to read pb submission update rows: %w", err)
+		return fmt.Errorf("read pb submission update rows: %w", err)
 	}
 	if rows == 0 {
 		return ErrPBSubmissionNotPending
@@ -195,7 +195,7 @@ func (s *SQLiteStore) updatePBSubmissionStatus(ctx context.Context, submissionID
 func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBRecord) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("failed to begin pb record transaction: %w", err)
+		return false, fmt.Errorf("begin pb record transaction: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -204,7 +204,7 @@ func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBReco
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("failed to commit pb record: %w", err)
+		return false, fmt.Errorf("commit pb record: %w", err)
 	}
 	return improved, nil
 }
@@ -218,7 +218,7 @@ func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBReco
 func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *PBRecord) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("failed to begin pb approval transaction: %w", err)
+		return fmt.Errorf("begin pb approval transaction: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -230,11 +230,11 @@ func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submiss
 		submissionID, pbSubmissionStatusPending,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to approve pb submission: %w", err)
+		return fmt.Errorf("approve pb submission: %w", err)
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to read pb approval rows: %w", err)
+		return fmt.Errorf("read pb approval rows: %w", err)
 	}
 	if rows == 0 {
 		return ErrPBSubmissionNotPending
@@ -249,7 +249,7 @@ func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submiss
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit pb approval: %w", err)
+		return fmt.Errorf("commit pb approval: %w", err)
 	}
 	return nil
 }
@@ -285,12 +285,12 @@ func upsertPBRecordIfBetterTx(ctx context.Context, tx *sql.Tx, record *PBRecord)
 			record.UpdatedAt,
 			record.CreatedAt,
 		); err != nil {
-			return false, fmt.Errorf("failed to insert pb record: %w", err)
+			return false, fmt.Errorf("insert pb record: %w", err)
 		}
 		return true, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("failed to query existing pb record: %w", err)
+		return false, fmt.Errorf("query existing pb record: %w", err)
 	}
 
 	if existingTimeCS <= record.TimeCentiseconds {
@@ -313,7 +313,7 @@ func upsertPBRecordIfBetterTx(ctx context.Context, tx *sql.Tx, record *PBRecord)
 		record.UpdatedAt,
 		existingID,
 	); err != nil {
-		return false, fmt.Errorf("failed to update pb record: %w", err)
+		return false, fmt.Errorf("update pb record: %w", err)
 	}
 	return true, nil
 }
@@ -326,7 +326,7 @@ func (s *SQLiteStore) UpdatePBSubmissionProofURL(ctx context.Context, submission
 		SET proof_url = ?, updated_at = ?
 		WHERE id = ?`
 	if _, err := s.db.ExecContext(ctx, query, proofURL, updatedAt, submissionID); err != nil {
-		return fmt.Errorf("failed to update pb proof url: %w", err)
+		return fmt.Errorf("update pb proof url: %w", err)
 	}
 	return nil
 }
@@ -357,7 +357,7 @@ func (s *SQLiteStore) PBRecordByUserAndCategory(ctx context.Context, guildID, ca
 		return nil, ErrPBRecordNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to query pb record: %w", err)
+		return nil, fmt.Errorf("query pb record: %w", err)
 	}
 	return &record, nil
 }
@@ -372,7 +372,7 @@ func (s *SQLiteStore) PBRecordsByCategory(ctx context.Context, guildID, category
 		ORDER BY time_centiseconds ASC, updated_at ASC`
 	rows, err := s.db.QueryContext(ctx, query, guildID, categorySlug)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query pb records: %w", err)
+		return nil, fmt.Errorf("query pb records: %w", err)
 	}
 	defer rows.Close()
 
@@ -392,7 +392,7 @@ func (s *SQLiteStore) PBRecordsByCategory(ctx context.Context, guildID, category
 			&record.UpdatedAt,
 			&record.CreatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan pb record: %w", err)
+			return nil, fmt.Errorf("scan pb record: %w", err)
 		}
 		records = append(records, &record)
 	}
@@ -416,7 +416,7 @@ func (s *SQLiteStore) PBGroupBundleMessage(ctx context.Context, guildID, groupNa
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("pb group bundle message: %w", ErrNotFound)
 		}
-		return nil, fmt.Errorf("failed to load pb group bundle message: %w", err)
+		return nil, fmt.Errorf("load pb group bundle message: %w", err)
 	}
 	return &message, nil
 }
@@ -438,7 +438,7 @@ func (s *SQLiteStore) UpsertPBGroupBundleMessage(ctx context.Context, message *P
 		message.MessageID,
 		message.UpdatedAt,
 	); err != nil {
-		return fmt.Errorf("failed to upsert pb group bundle message: %w", err)
+		return fmt.Errorf("upsert pb group bundle message: %w", err)
 	}
 	return nil
 }
@@ -451,7 +451,7 @@ func (s *SQLiteStore) ListPBGroupBundleMessagesByGuild(ctx context.Context, guil
 		ORDER BY group_name ASC`
 	rows, err := s.db.QueryContext(ctx, query, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list pb group bundle messages: %w", err)
+		return nil, fmt.Errorf("list pb group bundle messages: %w", err)
 	}
 	defer rows.Close()
 
@@ -465,7 +465,7 @@ func (s *SQLiteStore) ListPBGroupBundleMessagesByGuild(ctx context.Context, guil
 			&message.MessageID,
 			&message.UpdatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan pb group bundle message: %w", err)
+			return nil, fmt.Errorf("scan pb group bundle message: %w", err)
 		}
 		messages = append(messages, &message)
 	}
@@ -475,7 +475,7 @@ func (s *SQLiteStore) ListPBGroupBundleMessagesByGuild(ctx context.Context, guil
 func (s *SQLiteStore) DeletePBGroupBundleMessagesByGuild(ctx context.Context, guildID string) error {
 	query := `DELETE FROM pb_group_bundle_messages WHERE guild_id = ?`
 	if _, err := s.db.ExecContext(ctx, query, guildID); err != nil {
-		return fmt.Errorf("failed to delete pb group bundle messages: %w", err)
+		return fmt.Errorf("delete pb group bundle messages: %w", err)
 	}
 	return nil
 }
@@ -509,7 +509,7 @@ func (s *SQLiteStore) getPBSubmissionWithArgs(ctx context.Context, query string,
 		return nil, fmt.Errorf("pb submission: %w", ErrNotFound)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to query pb submission: %w", err)
+		return nil, fmt.Errorf("query pb submission: %w", err)
 	}
 
 	if timeText.Valid {

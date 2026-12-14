@@ -43,7 +43,7 @@ func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, 
 	startTime := time.Now()
 	accounts, err := s.store.AccountsByGuild(ctx, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get accounts: %w", err)
+		return nil, fmt.Errorf("get accounts: %w", err)
 	}
 
 	if len(accounts) == 0 {
@@ -52,7 +52,7 @@ func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, 
 
 	event, err := s.store.Event(ctx, eventID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get event: %w", err)
+		return nil, fmt.Errorf("get event: %w", err)
 	}
 
 	var failedRSNs []string
@@ -105,7 +105,7 @@ func (s *SnapshotService) CreateSnapshotForAccount(ctx context.Context, event *d
 
 	value, err := s.fetchMetricValueForEvent(ctx, account.RSN, event)
 	if err != nil {
-		return fmt.Errorf("failed to fetch stats for %s: %w", account.RSN, err)
+		return fmt.Errorf("fetch stats for %s: %w", account.RSN, err)
 	}
 
 	snapshot := &database.Snapshot{
@@ -116,7 +116,7 @@ func (s *SnapshotService) CreateSnapshotForAccount(ctx context.Context, event *d
 	}
 
 	if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
-		return fmt.Errorf("failed to create snapshot for %s: %w", account.RSN, err)
+		return fmt.Errorf("create snapshot for %s: %w", account.RSN, err)
 	}
 
 	return nil
@@ -130,7 +130,7 @@ func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events 
 
 	stats, err := s.osrsClient.PlayerStats(ctx, account.RSN)
 	if err != nil {
-		return fmt.Errorf("failed to fetch stats for %s: %w", account.RSN, err)
+		return fmt.Errorf("fetch stats for %s: %w", account.RSN, err)
 	}
 
 	for _, event := range events {
@@ -138,17 +138,17 @@ func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events 
 		if err == nil && existingSnapshot != nil {
 			currentValue, err := s.extractMetricValueFromStats(stats, event)
 			if err != nil {
-				return fmt.Errorf("failed to extract metric for event %d: %w", event.ID, err)
+				return fmt.Errorf("extract metric for event %d: %w", event.ID, err)
 			}
 			if err := s.store.UpdateSnapshotCurrentValue(ctx, existingSnapshot.ID, currentValue); err != nil {
-				return fmt.Errorf("failed to update snapshot for %s: %w", account.RSN, err)
+				return fmt.Errorf("update snapshot for %s: %w", account.RSN, err)
 			}
 			continue
 		}
 
 		value, err := s.extractMetricValueFromStats(stats, event)
 		if err != nil {
-			return fmt.Errorf("failed to extract metric for event %d: %w", event.ID, err)
+			return fmt.Errorf("extract metric for event %d: %w", event.ID, err)
 		}
 
 		snapshot := &database.Snapshot{
@@ -159,7 +159,7 @@ func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events 
 		}
 
 		if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
-			return fmt.Errorf("failed to create snapshot for %s: %w", account.RSN, err)
+			return fmt.Errorf("create snapshot for %s: %w", account.RSN, err)
 		}
 	}
 
@@ -169,11 +169,11 @@ func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events 
 func (s *SnapshotService) UpdateSnapshotForAccount(ctx context.Context, event *database.Event, account *database.Account, snapshot *database.Snapshot) error {
 	currentValue, err := s.fetchMetricValueForEvent(ctx, account.RSN, event)
 	if err != nil {
-		return fmt.Errorf("failed to fetch stats for %s: %w", account.RSN, err)
+		return fmt.Errorf("fetch stats for %s: %w", account.RSN, err)
 	}
 
 	if err := s.store.UpdateSnapshotCurrentValue(ctx, snapshot.ID, currentValue); err != nil {
-		return fmt.Errorf("failed to update snapshot for %s: %w", account.RSN, err)
+		return fmt.Errorf("update snapshot for %s: %w", account.RSN, err)
 	}
 
 	return nil
@@ -187,7 +187,7 @@ func (s *SnapshotService) UpdateSnapshotsForAccount(ctx context.Context, events 
 
 	stats, err := s.osrsClient.PlayerStats(ctx, account.RSN)
 	if err != nil {
-		return fmt.Errorf("failed to fetch stats for %s: %w", account.RSN, err)
+		return fmt.Errorf("fetch stats for %s: %w", account.RSN, err)
 	}
 
 	for _, event := range events {
@@ -195,7 +195,7 @@ func (s *SnapshotService) UpdateSnapshotsForAccount(ctx context.Context, events 
 		if err != nil {
 			value, err := s.extractMetricValueFromStats(stats, event)
 			if err != nil {
-				return fmt.Errorf("failed to extract metric for event %d: %w", event.ID, err)
+				return fmt.Errorf("extract metric for event %d: %w", event.ID, err)
 			}
 
 			newSnapshot := &database.Snapshot{
@@ -206,18 +206,18 @@ func (s *SnapshotService) UpdateSnapshotsForAccount(ctx context.Context, events 
 			}
 
 			if err := s.store.CreateSnapshot(ctx, newSnapshot); err != nil {
-				return fmt.Errorf("failed to create snapshot for %s: %w", account.RSN, err)
+				return fmt.Errorf("create snapshot for %s: %w", account.RSN, err)
 			}
 			continue
 		}
 
 		currentValue, err := s.extractMetricValueFromStats(stats, event)
 		if err != nil {
-			return fmt.Errorf("failed to extract metric for event %d: %w", event.ID, err)
+			return fmt.Errorf("extract metric for event %d: %w", event.ID, err)
 		}
 
 		if err := s.store.UpdateSnapshotCurrentValue(ctx, snapshot.ID, currentValue); err != nil {
-			return fmt.Errorf("failed to update snapshot for %s: %w", account.RSN, err)
+			return fmt.Errorf("update snapshot for %s: %w", account.RSN, err)
 		}
 	}
 
@@ -243,7 +243,7 @@ func (s *SnapshotService) fetchMetricValueForEvent(ctx context.Context, rsn stri
 	if event.Type == "botw" {
 		var bossesToTrack []string
 		if err := json.Unmarshal([]byte(event.BossesToTrack), &bossesToTrack); err != nil {
-			return 0, fmt.Errorf("failed to unmarshal bosses to track: %w", err)
+			return 0, fmt.Errorf("unmarshal bosses to track: %w", err)
 		}
 
 		var totalKC int64
@@ -289,7 +289,7 @@ func (s *SnapshotService) CountSnapshotsForEvent(ctx context.Context, eventID in
 func (s *SnapshotService) UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error) {
 	snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get snapshots: %w", err)
+		return nil, fmt.Errorf("get snapshots: %w", err)
 	}
 
 	var failedUpdates []FailedAccountUpdate
@@ -313,7 +313,7 @@ func (s *SnapshotService) UpdateSnapshotsForEvent(ctx context.Context, event *da
 		}
 
 		if err := s.store.UpdateSnapshotCurrentValue(ctx, snapshot.ID, currentValue); err != nil {
-			return failedUpdates, fmt.Errorf("failed to update snapshot for account %d: %w", account.ID, err)
+			return failedUpdates, fmt.Errorf("update snapshot for account %d: %w", account.ID, err)
 		}
 	}
 
@@ -469,7 +469,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 					DiscordUserID: accSnap.account.DiscordUserID,
 					RSN:           accSnap.account.RSN,
 					GuildID:       sd.event.GuildID,
-					Error:         fmt.Errorf("failed to extract metric for event %d: %w", sd.event.ID, err),
+					Error:         fmt.Errorf("extract metric for event %d: %w", sd.event.ID, err),
 				})
 				continue
 			}
@@ -481,7 +481,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 						SuccessfulPairs: successfulPairs,
 						TotalAccounts:   len(accountSnapshotsMap),
 						Duration:        time.Since(startTime),
-					}, fmt.Errorf("failed to update snapshot for account %d: %w", accountID, err)
+					}, fmt.Errorf("update snapshot for account %d: %w", accountID, err)
 				}
 			} else {
 				snapshot := &database.Snapshot{
@@ -496,7 +496,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 						SuccessfulPairs: successfulPairs,
 						TotalAccounts:   len(accountSnapshotsMap),
 						Duration:        time.Since(startTime),
-					}, fmt.Errorf("failed to create snapshot for account %d, event %d: %w", accountID, sd.event.ID, err)
+					}, fmt.Errorf("create snapshot for account %d, event %d: %w", accountID, sd.event.ID, err)
 				}
 			}
 		}
@@ -547,7 +547,7 @@ func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.C
 	for _, event := range events {
 		accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
 		if err != nil {
-			return fmt.Errorf("failed to get accounts for guild %s: %w", event.GuildID, err)
+			return fmt.Errorf("get accounts for guild %s: %w", event.GuildID, err)
 		}
 		for _, account := range accounts {
 			stats, ok := statsByAccountID[account.ID]
@@ -565,7 +565,7 @@ func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.C
 				CurrentValue: value,
 			}
 			if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
-				return fmt.Errorf("failed to create snapshot for account %d, event %d: %w", account.ID, event.ID, err)
+				return fmt.Errorf("create snapshot for account %d, event %d: %w", account.ID, event.ID, err)
 			}
 		}
 	}
@@ -587,7 +587,7 @@ func (s *SnapshotService) extractMetricValueFromStats(stats *osrs.PlayerStats, e
 	if event.Type == "botw" {
 		var bossesToTrack []string
 		if err := json.Unmarshal([]byte(event.BossesToTrack), &bossesToTrack); err != nil {
-			return 0, fmt.Errorf("failed to unmarshal bosses to track: %w", err)
+			return 0, fmt.Errorf("unmarshal bosses to track: %w", err)
 		}
 
 		var totalKC int64
@@ -610,7 +610,7 @@ func (s *SnapshotService) extractMetricValueFromStats(stats *osrs.PlayerStats, e
 func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *database.Event) error {
 	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
 	if err != nil {
-		return fmt.Errorf("failed to get snapshots with accounts: %w", err)
+		return fmt.Errorf("get snapshots with accounts: %w", err)
 	}
 
 	// Aggregate total gain per participant (Discord user + guild); one user can have multiple accounts.
@@ -667,7 +667,7 @@ func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *da
 
 	if len(updates) > 0 {
 		if err := s.store.UpdateParticipantPoints(ctx, updates); err != nil {
-			return fmt.Errorf("failed to update participant points: %w", err)
+			return fmt.Errorf("update participant points: %w", err)
 		}
 	}
 

@@ -43,32 +43,32 @@ func (s *InitializerService) InitializeGuild(ctx context.Context, guildID string
 		}
 		log.Printf("[Guild %s] Creating new guild entry", guildID)
 		if err := s.store.SaveGuild(ctx, guild); err != nil {
-			return fmt.Errorf("failed to create guild entry: %w", err)
+			return fmt.Errorf("create guild entry: %w", err)
 		}
 		newGuild = true
 	}
 
 	modCategories, err := s.ensureCategories(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure categories: %w", err)
+		return fmt.Errorf("ensure categories: %w", err)
 	}
 	modChannels, err := s.ensureChannels(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure channels: %w", err)
+		return fmt.Errorf("ensure channels: %w", err)
 	}
 	modMessages, err := s.ensureMessages(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure messages: %w", err)
+		return fmt.Errorf("ensure messages: %w", err)
 	}
 	modPBMessages, err := s.ensurePBLeaderboardMessages(ctx, guild)
 	if err != nil {
-		return fmt.Errorf("failed to ensure pb messages: %w", err)
+		return fmt.Errorf("ensure pb messages: %w", err)
 	}
 
 	// Only persist guild when we created something (new guild or recreated category/channel/message)
 	if newGuild || modCategories || modChannels || modMessages || modPBMessages {
 		if err := s.store.SaveGuild(ctx, guild); err != nil {
-			return fmt.Errorf("failed to save guild: %w", err)
+			return fmt.Errorf("save guild: %w", err)
 		}
 	}
 
@@ -133,7 +133,7 @@ func (s *InitializerService) ensureCategory(_ context.Context, guildID, eventTyp
 		Type: discordgo.ChannelTypeGuildCategory,
 	})
 	if err != nil {
-		return false, fmt.Errorf("failed to create category %s: %w", name, err)
+		return false, fmt.Errorf("create category %s: %w", name, err)
 	}
 
 	*categoryID = channel.ID
@@ -151,7 +151,7 @@ func (s *InitializerService) RenameCategory(ctx context.Context, guildID, catego
 		Name: newName,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to rename category %s to %s: %w", categoryID, newName, err)
+		return fmt.Errorf("rename category %s to %s: %w", categoryID, newName, err)
 	}
 
 	log.Printf("[Guild %s] Renamed category %s to %s", guildID, categoryID, newName)
@@ -222,7 +222,7 @@ func (s *InitializerService) ensureNamedCategory(guildID, name string, categoryI
 		Type: discordgo.ChannelTypeGuildCategory,
 	})
 	if err != nil {
-		return false, fmt.Errorf("failed to create category %s: %w", name, err)
+		return false, fmt.Errorf("create category %s: %w", name, err)
 	}
 
 	*categoryID = channel.ID
@@ -248,7 +248,7 @@ func (s *InitializerService) ensureChannel(_ context.Context, guildID, name, par
 		PermissionOverwrites: overwrites,
 	})
 	if err != nil {
-		return false, fmt.Errorf("failed to create channel %s: %w", name, err)
+		return false, fmt.Errorf("create channel %s: %w", name, err)
 	}
 
 	*channelID = channel.ID
@@ -329,7 +329,7 @@ func (s *InitializerService) ensureMessage(ctx context.Context, guildID, dashboa
 
 	msg, err := s.session.ChannelMessageSendEmbed(channelID, embed)
 	if err != nil {
-		return false, fmt.Errorf("failed to create message for %s: %w", dashboardType, err)
+		return false, fmt.Errorf("create message for %s: %w", dashboardType, err)
 	}
 
 	*messageID = msg.ID
@@ -363,7 +363,7 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 
 	categories, err := s.store.ActivePBCategories(ctx)
 	if err != nil {
-		return false, fmt.Errorf("failed to load pb categories: %w", err)
+		return false, fmt.Errorf("load pb categories: %w", err)
 	}
 	if len(categories) == 0 {
 		return false, nil
@@ -381,7 +381,7 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 
 	states, err := s.store.ListPBGroupBundleMessagesByGuild(ctx, guild.GuildID)
 	if err != nil {
-		return false, fmt.Errorf("failed to load pb group bundle states: %w", err)
+		return false, fmt.Errorf("load pb group bundle states: %w", err)
 	}
 
 	needsGlobalRebuild := len(states) == 0
@@ -423,7 +423,7 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 	}
 
 	if err := s.pbService.RefreshAllGroupBundles(ctx, guild.GuildID); err != nil {
-		return false, fmt.Errorf("failed to refresh pb group bundles: %w", err)
+		return false, fmt.Errorf("refresh pb group bundles: %w", err)
 	}
 	return false, nil
 }

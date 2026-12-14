@@ -40,7 +40,7 @@ func (s *GuildService) OrCreateGuild(ctx context.Context, guildID string) (*data
 			IntervalTime: "22:00",
 		}
 		if err := s.store.SaveGuild(ctx, guild); err != nil {
-			return nil, fmt.Errorf("failed to create guild: %w", err)
+			return nil, fmt.Errorf("create guild: %w", err)
 		}
 		return guild, nil
 	}

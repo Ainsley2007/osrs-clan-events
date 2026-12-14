@@ -78,7 +78,7 @@ func (b *Bot) handleAddDonation(s *discordgo.Session, i *discordgo.InteractionCr
 
 	err = b.donationService.AddDonation(ctx, i.GuildID, targetUserID, amountGP, actor.ID)
 	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("failed to add donation: %w", err))
+		respondError(s, i.Interaction, fmt.Errorf("add donation: %w", err))
 		return
 	}
 

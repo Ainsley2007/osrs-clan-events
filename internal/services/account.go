@@ -45,7 +45,7 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 	// EnsureParticipant never overwrites an existing row, so a returning
 	// member keeps their accumulated points.
 	if err := s.store.EnsureParticipant(ctx, discordUserID, guildID); err != nil {
-		return nil, fmt.Errorf("failed to create participant: %w", err)
+		return nil, fmt.Errorf("create participant: %w", err)
 	}
 
 	if existing != nil {
@@ -63,7 +63,7 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 	}
 
 	if err := s.store.SaveAccount(ctx, account); err != nil {
-		return nil, fmt.Errorf("failed to add account: %w", err)
+		return nil, fmt.Errorf("add account: %w", err)
 	}
 
 	if err := s.createSnapshotsForActiveEvents(ctx, account, guildID); err != nil {
@@ -77,7 +77,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 	botwEvent, err := s.store.ActiveEvent(ctx, guildID, "botw")
 	if err != nil {
 		if !isNoActiveEventErr(err) {
-			return fmt.Errorf("failed to get active BOTW event: %w", err)
+			return fmt.Errorf("get active BOTW event: %w", err)
 		}
 		botwEvent = nil
 	}
@@ -85,7 +85,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 	sotwEvent, err := s.store.ActiveEvent(ctx, guildID, "sotw")
 	if err != nil {
 		if !isNoActiveEventErr(err) {
-			return fmt.Errorf("failed to get active SOTW event: %w", err)
+			return fmt.Errorf("get active SOTW event: %w", err)
 		}
 		sotwEvent = nil
 	}
@@ -122,7 +122,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 	s.logger.Printf("Account %s: creating snapshots for %s", account.RSN, strings.Join(parts, ", "))
 
 	if err := s.snapshotService.CreateSnapshotsForAccount(ctx, eventsToCreate, account); err != nil {
-		return fmt.Errorf("failed to create snapshots: %w", err)
+		return fmt.Errorf("create snapshots: %w", err)
 	}
 
 	return nil
@@ -143,7 +143,7 @@ func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guild
 	}
 
 	if err := s.store.DeleteAccount(ctx, account.ID); err != nil {
-		return fmt.Errorf("failed to remove account: %w", err)
+		return fmt.Errorf("remove account: %w", err)
 	}
 
 	s.leaderboardService.RefreshLeaderboards(ctx, guildID)
@@ -168,7 +168,7 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	}
 
 	if err := s.store.UpdateAccountRSN(ctx, account.ID, newRSN); err != nil {
-		return fmt.Errorf("failed to rename account: %w", err)
+		return fmt.Errorf("rename account: %w", err)
 	}
 
 	account.RSN = newRSN
@@ -184,7 +184,7 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 func (s *AccountService) TrackedAccounts(ctx context.Context, discordUserID string) ([]*database.Account, error) {
 	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get accounts: %w", err)
+		return nil, fmt.Errorf("get accounts: %w", err)
 	}
 	return accounts, nil
 }
@@ -192,17 +192,17 @@ func (s *AccountService) TrackedAccounts(ctx context.Context, discordUserID stri
 func (s *AccountService) ExitCompetition(ctx context.Context, discordUserID, guildID string) error {
 	accounts, err := s.store.AccountsByDiscordID(ctx, discordUserID)
 	if err != nil {
-		return fmt.Errorf("failed to get accounts: %w", err)
+		return fmt.Errorf("get accounts: %w", err)
 	}
 
 	for _, account := range accounts {
 		if err := s.store.DeleteAccount(ctx, account.ID); err != nil {
-			return fmt.Errorf("failed to delete account: %w", err)
+			return fmt.Errorf("delete account: %w", err)
 		}
 	}
 
 	if err := s.store.DeleteParticipant(ctx, discordUserID, guildID); err != nil {
-		return fmt.Errorf("failed to exit competition: %w", err)
+		return fmt.Errorf("exit competition: %w", err)
 	}
 
 	s.leaderboardService.RefreshLeaderboards(ctx, guildID)

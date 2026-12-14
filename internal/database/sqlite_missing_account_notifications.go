@@ -23,12 +23,12 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 		notification.GuildID,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to update missing account notification: %w", err)
+		return fmt.Errorf("update missing account notification: %w", err)
 	}
 
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to read update rows affected: %w", err)
+		return fmt.Errorf("read update rows affected: %w", err)
 	}
 	if rows > 0 {
 		return nil
@@ -50,7 +50,7 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 		notification.LastFailedAt,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to insert missing account notification: %w", err)
+		return fmt.Errorf("insert missing account notification: %w", err)
 	}
 
 	return nil
@@ -65,7 +65,7 @@ func (s *SQLiteStore) PendingMissingAccountNotifications(ctx context.Context) ([
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query pending missing account notifications: %w", err)
+		return nil, fmt.Errorf("query pending missing account notifications: %w", err)
 	}
 	defer rows.Close()
 
@@ -87,7 +87,7 @@ func (s *SQLiteStore) MarkMissingAccountNotificationDMSent(ctx context.Context, 
 		SET dm_sent_at = ?
 		WHERE id = ?`
 	if _, err := s.db.ExecContext(ctx, query, sentAt, notificationID); err != nil {
-		return fmt.Errorf("failed to mark missing account notification DM sent: %w", err)
+		return fmt.Errorf("mark missing account notification DM sent: %w", err)
 	}
 	return nil
 }
@@ -98,7 +98,7 @@ func (s *SQLiteStore) ResolveMissingAccountNotification(ctx context.Context, acc
 		SET resolved_at = ?
 		WHERE account_id = ? AND guild_id = ? AND resolved_at IS NULL`
 	if _, err := s.db.ExecContext(ctx, query, resolvedAt, accountID, guildID); err != nil {
-		return fmt.Errorf("failed to resolve missing account notification: %w", err)
+		return fmt.Errorf("resolve missing account notification: %w", err)
 	}
 	return nil
 }
@@ -112,7 +112,7 @@ func (s *SQLiteStore) UnresolvedMissingAccountNotificationsByGuild(ctx context.C
 
 	rows, err := s.db.QueryContext(ctx, query, guildID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query unresolved missing account notifications: %w", err)
+		return nil, fmt.Errorf("query unresolved missing account notifications: %w", err)
 	}
 	defer rows.Close()
 
@@ -136,7 +136,7 @@ func (s *SQLiteStore) ShouldSendMissingAccountWeeklySummary(ctx context.Context,
 		return true, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("failed to read weekly summary state: %w", err)
+		return false, fmt.Errorf("read weekly summary state: %w", err)
 	}
 	return lastSentWeek != weekKey, nil
 }
@@ -149,7 +149,7 @@ func (s *SQLiteStore) MarkMissingAccountWeeklySummarySent(ctx context.Context, g
 			last_sent_week = excluded.last_sent_week,
 			last_sent_at = excluded.last_sent_at`
 	if _, err := s.db.ExecContext(ctx, query, guildID, weekKey, sentAt); err != nil {
-		return fmt.Errorf("failed to mark weekly summary sent: %w", err)
+		return fmt.Errorf("mark weekly summary sent: %w", err)
 	}
 	return nil
 }
@@ -172,7 +172,7 @@ func scanMissingAccountNotification(scanner interface {
 		&dmSentAt,
 		&resolvedAt,
 	); err != nil {
-		return nil, fmt.Errorf("failed to scan missing account notification: %w", err)
+		return nil, fmt.Errorf("scan missing account notification: %w", err)
 	}
 
 	if dmSentAt.Valid {
