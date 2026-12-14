@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -19,10 +21,19 @@ import (
 )
 
 func main() {
+	// run returns instead of calling log.Fatal itself, so its deferred
+	// cleanups (database, Discord session, scheduler) always run before the
+	// process exits, even when startup fails halfway.
+	if err := run(); err != nil {
+		log.Fatalf("Startup failed: %v", err)
+	}
+}
+
+func run() error {
 	// ─── Configuration ─────────────────────────────────────────────
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("Failed to load config: %v", err)
+		return fmt.Errorf("load config: %w", err)
 	}
 
 	// ─── Logging (colored stdout + plain rotating file) ───────────
@@ -45,20 +56,20 @@ func main() {
 	// ─── Database ─────────────────────────────────────────────────
 	db, err := database.NewSQLiteStore(cfg.DatabasePath)
 	if err != nil {
-		log.Fatalf("Failed to initialize database: %v", err)
+		return fmt.Errorf("initialize database: %w", err)
 	}
 	defer db.Close()
 
 	// ─── Firebase (Remote Config for event definitions) ─────────────
 	fbClient, err := firebase.New(context.Background(), cfg.GoogleApplicationCredentials)
 	if err != nil {
-		log.Fatalf("Failed to initialize Firebase: %v", err)
+		return fmt.Errorf("initialize Firebase: %w", err)
 	}
 	log.Println("Firebase initialized successfully")
 
 	remoteConfigClient, err := firebase.NewRemoteConfigClient(context.Background(), fbClient.App)
 	if err != nil {
-		log.Fatalf("Failed to initialize Remote Config client: %v", err)
+		return fmt.Errorf("initialize Remote Config client: %w", err)
 	}
 	log.Println("Firebase Remote Config initialized successfully")
 
@@ -68,21 +79,21 @@ func main() {
 
 	// ─── Proof storage (Cloudflare R2) ─────────────────────────────
 	if missing := cfg.R2.MissingEnvVars(); len(missing) > 0 {
-		log.Fatalf("R2 proof storage is required but not configured. Missing or empty: %s", strings.Join(missing, ", "))
+		return errors.New("R2 proof storage is required but not configured. Missing or empty: " + strings.Join(missing, ", "))
 	}
 	r2Store, err := proofstorage.NewR2Store(cfg.R2)
 	if err != nil {
-		log.Fatalf("Failed to initialize R2 proof storage: %v", err)
+		return fmt.Errorf("initialize R2 proof storage: %w", err)
 	}
 	log.Println("R2 proof storage initialized successfully")
 
 	// ─── Discord bot ──────────────────────────────────────────────
 	bot, err := discord.New(cfg.DiscordToken, db, osrsClient, remoteConfigClient, r2Store, appLog)
 	if err != nil {
-		log.Fatalf("Failed to create Discord bot: %v", err)
+		return fmt.Errorf("create Discord bot: %w", err)
 	}
 	if err := bot.Start(); err != nil {
-		log.Fatalf("Failed to start Discord bot: %v", err)
+		return fmt.Errorf("start Discord bot: %w", err)
 	}
 	defer bot.Stop()
 	log.Println("Discord bot is running...")
@@ -106,4 +117,5 @@ func main() {
 	// instead of waiting for in-flight work.
 	stopSignals()
 	log.Println("Shutting down: waiting for in-flight scheduler work...")
+	return nil
 }
