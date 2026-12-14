@@ -38,36 +38,21 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 	}
 
 	existing, err := s.store.GetAccountByRSN(ctx, rsn, discordUserID)
-	if err == nil && existing != nil {
-		_, err := s.store.GetParticipant(ctx, discordUserID, guildID)
-		if err != nil {
-			participant := &database.Participant{
-				DiscordUserID:   discordUserID,
-				GuildID:         guildID,
-				TotalPointsBotw: 0,
-				TotalPointsSotw: 0,
-			}
-			if err := s.store.SaveParticipant(ctx, participant); err != nil {
-				return nil, fmt.Errorf("failed to create participant for this guild: %w", err)
-			}
-		}
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
+		return nil, fmt.Errorf("look up account %s: %w", rsn, err)
+	}
+
+	// EnsureParticipant never overwrites an existing row, so a returning
+	// member keeps their accumulated points.
+	if err := s.store.EnsureParticipant(ctx, discordUserID, guildID); err != nil {
+		return nil, fmt.Errorf("failed to create participant: %w", err)
+	}
+
+	if existing != nil {
 		if err := s.createSnapshotsForActiveEvents(ctx, existing, guildID); err != nil {
 			s.logger.Printf("Warning: failed to create snapshots for existing account %s in guild: %v", rsn, err)
 		}
 		return &AddAccountResult{JoinedGuild: true}, nil
-	}
-
-	participant, err := s.store.GetParticipant(ctx, discordUserID, guildID)
-	if err != nil {
-		participant = &database.Participant{
-			DiscordUserID:   discordUserID,
-			GuildID:         guildID,
-			TotalPointsBotw: 0,
-			TotalPointsSotw: 0,
-		}
-		if err := s.store.SaveParticipant(ctx, participant); err != nil {
-			return nil, fmt.Errorf("failed to create participant: %w", err)
-		}
 	}
 
 	account := &database.Account{

@@ -38,26 +38,43 @@ func NewSQLiteStore(path string) (Store, error) {
 	return store, nil
 }
 
+// dsnParams are connection-scoped settings. They must be in the DSN rather
+// than set with db.Exec, because database/sql pools connections and an Exec'd
+// PRAGMA only affects whichever single connection ran it.
+//
+//   - busy_timeout: wait up to 5s for a lock instead of failing with SQLITE_BUSY.
+//   - foreign_keys: enforce ON DELETE CASCADE.
+//   - _txlock=immediate: take the write lock at BEGIN, so read-then-write
+//     transactions wait on busy_timeout instead of failing on lock upgrade.
+var dsnParams = []struct{ key, value string }{
+	{"_pragma=busy_timeout", "_pragma=busy_timeout(5000)"},
+	{"_pragma=foreign_keys", "_pragma=foreign_keys(1)"},
+	{"_txlock=", "_txlock=immediate"},
+}
+
 func sqliteDSN(path string) string {
-	if strings.HasPrefix(path, "file:") {
-		if strings.Contains(path, "_pragma=foreign_keys") {
-			return path
-		}
-		sep := "?"
-		if strings.Contains(path, "?") {
-			sep = "&"
-		}
-		return path + sep + "_pragma=foreign_keys(1)"
+	dsn := path
+	if !strings.HasPrefix(dsn, "file:") {
+		dsn = "file:" + dsn
 	}
-	return fmt.Sprintf("file:%s?_pragma=foreign_keys(1)", path)
+	for _, p := range dsnParams {
+		if strings.Contains(dsn, p.key) {
+			continue // caller supplied their own value
+		}
+		sep := "&"
+		if !strings.Contains(dsn, "?") {
+			sep = "?"
+		}
+		dsn += sep + p.value
+	}
+	return dsn
 }
 
 func (s *SQLiteStore) init() error {
+	// journal_mode is persisted in the database file, so setting it once
+	// through any connection is enough.
 	if _, err := s.db.Exec("PRAGMA journal_mode = WAL;"); err != nil {
 		return fmt.Errorf("failed to enable WAL mode: %w", err)
-	}
-	if _, err := s.db.Exec("PRAGMA busy_timeout = 5000;"); err != nil {
-		return fmt.Errorf("failed to set busy timeout: %w", err)
 	}
 	if _, err := s.db.Exec("PRAGMA foreign_keys = ON;"); err != nil {
 		return fmt.Errorf("failed to enable foreign keys: %w", err)

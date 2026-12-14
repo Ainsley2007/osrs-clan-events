@@ -17,7 +17,7 @@ type AccountStore interface {
 	DeleteAccount(ctx context.Context, id int64) error
 	UpdateAccountRSN(ctx context.Context, id int64, newRSN string) error
 	GetParticipant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	SaveParticipant(ctx context.Context, p *database.Participant) error
+	EnsureParticipant(ctx context.Context, discordUserID, guildID string) error
 	DeleteParticipant(ctx context.Context, discordUserID, guildID string) error
 	GetActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
 }
