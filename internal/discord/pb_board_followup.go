@@ -1,9 +1,11 @@
-package services
+package discord
 
 import (
 	"context"
 	"sync"
 	"time"
+
+	"osrs-events/internal/services"
 )
 
 const (
@@ -44,7 +46,7 @@ func (d *guildWorkDebouncer) schedule(guildID string) {
 
 // RunApprovalFollowUp updates the proof-queue message and leaderboards for
 // an approved submission in the background.
-func (s *PBService) RunApprovalFollowUp(channelID string, result *PBModerationResult, reviewerDiscordID string, reviewedAt time.Time) {
+func (s *pbBoard) RunApprovalFollowUp(channelID string, result *services.PBModerationResult, reviewerDiscordID string, reviewedAt time.Time) {
 	if result == nil || result.Submission == nil {
 		return
 	}
@@ -58,7 +60,7 @@ func (s *PBService) RunApprovalFollowUp(channelID string, result *PBModerationRe
 	}()
 }
 
-func (s *PBService) guildLeaderboardRefreshLock(guildID string) *sync.Mutex {
+func (s *pbBoard) guildLeaderboardRefreshLock(guildID string) *sync.Mutex {
 	s.moderationMu.Lock()
 	defer s.moderationMu.Unlock()
 
@@ -71,7 +73,7 @@ func (s *PBService) guildLeaderboardRefreshLock(guildID string) *sync.Mutex {
 	return s.guildRefreshLocks[guildID]
 }
 
-func (s *PBService) runDebouncedGuildLeaderboardRefresh(guildID string) {
+func (s *pbBoard) runDebouncedGuildLeaderboardRefresh(guildID string) {
 	lock := s.guildLeaderboardRefreshLock(guildID)
 	lock.Lock()
 	defer lock.Unlock()

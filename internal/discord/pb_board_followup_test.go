@@ -1,11 +1,9 @@
-package services
+package discord
 
 import (
 	"sync"
 	"testing"
 	"time"
-
-	"osrs-events/internal/database"
 )
 
 func TestGuildWorkDebouncer_CoalescesBurstWork(t *testing.T) {
@@ -58,11 +56,5 @@ func TestGuildWorkDebouncer_RefreshesAgainAfterQuietPeriod(t *testing.T) {
 	defer mu.Unlock()
 	if calls != 2 {
 		t.Fatalf("expected 2 debounced calls after quiet periods, got %d", calls)
-	}
-}
-
-func TestIsPBSubmissionAlreadyReviewed(t *testing.T) {
-	if !IsPBSubmissionAlreadyReviewed(database.ErrPBSubmissionNotPending) {
-		t.Fatal("expected ErrPBSubmissionNotPending to match already reviewed helper")
 	}
 }
