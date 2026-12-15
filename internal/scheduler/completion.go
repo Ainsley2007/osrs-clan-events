@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
-	"osrs-events/internal/services"
 )
 
 func (s *Scheduler) runCompletionCheck(ctx context.Context) {
@@ -65,13 +65,13 @@ func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
 			log.Printf("Creating initial snapshots for event %d (%s) that just started", event.ID, event.Type)
 			metricName := event.MetricJSONID
 
-			if _, err := s.snapshotService.CreateInitialSnapshots(ctx, event.ID, event.GuildID, metricName); err != nil {
+			if _, err := s.snapshots.CreateInitialSnapshots(ctx, event.ID, event.GuildID, metricName); err != nil {
 				log.Printf("Failed to create initial snapshots for event %d: %v", event.ID, err)
 				continue
 			}
 
 			// Update weekly leaderboard after creating snapshots
-			if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
+			if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
 				log.Printf("Failed to update weekly leaderboard after snapshot creation: %v", err)
 			}
 		}
@@ -150,13 +150,13 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 				oldEvent.ID, oldEvent.WeekNumber, oldEvent.StartTime.Format("2006-01-02 15:04"))
 
 			// Calculate and award points (do NOT start a new event)
-			if err := s.snapshotService.CalculateAndAwardPoints(ctx, oldEvent); err != nil {
+			if err := s.snapshots.CalculateAndAwardPoints(ctx, oldEvent); err != nil {
 				log.Printf("  Failed to calculate points for stale event %d: %v", oldEvent.ID, err)
 				continue
 			}
 
 			// Update overall leaderboard
-			if err := s.leaderboardService.UpdateOverallLeaderboard(ctx, oldEvent.GuildID, oldEvent.Type); err != nil {
+			if err := s.leaderboards.UpdateOverallLeaderboard(ctx, oldEvent.GuildID, oldEvent.Type); err != nil {
 				log.Printf("  WARNING: Failed to update overall leaderboard: %v", err)
 			}
 
@@ -182,12 +182,12 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 	ctx, cancel := detached(shutdown, 5*time.Minute)
 	defer cancel()
 
-	var snapshotResult *services.UpdateSnapshotsForEventsResult
+	var snapshotResult *competition.UpdateSnapshotsForEventsResult
 	if len(events) > 0 {
 		deadline, _ := ctx.Deadline()
 		refreshCtx, cancelRefresh := context.WithDeadline(shutdown, deadline)
 		var err error
-		snapshotResult, err = s.snapshotService.UpdateSnapshotsForEventsWithResult(refreshCtx, events)
+		snapshotResult, err = s.snapshots.UpdateSnapshotsForEventsWithResult(refreshCtx, events)
 		cancelRefresh()
 		if shutdown.Err() != nil {
 			log.Printf("Shutting down: final snapshot refresh interrupted - deferring rollover to next start")
@@ -242,9 +242,9 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 		log.Printf("[Guild %s] Failed to load guild for rollover: %v", guildID, err)
 	}
 
-	prepared := make([]*services.PreparedRolloverEvent, len(events))
+	prepared := make([]*competition.PreparedRolloverEvent, len(events))
 	for i, event := range events {
-		p, err := s.eventService.PrepareRolloverEvent(ctx, event.GuildID, event.Type, event.EndTime)
+		p, err := s.events.PrepareRolloverEvent(ctx, event.GuildID, event.Type, event.EndTime)
 		if err != nil {
 			log.Printf("[Guild %s] CRITICAL: rollover preparation failed for %s: %v — deferring entire guild", guildID, event.Type, err)
 			return
@@ -252,14 +252,14 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 		prepared[i] = p
 	}
 
-	if err := s.snapshotService.ValidateRolloverCommitReadiness(ctx, events, guildID); err != nil {
+	if err := s.snapshots.ValidateRolloverCommitReadiness(ctx, events, guildID); err != nil {
 		log.Printf("[Guild %s] CRITICAL: rollover commit readiness check failed: %v — deferring entire guild", guildID, err)
 		return
 	}
 
 	var completedEvents, newEvents []RolloverEvent
 	for i, event := range events {
-		if err := s.snapshotService.CalculateAndAwardPoints(ctx, event); err != nil {
+		if err := s.snapshots.CalculateAndAwardPoints(ctx, event); err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to award points for event %d (%s): %v — aborting rollover", guildID, event.ID, event.Type, err)
 			return
 		}
@@ -269,7 +269,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 			return
 		}
 
-		if err := s.eventService.CommitRolloverEvent(ctx, prepared[i], fetchedStats); err != nil {
+		if err := s.events.CommitRolloverEvent(ctx, prepared[i], fetchedStats); err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to commit new %s event: %v — aborting rollover", guildID, event.Type, err)
 			return
 		}
@@ -285,14 +285,14 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 			WeekNumber: prepared[i].Event.WeekNumber,
 		})
 
-		if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
+		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
 			log.Printf("[Guild %s] Failed to update weekly leaderboard for %s: %v", guildID, event.Type, err)
 		}
-		if err := s.leaderboardService.UpdateOverallLeaderboard(ctx, event.GuildID, event.Type); err != nil {
+		if err := s.leaderboards.UpdateOverallLeaderboard(ctx, event.GuildID, event.Type); err != nil {
 			log.Printf("[Guild %s] Failed to update overall leaderboard for %s: %v", guildID, event.Type, err)
 		}
 		if guild != nil {
-			if err := s.initializerService.RenameCategoryForEvent(ctx, guild, event.Type, prepared[i].Event); err != nil {
+			if err := s.categoryRenamer.RenameCategoryForEvent(ctx, guild, event.Type, prepared[i].Event); err != nil {
 				log.Printf("[Guild %s] Failed to rename category for %s: %v", guildID, event.Type, err)
 			}
 		}
@@ -349,7 +349,7 @@ const minSuccessFraction = 0.5
 // Guilds with transient errors (429/5xx/other non-404) are deferred for the entire tick.
 // Guilds where too few accounts fetched successfully (including all-404) are deferred.
 // Guilds with no failures, or 404s among a majority of successes, proceed to rollover.
-func classifyFailuresByGuild(result *services.UpdateSnapshotsForEventsResult) map[string]guildRolloverDecision {
+func classifyFailuresByGuild(result *competition.UpdateSnapshotsForEventsResult) map[string]guildRolloverDecision {
 	decisions := make(map[string]guildRolloverDecision)
 	if result == nil || len(result.FailedUpdates) == 0 {
 		return decisions
@@ -395,7 +395,7 @@ func classifyFailuresByGuild(result *services.UpdateSnapshotsForEventsResult) ma
 	return decisions
 }
 
-func countUniqueAccountsByGuild(pairs []services.SuccessfulAccountUpdate) map[string]int {
+func countUniqueAccountsByGuild(pairs []competition.SuccessfulAccountUpdate) map[string]int {
 	counts := make(map[string]int)
 	seen := make(map[string]map[int64]struct{})
 	for _, p := range pairs {

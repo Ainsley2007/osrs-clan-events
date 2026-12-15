@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
-	"osrs-events/internal/services"
 )
 
 type mockHourlyStore struct {
@@ -106,8 +106,8 @@ func TestProcessMissingAccountNotifications_SendsDMOnlyOncePerUnresolvedState(t 
 	store := newMockHourlyStore()
 	s := &Scheduler{store: store, notifier: noopNotifier{}}
 	now := time.Now().UTC()
-	result := &services.UpdateSnapshotsForEventsResult{
-		FailedUpdates: []services.FailedAccountUpdate{
+	result := &competition.UpdateSnapshotsForEventsResult{
+		FailedUpdates: []competition.FailedAccountUpdate{
 			{
 				AccountID:     1,
 				DiscordUserID: "u1",
@@ -131,8 +131,8 @@ func TestProcessMissingAccountNotifications_ResolvesAfterSuccessfulFetch(t *test
 	s := &Scheduler{store: store, notifier: noopNotifier{}}
 	now := time.Now().UTC()
 
-	s.processMissingAccountNotifications(context.Background(), now, &services.UpdateSnapshotsForEventsResult{
-		FailedUpdates: []services.FailedAccountUpdate{
+	s.processMissingAccountNotifications(context.Background(), now, &competition.UpdateSnapshotsForEventsResult{
+		FailedUpdates: []competition.FailedAccountUpdate{
 			{
 				AccountID:     2,
 				DiscordUserID: "u2",
@@ -143,8 +143,8 @@ func TestProcessMissingAccountNotifications_ResolvesAfterSuccessfulFetch(t *test
 		},
 	})
 
-	s.processMissingAccountNotifications(context.Background(), now.Add(time.Hour), &services.UpdateSnapshotsForEventsResult{
-		SuccessfulPairs: []services.SuccessfulAccountUpdate{
+	s.processMissingAccountNotifications(context.Background(), now.Add(time.Hour), &competition.UpdateSnapshotsForEventsResult{
+		SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 			{AccountID: 2, GuildID: "g1"},
 		},
 	})

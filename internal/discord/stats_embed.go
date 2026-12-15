@@ -6,7 +6,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"osrs-events/internal/services"
+	"osrs-events/internal/competition"
 )
 
 const (
@@ -14,7 +14,7 @@ const (
 	maxStatsEmbedDescLen     = 4000 // below Discord's 4096 limit
 )
 
-func buildStatsEmbeds(botwStats, sotwStats []services.EventStats) []*discordgo.MessageEmbed {
+func buildStatsEmbeds(botwStats, sotwStats []competition.EventStats) []*discordgo.MessageEmbed {
 	var embeds []*discordgo.MessageEmbed
 	embeds = append(embeds, buildTypeStatsEmbedChunks("🗡️ BOTW progress", botwStats, "KC", 0xFF6B6B)...)
 
@@ -38,7 +38,7 @@ func buildStatsEmbeds(botwStats, sotwStats []services.EventStats) []*discordgo.M
 	return embeds
 }
 
-func buildTypeStatsEmbedChunks(title string, stats []services.EventStats, unit string, color int) []*discordgo.MessageEmbed {
+func buildTypeStatsEmbedChunks(title string, stats []competition.EventStats, unit string, color int) []*discordgo.MessageEmbed {
 	if len(stats) == 0 {
 		return nil
 	}
@@ -81,7 +81,7 @@ func buildTypeStatsEmbedChunks(title string, stats []services.EventStats, unit s
 	return embeds
 }
 
-func formatWeekSection(eventStat services.EventStats, unit string) string {
+func formatWeekSection(eventStat competition.EventStats, unit string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Week %d — %s  (%d pts)\n", eventStat.WeekNumber, eventStat.MetricName, eventStat.Points)
 	for _, acc := range eventStat.AccountStats {

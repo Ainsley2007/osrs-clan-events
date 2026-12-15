@@ -18,14 +18,14 @@ import (
 // initial snapshot creation) run to completion, bounded by their own
 // timeouts. No new multi-step work starts once shutdown has begun.
 type Scheduler struct {
-	store              Store
-	eventService       EventService
-	snapshotService    SnapshotService
-	leaderboardService LeaderboardService
-	initializerService InitializerService
-	notifier           Notifier
-	clock              Clock
-	missingAccountMu   sync.Mutex
+	store            Store
+	events           Events
+	snapshots        Snapshots
+	leaderboards     LeaderboardUpdater
+	categoryRenamer  CategoryRenamer
+	notifier         Notifier
+	clock            Clock
+	missingAccountMu sync.Mutex
 
 	cancel   context.CancelFunc // cancels the context derived in Start
 	wg       sync.WaitGroup     // tracks goroutines started by Start
@@ -34,23 +34,23 @@ type Scheduler struct {
 
 // New returns a Scheduler that uses the real clock. A nil notifier disables
 // notifications.
-func New(store Store, eventService EventService, snapshotService SnapshotService, leaderboardService LeaderboardService, initializerService InitializerService, notifier Notifier) *Scheduler {
-	return NewWithClock(store, eventService, snapshotService, leaderboardService, initializerService, notifier, realClock{})
+func New(store Store, events Events, snapshots Snapshots, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier) *Scheduler {
+	return NewWithClock(store, events, snapshots, leaderboards, categoryRenamer, notifier, realClock{})
 }
 
 // NewWithClock is like New but takes the clock to use, for tests.
-func NewWithClock(store Store, eventService EventService, snapshotService SnapshotService, leaderboardService LeaderboardService, initializerService InitializerService, notifier Notifier, clock Clock) *Scheduler {
+func NewWithClock(store Store, events Events, snapshots Snapshots, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier, clock Clock) *Scheduler {
 	if notifier == nil {
 		notifier = noopNotifier{}
 	}
 	return &Scheduler{
-		store:              store,
-		eventService:       eventService,
-		snapshotService:    snapshotService,
-		leaderboardService: leaderboardService,
-		initializerService: initializerService,
-		notifier:           notifier,
-		clock:              clock,
+		store:           store,
+		events:          events,
+		snapshots:       snapshots,
+		leaderboards:    leaderboards,
+		categoryRenamer: categoryRenamer,
+		notifier:        notifier,
+		clock:           clock,
 	}
 }
 

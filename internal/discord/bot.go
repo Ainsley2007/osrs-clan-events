@@ -6,6 +6,7 @@ import (
 	"log"
 	"sync"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/donation"
 	"osrs-events/internal/firebase"
@@ -13,7 +14,6 @@ import (
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/scheduler"
-	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -22,29 +22,29 @@ import (
 // slash commands and routes interactions and reactions to the services.
 type Bot struct {
 	session            *discordgo.Session
-	guildService       *services.GuildService
-	accountService     *services.AccountService
+	guildService       *competition.GuildService
+	accountService     *competition.AccountService
 	initializerService *guildInitializer
-	eventService       *services.EventService
-	snapshotService    *services.SnapshotService
+	eventService       *competition.EventService
+	snapshotService    *competition.SnapshotService
 	leaderboardService *eventBoard
-	participantService *services.ParticipantService
+	participantService *competition.ParticipantService
 	donationService    *donation.Service
 	donationBoard      *donationBoard
 	pbService          *pb.Service
 	pbBoard            *pbBoard
-	statsService       *services.StatsService
+	statsService       *competition.StatsService
 	handlers           map[string]Command
 	notifier           scheduler.Notifier
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
 	wg             sync.WaitGroup // handler work started with b.wg.Go
-	logger         services.Logger
+	logger         competition.Logger
 }
 
 // New creates a Bot and its services. Call Start to connect.
-func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, logger services.Logger) (*Bot, error) {
+func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, logger competition.Logger) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		return nil, err
@@ -53,18 +53,18 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	if logger == nil {
 		logger = log.Default()
 	}
-	snapshotService := services.NewSnapshotService(store, osrsClient, logger)
-	eventService := services.NewEventService(store, snapshotService, firebaseClient, logger)
+	snapshotService := competition.NewSnapshotService(store, osrsClient, logger)
+	eventService := competition.NewEventService(store, snapshotService, firebaseClient, logger)
 	leaderboardService := newEventBoard(store, dg, logger)
 
-	guildService := services.NewGuildService(store)
-	accountService := services.NewAccountService(store, snapshotService, leaderboardService, logger)
-	participantService := services.NewParticipantService(store)
+	guildService := competition.NewGuildService(store)
+	accountService := competition.NewAccountService(store, snapshotService, leaderboardService, logger)
+	participantService := competition.NewParticipantService(store)
 	donationService := donation.NewService(store, sessionUserNames{session: dg}, logger)
 	pbBoard := newPBBoard(store, dg, logger)
 	pbService := pb.NewService(store, proofStore, pbBoard, logger)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
-	statsService := services.NewStatsService(store)
+	statsService := competition.NewStatsService(store)
 
 	bot := &Bot{
 		session:            dg,

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -18,11 +18,11 @@ import (
 type eventBoard struct {
 	store   eventBoardStore
 	session *discordgo.Session
-	logger  services.Logger
+	logger  competition.Logger
 }
 
 // newEventBoard returns a eventBoard.
-func newEventBoard(store eventBoardStore, session *discordgo.Session, logger services.Logger) *eventBoard {
+func newEventBoard(store eventBoardStore, session *discordgo.Session, logger competition.Logger) *eventBoard {
 	return &eventBoard{
 		store:   store,
 		session: session,

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
-	"osrs-events/internal/services"
 )
 
 // mockCompletionStore records calls for completion tests.
@@ -59,62 +59,62 @@ func (m *mockCompletionStore) UnresolvedMissingAccountNotificationsByGuild(conte
 	return nil, nil
 }
 
-// mockCompletionSnapshotService returns configurable snapshot result and records CalculateAndAwardPoints calls.
-type mockCompletionSnapshotService struct {
-	updateResult *services.UpdateSnapshotsForEventsResult
+// mockCompletionSnapshots returns configurable snapshot result and records CalculateAndAwardPoints calls.
+type mockCompletionSnapshots struct {
+	updateResult *competition.UpdateSnapshotsForEventsResult
 	updateErr    error
 	calcCount    int
 }
 
-func (m *mockCompletionSnapshotService) UpdateSnapshotsForEventsWithResult(_ context.Context, _ []*database.Event) (*services.UpdateSnapshotsForEventsResult, error) {
+func (m *mockCompletionSnapshots) UpdateSnapshotsForEventsWithResult(_ context.Context, _ []*database.Event) (*competition.UpdateSnapshotsForEventsResult, error) {
 	if m.updateErr != nil {
 		return nil, m.updateErr
 	}
 	return m.updateResult, nil
 }
-func (m *mockCompletionSnapshotService) UpdateSnapshotsForEvent(context.Context, *database.Event) ([]services.FailedAccountUpdate, error) {
+func (m *mockCompletionSnapshots) UpdateSnapshotsForEvent(context.Context, *database.Event) ([]competition.FailedAccountUpdate, error) {
 	return nil, nil
 }
-func (m *mockCompletionSnapshotService) UpdateSnapshotsForEvents(context.Context, []*database.Event) ([]services.FailedAccountUpdate, error) {
+func (m *mockCompletionSnapshots) UpdateSnapshotsForEvents(context.Context, []*database.Event) ([]competition.FailedAccountUpdate, error) {
 	return nil, nil
 }
-func (m *mockCompletionSnapshotService) CreateInitialSnapshots(context.Context, int64, string, string) (int, error) {
+func (m *mockCompletionSnapshots) CreateInitialSnapshots(context.Context, int64, string, string) (int, error) {
 	return 0, nil
 }
-func (m *mockCompletionSnapshotService) CalculateAndAwardPoints(context.Context, *database.Event) error {
+func (m *mockCompletionSnapshots) CalculateAndAwardPoints(context.Context, *database.Event) error {
 	m.calcCount++
 	return nil
 }
-func (m *mockCompletionSnapshotService) ValidateRolloverCommitReadiness(context.Context, []*database.Event, string) error {
+func (m *mockCompletionSnapshots) ValidateRolloverCommitReadiness(context.Context, []*database.Event, string) error {
 	return nil
 }
 
-// mockCompletionEventService supports configurable PrepareRolloverEvent and records CommitRolloverEvent calls.
-type mockCompletionEventService struct {
-	prepareRolloverFn func(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.PreparedRolloverEvent, error)
-	commitFn          func(ctx context.Context, prepared *services.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error
+// mockCompletionEvents supports configurable PrepareRolloverEvent and records CommitRolloverEvent calls.
+type mockCompletionEvents struct {
+	prepareRolloverFn func(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
+	commitFn          func(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error
 	commitCount       int
 }
 
-func (m *mockCompletionEventService) CompleteEvent(context.Context, *database.Event) error {
+func (m *mockCompletionEvents) CompleteEvent(context.Context, *database.Event) error {
 	return nil
 }
-func (m *mockCompletionEventService) CompleteEventWithoutSnapshotUpdate(context.Context, *database.Event) error {
+func (m *mockCompletionEvents) CompleteEventWithoutSnapshotUpdate(context.Context, *database.Event) error {
 	return nil
 }
-func (m *mockCompletionEventService) StartNewEvent(context.Context, string, database.EventType, time.Time) (*services.StartEventResult, error) {
+func (m *mockCompletionEvents) StartNewEvent(context.Context, string, database.EventType, time.Time) (*competition.StartEventResult, error) {
 	return nil, nil
 }
-func (m *mockCompletionEventService) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.PreparedRolloverEvent, error) {
+func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error) {
 	if m.prepareRolloverFn != nil {
 		return m.prepareRolloverFn(ctx, guildID, eventType, startTime)
 	}
-	return &services.PreparedRolloverEvent{
+	return &competition.PreparedRolloverEvent{
 		Event:      &database.Event{GuildID: guildID, Type: eventType, StartTime: startTime},
 		MetricName: "Test",
 	}, nil
 }
-func (m *mockCompletionEventService) CommitRolloverEvent(ctx context.Context, prepared *services.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error {
+func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error {
 	m.commitCount++
 	if m.commitFn != nil {
 		return m.commitFn(ctx, prepared, stats)
@@ -122,44 +122,44 @@ func (m *mockCompletionEventService) CommitRolloverEvent(ctx context.Context, pr
 	return nil
 }
 
-// mockCompletionLeaderboardService is a no-op.
-type mockCompletionLeaderboardService struct{}
+// mockCompletionLeaderboards is a no-op.
+type mockCompletionLeaderboards struct{}
 
-func (m *mockCompletionLeaderboardService) UpdateWeeklyLeaderboard(context.Context, string, database.EventType) error {
+func (m *mockCompletionLeaderboards) UpdateWeeklyLeaderboard(context.Context, string, database.EventType) error {
 	return nil
 }
-func (m *mockCompletionLeaderboardService) UpdateOverallLeaderboard(context.Context, string, database.EventType) error {
-	return nil
-}
-
-// mockCompletionInitializerService is a no-op.
-type mockCompletionInitializerService struct{}
-
-func (m *mockCompletionInitializerService) RenameCategoryForEvent(context.Context, *database.Guild, database.EventType, *database.Event) error {
+func (m *mockCompletionLeaderboards) UpdateOverallLeaderboard(context.Context, string, database.EventType) error {
 	return nil
 }
 
-func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshotService) *Scheduler {
-	return completionSchedulerWithEventService(store, snapshot, &mockCompletionEventService{})
+// mockCompletionCategoryRenamer is a no-op.
+type mockCompletionCategoryRenamer struct{}
+
+func (m *mockCompletionCategoryRenamer) RenameCategoryForEvent(context.Context, *database.Guild, database.EventType, *database.Event) error {
+	return nil
 }
 
-func completionSchedulerWithEventService(store *mockCompletionStore, snapshot *mockCompletionSnapshotService, es EventService) *Scheduler {
+func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshots) *Scheduler {
+	return completionSchedulerWithEvents(store, snapshot, &mockCompletionEvents{})
+}
+
+func completionSchedulerWithEvents(store *mockCompletionStore, snapshot *mockCompletionSnapshots, es Events) *Scheduler {
 	return &Scheduler{
-		store:              store,
-		eventService:       es,
-		snapshotService:    snapshot,
-		leaderboardService: &mockCompletionLeaderboardService{},
-		initializerService: &mockCompletionInitializerService{},
-		notifier:           noopNotifier{},
-		clock:              realClock{},
+		store:           store,
+		events:          es,
+		snapshots:       snapshot,
+		leaderboards:    &mockCompletionLeaderboards{},
+		categoryRenamer: &mockCompletionCategoryRenamer{},
+		notifier:        noopNotifier{},
+		clock:           realClock{},
 	}
 }
 
 func TestProcessEventCompletionsForEvents_SkipsRolloverOnTransientFailure(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
-			FailedUpdates: []services.FailedAccountUpdate{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
+			FailedUpdates: []competition.FailedAccountUpdate{
 				{RSN: "Player1", GuildID: "g1", Error: &osrs.RateLimitError{Message: "429"}},
 			},
 			TotalAccounts: 1,
@@ -182,9 +182,9 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOnTransientFailure(t *tes
 
 func TestProcessEventCompletionsForEvents_SkipsRolloverOn5xx(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
-			FailedUpdates: []services.FailedAccountUpdate{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
+			FailedUpdates: []competition.FailedAccountUpdate{
 				{RSN: "Player1", GuildID: "g1", Error: &osrs.APIError{StatusCode: 502, Message: "Bad Gateway"}},
 			},
 			TotalAccounts: 1,
@@ -207,9 +207,9 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOn5xx(t *testing.T) {
 
 func TestProcessEventCompletionsForEvents_SkipsRolloverWhenAllAccounts404(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
-			FailedUpdates: []services.FailedAccountUpdate{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
+			FailedUpdates: []competition.FailedAccountUpdate{
 				{AccountID: 1, GuildID: "g1", RSN: "P1", Error: &osrs.PlayerNotFoundError{RSN: "P1"}},
 				{AccountID: 2, GuildID: "g1", RSN: "P2", Error: &osrs.PlayerNotFoundError{RSN: "P2"}},
 			},
@@ -233,12 +233,12 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverWhenAllAccounts404(t *tes
 
 func TestProcessEventCompletionsForEvents_ProceedsWhenOnlySome404(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
-			FailedUpdates: []services.FailedAccountUpdate{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
+			FailedUpdates: []competition.FailedAccountUpdate{
 				{AccountID: 1, GuildID: "g1", RSN: "Missing", Error: &osrs.PlayerNotFoundError{RSN: "Missing"}},
 			},
-			SuccessfulPairs: []services.SuccessfulAccountUpdate{
+			SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 				{AccountID: 2, GuildID: "g1", RSN: "Present1"},
 				{AccountID: 3, GuildID: "g1", RSN: "Present2"},
 			},
@@ -262,19 +262,19 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenOnlySome404(t *testing.T) 
 
 func TestProcessEventCompletionsForEvents_DefersWhenTooFew404Successes(t *testing.T) {
 	store := &mockCompletionStore{}
-	var failedUpdates []services.FailedAccountUpdate
+	var failedUpdates []competition.FailedAccountUpdate
 	for i := 2; i <= 50; i++ {
-		failedUpdates = append(failedUpdates, services.FailedAccountUpdate{
+		failedUpdates = append(failedUpdates, competition.FailedAccountUpdate{
 			AccountID: int64(i),
 			GuildID:   "g1",
 			RSN:       fmt.Sprintf("Missing%d", i),
 			Error:     &osrs.PlayerNotFoundError{RSN: fmt.Sprintf("Missing%d", i)},
 		})
 	}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
 			FailedUpdates: failedUpdates,
-			SuccessfulPairs: []services.SuccessfulAccountUpdate{
+			SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 				{AccountID: 1, GuildID: "g1", RSN: "OnlySuccess"},
 			},
 			TotalAccounts: 50,
@@ -297,12 +297,12 @@ func TestProcessEventCompletionsForEvents_DefersWhenTooFew404Successes(t *testin
 
 func TestProcessEventCompletionsForEvents_DefersWhenExactlyHalf404(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
-			FailedUpdates: []services.FailedAccountUpdate{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
+			FailedUpdates: []competition.FailedAccountUpdate{
 				{AccountID: 1, GuildID: "g1", RSN: "Missing", Error: &osrs.PlayerNotFoundError{RSN: "Missing"}},
 			},
-			SuccessfulPairs: []services.SuccessfulAccountUpdate{
+			SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 				{AccountID: 2, GuildID: "g1", RSN: "Present"},
 			},
 			TotalAccounts: 2,
@@ -322,8 +322,8 @@ func TestProcessEventCompletionsForEvents_DefersWhenExactlyHalf404(t *testing.T)
 
 func TestProcessEventCompletionsForEvents_ProceedsWhenNoFailures(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
 			FailedUpdates: nil,
 			TotalAccounts: 2,
 		},
@@ -345,12 +345,12 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenNoFailures(t *testing.T) {
 
 func TestProcessEventCompletionsForEvents_404UsesMissingAccountNotifications(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
-			FailedUpdates: []services.FailedAccountUpdate{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
+			FailedUpdates: []competition.FailedAccountUpdate{
 				{AccountID: 1, GuildID: "g1", RSN: "Missing", Error: &osrs.PlayerNotFoundError{RSN: "Missing"}},
 			},
-			SuccessfulPairs: []services.SuccessfulAccountUpdate{
+			SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 				{AccountID: 2, GuildID: "g1", RSN: "Present"},
 			},
 			TotalAccounts: 2,
@@ -370,13 +370,13 @@ func TestProcessEventCompletionsForEvents_404UsesMissingAccountNotifications(t *
 
 func TestRolloverGuild_PhaseAFailureCausesNoDeactivateOrPoints(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := snapshotServiceWithNoFailures()
-	es := &mockCompletionEventService{
-		prepareRolloverFn: func(context.Context, string, database.EventType, time.Time) (*services.PreparedRolloverEvent, error) {
+	snapshot := snapshotsWithNoFailures()
+	es := &mockCompletionEvents{
+		prepareRolloverFn: func(context.Context, string, database.EventType, time.Time) (*competition.PreparedRolloverEvent, error) {
 			return nil, fmt.Errorf("firebase config unavailable")
 		},
 	}
-	s := completionSchedulerWithEventService(store, snapshot, es)
+	s := completionSchedulerWithEvents(store, snapshot, es)
 
 	events := []*database.Event{
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
@@ -394,9 +394,9 @@ func TestRolloverGuild_PhaseAFailureCausesNoDeactivateOrPoints(t *testing.T) {
 
 func TestRolloverGuild_TwoExpiredEventsForOneGuildBothRollover(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := snapshotServiceWithNoFailures()
-	es := &mockCompletionEventService{}
-	s := completionSchedulerWithEventService(store, snapshot, es)
+	snapshot := snapshotsWithNoFailures()
+	es := &mockCompletionEvents{}
+	s := completionSchedulerWithEvents(store, snapshot, es)
 
 	events := []*database.Event{
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
@@ -417,13 +417,13 @@ func TestRolloverGuild_TwoExpiredEventsForOneGuildBothRollover(t *testing.T) {
 
 func TestProcessEventCompletionsForEvents_PerGuildIsolation(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
+	snapshot := &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
 			// g1 has a transient (429) failure; g2 has a success only.
-			FailedUpdates: []services.FailedAccountUpdate{
+			FailedUpdates: []competition.FailedAccountUpdate{
 				{AccountID: 10, GuildID: "g1", RSN: "P1", Error: &osrs.RateLimitError{Message: "429"}},
 			},
-			SuccessfulPairs: []services.SuccessfulAccountUpdate{
+			SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 				{AccountID: 20, GuildID: "g2", RSN: "P2"},
 			},
 			TotalAccounts: 2,
@@ -453,9 +453,9 @@ func TestProcessEventCompletionsForEvents_PerGuildIsolation(t *testing.T) {
 	}
 }
 
-func snapshotServiceWithNoFailures() *mockCompletionSnapshotService {
-	return &mockCompletionSnapshotService{
-		updateResult: &services.UpdateSnapshotsForEventsResult{
+func snapshotsWithNoFailures() *mockCompletionSnapshots {
+	return &mockCompletionSnapshots{
+		updateResult: &competition.UpdateSnapshotsForEventsResult{
 			FailedUpdates: nil,
 			TotalAccounts: 1,
 		},
@@ -464,16 +464,16 @@ func snapshotServiceWithNoFailures() *mockCompletionSnapshotService {
 
 func TestRolloverGuild_CommitFailureAbortsBeforeSecondEvent(t *testing.T) {
 	store := &mockCompletionStore{}
-	snapshot := snapshotServiceWithNoFailures()
-	es := &mockCompletionEventService{
-		commitFn: func(_ context.Context, prepared *services.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
+	snapshot := snapshotsWithNoFailures()
+	es := &mockCompletionEvents{
+		commitFn: func(_ context.Context, prepared *competition.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
 			if prepared.Event.Type == "botw" {
 				return fmt.Errorf("db write failed")
 			}
 			return nil
 		},
 	}
-	s := completionSchedulerWithEventService(store, snapshot, es)
+	s := completionSchedulerWithEvents(store, snapshot, es)
 
 	events := []*database.Event{
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},

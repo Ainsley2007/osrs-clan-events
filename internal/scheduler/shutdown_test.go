@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
-	"osrs-events/internal/services"
 )
 
 // activeEventsStore reports a fixed set of active events, so Start's initial
@@ -23,17 +23,17 @@ func (s *activeEventsStore) AllActiveEvents(context.Context) ([]*database.Event,
 	return s.active, nil
 }
 
-// blockingSnapshotService blocks the snapshot refresh until its context is
+// blockingSnapshots blocks the snapshot refresh until its context is
 // cancelled, like a slow, rate-limited hiscores fetch.
-type blockingSnapshotService struct {
-	*mockCompletionSnapshotService
+type blockingSnapshots struct {
+	*mockCompletionSnapshots
 	onStart  func() // optional; runs when the refresh begins
 	started  chan struct{}
 	once     sync.Once
 	returned atomic.Bool
 }
 
-func (s *blockingSnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context, _ []*database.Event) (*services.UpdateSnapshotsForEventsResult, error) {
+func (s *blockingSnapshots) UpdateSnapshotsForEventsWithResult(ctx context.Context, _ []*database.Event) (*competition.UpdateSnapshotsForEventsResult, error) {
 	s.once.Do(func() { close(s.started) })
 	if s.onStart != nil {
 		s.onStart()
@@ -42,11 +42,11 @@ func (s *blockingSnapshotService) UpdateSnapshotsForEventsWithResult(ctx context
 	s.returned.Store(true)
 	// Report success, as a service that swallows per-account errors might, so
 	// the test proves the scheduler checks for shutdown itself.
-	return &services.UpdateSnapshotsForEventsResult{TotalAccounts: 1}, nil
+	return &competition.UpdateSnapshotsForEventsResult{TotalAccounts: 1}, nil
 }
 
 func TestStopIsIdempotentAndSafeBeforeStart(t *testing.T) {
-	s := completionScheduler(&mockCompletionStore{}, &mockCompletionSnapshotService{})
+	s := completionScheduler(&mockCompletionStore{}, &mockCompletionSnapshots{})
 	s.Stop()
 	s.Stop() // used to panic: close of closed channel
 }
@@ -59,12 +59,12 @@ func TestStopCancelsRefreshAndWaits(t *testing.T) {
 		mockCompletionStore: &mockCompletionStore{},
 		active:              []*database.Event{{ID: 1, GuildID: "g1", Type: "botw"}},
 	}
-	snapshot := &blockingSnapshotService{
-		mockCompletionSnapshotService: &mockCompletionSnapshotService{},
-		started:                       make(chan struct{}),
+	snapshot := &blockingSnapshots{
+		mockCompletionSnapshots: &mockCompletionSnapshots{},
+		started:                 make(chan struct{}),
 	}
-	s := NewWithClock(store, &mockCompletionEventService{}, snapshot,
-		&mockCompletionLeaderboardService{}, &mockCompletionInitializerService{}, nil, realClock{})
+	s := NewWithClock(store, &mockCompletionEvents{}, snapshot,
+		&mockCompletionLeaderboards{}, &mockCompletionCategoryRenamer{}, nil, realClock{})
 
 	s.Start(context.Background())
 	select {
@@ -97,14 +97,14 @@ func TestShutdownDuringFinalRefreshDefersRollover(t *testing.T) {
 	defer cancel()
 
 	store := &mockCompletionStore{}
-	snapshot := &blockingSnapshotService{
-		mockCompletionSnapshotService: &mockCompletionSnapshotService{},
-		started:                       make(chan struct{}),
-		onStart:                       cancel, // shutdown arrives mid-refresh
+	snapshot := &blockingSnapshots{
+		mockCompletionSnapshots: &mockCompletionSnapshots{},
+		started:                 make(chan struct{}),
+		onStart:                 cancel, // shutdown arrives mid-refresh
 	}
-	es := &mockCompletionEventService{}
-	s := completionSchedulerWithEventService(store, snapshot.mockCompletionSnapshotService, es)
-	s.snapshotService = snapshot
+	es := &mockCompletionEvents{}
+	s := completionSchedulerWithEvents(store, snapshot.mockCompletionSnapshots, es)
+	s.snapshots = snapshot
 
 	s.processEventCompletionsForEvents(shutdown, []*database.Event{
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
@@ -124,8 +124,8 @@ func TestShutdownDuringRolloverFinishesGuildAndStartsNoOther(t *testing.T) {
 	defer cancel()
 
 	store := &mockCompletionStore{}
-	es := &mockCompletionEventService{
-		commitFn: func(ctx context.Context, _ *services.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
+	es := &mockCompletionEvents{
+		commitFn: func(ctx context.Context, _ *competition.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
 			cancel() // SIGTERM arrives during the first commit
 			if err := ctx.Err(); err != nil {
 				t.Errorf("rollover commit context was cancelled by shutdown: %v", err)
@@ -133,7 +133,7 @@ func TestShutdownDuringRolloverFinishesGuildAndStartsNoOther(t *testing.T) {
 			return nil
 		},
 	}
-	s := completionSchedulerWithEventService(store, snapshotServiceWithNoFailures(), es)
+	s := completionSchedulerWithEvents(store, snapshotsWithNoFailures(), es)
 
 	ended := time.Now().Add(-time.Hour)
 	s.processEventCompletionsForEvents(shutdown, []*database.Event{

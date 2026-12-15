@@ -6,9 +6,9 @@ import (
 	"log"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
-	"osrs-events/internal/services"
 )
 
 func (s *Scheduler) runHourlyUpdates(ctx context.Context) {
@@ -65,7 +65,7 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	events = eventsToProcess
 
 	// Update all snapshots efficiently (fetch stats once per account, update all events)
-	result, err := s.snapshotService.UpdateSnapshotsForEventsWithResult(ctx, events)
+	result, err := s.snapshots.UpdateSnapshotsForEventsWithResult(ctx, events)
 	if ctx.Err() != nil {
 		// Shutdown or timeout: the partial results are mostly cancellation
 		// failures, so don't turn them into notifications or leaderboard posts.
@@ -98,16 +98,16 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	s.processMissingAccountNotifications(ctx, now, result)
 
 	for guildID := range guildsMap {
-		if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
+		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
 			log.Printf("[Guild %s] Failed to update BOTW weekly leaderboard: %v", guildID, err)
 		}
-		if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
+		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
 			log.Printf("[Guild %s] Failed to update SOTW weekly leaderboard: %v", guildID, err)
 		}
 	}
 }
 
-func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now time.Time, result *services.UpdateSnapshotsForEventsResult) {
+func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now time.Time, result *competition.UpdateSnapshotsForEventsResult) {
 	s.missingAccountMu.Lock()
 	defer s.missingAccountMu.Unlock()
 	for _, failed := range result.FailedUpdates {

@@ -23,7 +23,7 @@ cmd/osrs-events/       Bot entrypoint
 cmd/r2-check/          R2 connectivity check
 internal/
   database/            SQLite store (schema, migrations, PB seeds); guarded by TestSchemaUnchanged
-  services/            Competition logic (accounts, events, snapshots, points); no Discord imports
+  competition/         Competition logic (accounts, events, snapshots, points); no Discord imports
   pb/                  PB submissions and review; no Discord imports
   donation/            Clan bank donations and spending
   discord/             Slash commands, reactions, and everything posted to Discord
@@ -73,7 +73,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | PB proof queue / leaderboards | `internal/discord/pb_board.go` (Discord publishing) |
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
-| Metric pick | `internal/services/event.go` |
+| Metric pick | `internal/competition/event.go` |
 | Guild setup | `internal/discord/guild_initializer.go` |
 | BOTW/SOTW leaderboards | `internal/discord/event_board.go` |
 | Proof storage | `internal/proofstorage/r2.go` |

@@ -2,7 +2,7 @@
 // terminal, and to a rotating log file.
 //
 // main routes the standard library log package through a Logger, so
-// log.Printf and an injected services.Logger write to the same place.
+// log.Printf and an injected competition.Logger write to the same place.
 package logging
 
 import (

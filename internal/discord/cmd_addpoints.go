@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -79,7 +79,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	defer cancel()
 	err := b.participantService.AddPoints(ctx, i.GuildID, targetUserID, eventType, amount)
 	if err != nil {
-		if errors.Is(err, services.ErrParticipantNotFound) {
+		if errors.Is(err, competition.ErrParticipantNotFound) {
 			respondError(s, i.Interaction, errors.New("that user is not a participant in this server"))
 			return
 		}
