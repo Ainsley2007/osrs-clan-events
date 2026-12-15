@@ -1,0 +1,281 @@
+-- index idx_missing_account_notifications_guild_resolved
+CREATE INDEX idx_missing_account_notifications_guild_resolved
+ON missing_account_notifications(guild_id, resolved_at)
+
+-- index idx_missing_account_notifications_pending_dm
+CREATE INDEX idx_missing_account_notifications_pending_dm
+ON missing_account_notifications(dm_sent_at, resolved_at)
+
+-- index idx_missing_account_unresolved
+CREATE UNIQUE INDEX idx_missing_account_unresolved
+ON missing_account_notifications(account_id, guild_id)
+WHERE resolved_at IS NULL
+
+-- index idx_pb_records_unique_user_category
+CREATE UNIQUE INDEX idx_pb_records_unique_user_category
+ON pb_records(guild_id, category_slug, discord_user_id)
+
+-- index idx_pb_submissions_pending_message
+CREATE INDEX idx_pb_submissions_pending_message
+ON pb_submissions(guild_id, status, proof_message_id)
+
+-- index idx_pb_submissions_proof_message
+CREATE UNIQUE INDEX idx_pb_submissions_proof_message
+ON pb_submissions(guild_id, proof_message_id)
+WHERE proof_message_id IS NOT NULL
+
+-- index idx_unique_active_event
+CREATE UNIQUE INDEX idx_unique_active_event ON events(guild_id, type, is_active) WHERE is_active = 1
+
+-- table accounts
+CREATE TABLE accounts (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+rsn TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+error_count INTEGER DEFAULT 0,
+is_active BOOLEAN DEFAULT 1
+)
+
+-- table donation_spending
+CREATE TABLE donation_spending (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+amount INTEGER NOT NULL,
+description TEXT,
+created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+created_by TEXT NOT NULL,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table donations
+CREATE TABLE donations (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+amount INTEGER NOT NULL,
+created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+created_by TEXT NOT NULL,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table events
+CREATE TABLE events (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT,
+type TEXT,
+week_number INTEGER,
+metric_json_id TEXT,
+bosses_to_track TEXT,
+start_time DATETIME,
+end_time DATETIME,
+is_active BOOLEAN DEFAULT 1,
+points_per_kc REAL,
+points_per_xp REAL,
+threshold_kc INTEGER,
+xp_threshold INTEGER,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table guilds
+CREATE TABLE guilds (
+guild_id TEXT PRIMARY KEY,
+log_channel_id TEXT,
+botw_category_id TEXT,
+botw_channel_id TEXT,
+botw_overall_channel_id TEXT,
+botw_msg_id TEXT,
+botw_overall_msg_id TEXT,
+sotw_category_id TEXT,
+sotw_channel_id TEXT,
+sotw_overall_channel_id TEXT,
+sotw_msg_id TEXT,
+sotw_overall_msg_id TEXT,
+pb_category_id TEXT,
+pb_leaderboard_channel_id TEXT,
+pb_proofs_channel_id TEXT,
+donation_channel_id TEXT,
+donation_msg_id TEXT,
+interval_day TEXT DEFAULT 'Sunday',
+interval_time TEXT DEFAULT '22:00'
+)
+
+-- table missing_account_notifications
+CREATE TABLE missing_account_notifications (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+account_id INTEGER NOT NULL,
+discord_user_id TEXT NOT NULL,
+guild_id TEXT NOT NULL,
+rsn TEXT NOT NULL,
+first_failed_at DATETIME NOT NULL,
+last_failed_at DATETIME NOT NULL,
+dm_sent_at DATETIME,
+resolved_at DATETIME,
+FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table missing_account_weekly_summaries
+CREATE TABLE missing_account_weekly_summaries (
+guild_id TEXT PRIMARY KEY,
+last_sent_week TEXT NOT NULL,
+last_sent_at DATETIME NOT NULL,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table participants
+CREATE TABLE participants (
+discord_user_id TEXT,
+guild_id TEXT,
+total_points_botw INTEGER DEFAULT 0,
+total_points_sotw INTEGER DEFAULT 0,
+PRIMARY KEY (discord_user_id, guild_id),
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table pb_categories
+CREATE TABLE pb_categories (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+slug TEXT NOT NULL UNIQUE,
+display_name TEXT NOT NULL,
+group_name TEXT NOT NULL DEFAULT 'Minigames',
+group_order INTEGER NOT NULL DEFAULT 0,
+display_order INTEGER NOT NULL DEFAULT 0,
+is_active BOOLEAN NOT NULL DEFAULT 1,
+embed_image_url TEXT NOT NULL DEFAULT ''
+)
+
+-- table pb_group_bundle_messages
+CREATE TABLE pb_group_bundle_messages (
+guild_id TEXT NOT NULL,
+group_name TEXT NOT NULL,
+channel_id TEXT NOT NULL,
+message_id TEXT NOT NULL,
+updated_at DATETIME NOT NULL,
+PRIMARY KEY (guild_id, group_name),
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table pb_records
+CREATE TABLE pb_records (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+category_slug TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+display_name TEXT NOT NULL,
+time_text TEXT NOT NULL,
+time_centiseconds INTEGER NOT NULL,
+proof_submission_id INTEGER NOT NULL,
+proof_url TEXT NOT NULL,
+updated_at DATETIME NOT NULL,
+created_at DATETIME NOT NULL,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE,
+FOREIGN KEY (category_slug) REFERENCES pb_categories(slug) ON DELETE RESTRICT,
+FOREIGN KEY (proof_submission_id) REFERENCES pb_submissions(id) ON DELETE RESTRICT
+)
+
+-- table pb_submissions
+CREATE TABLE pb_submissions (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+category_slug TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+display_name TEXT NOT NULL,
+leaderboard_display_name TEXT NOT NULL DEFAULT '',
+time_text TEXT,
+time_centiseconds INTEGER,
+proof_url TEXT NOT NULL,
+proof_message_id TEXT,
+status TEXT NOT NULL,
+reviewed_by_discord_id TEXT,
+reviewed_at DATETIME,
+created_at DATETIME NOT NULL,
+updated_at DATETIME NOT NULL,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE,
+FOREIGN KEY (category_slug) REFERENCES pb_categories(slug) ON DELETE RESTRICT
+)
+
+-- table snapshots
+CREATE TABLE snapshots (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+event_id INTEGER,
+account_id INTEGER,
+start_value INTEGER,
+current_value INTEGER,
+FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+)
+
+-- rows accounts
+id | rsn | discord_user_id | error_count | is_active
+
+-- rows donation_spending
+id | guild_id | amount | description | created_at | created_by
+
+-- rows donations
+id | guild_id | discord_user_id | amount | created_at | created_by
+
+-- rows events
+id | guild_id | type | week_number | metric_json_id | bosses_to_track | start_time | end_time | is_active | points_per_kc | points_per_xp | threshold_kc | xp_threshold
+
+-- rows guilds
+guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | donation_channel_id | donation_msg_id | interval_day | interval_time
+
+-- rows missing_account_notifications
+id | account_id | discord_user_id | guild_id | rsn | first_failed_at | last_failed_at | dm_sent_at | resolved_at
+
+-- rows missing_account_weekly_summaries
+guild_id | last_sent_week | last_sent_at
+
+-- rows participants
+discord_user_id | guild_id | total_points_botw | total_points_sotw
+
+-- rows pb_categories
+id | slug | display_name | group_name | group_order | display_order | is_active | embed_image_url
+1 | inferno | The Inferno | Minigames | 1 | 1 | 1 | https://oldschool.runescape.wiki/images/thumb/TzKal-Zuk.png/138px-TzKal-Zuk.png
+2 | fortis_colosseum | Fortis Colosseum | Minigames | 1 | 2 | 1 | https://oldschool.runescape.wiki/images/thumb/Sol_Heredit.png/104px-Sol_Heredit.png
+3 | fight_caves | Fight Caves | Minigames | 1 | 3 | 1 | https://oldschool.runescape.wiki/images/thumb/TzTok-Jad.png/135px-TzTok-Jad.png
+4 | duke_sucellus | Duke Sucellus | DT2 Bosses | 2 | 1 | 1 | https://oldschool.runescape.wiki/images/thumb/Duke_Sucellus.png/280px-Duke_Sucellus.png
+5 | duke_sucellus_awakened | Duke Sucellus (Awakened) | DT2 Bosses | 2 | 2 | 1 | https://oldschool.runescape.wiki/images/thumb/Duke_Sucellus.png/280px-Duke_Sucellus.png
+6 | the_leviathan | The Leviathan | DT2 Bosses | 2 | 3 | 1 | https://oldschool.runescape.wiki/images/thumb/The_Leviathan.png/280px-The_Leviathan.png
+7 | the_leviathan_awakened | The Leviathan (Awakened) | DT2 Bosses | 2 | 4 | 1 | https://oldschool.runescape.wiki/images/thumb/The_Leviathan.png/280px-The_Leviathan.png
+8 | vardorvis | Vardorvis | DT2 Bosses | 2 | 5 | 1 | https://oldschool.runescape.wiki/images/thumb/Vardorvis.png/200px-Vardorvis.png
+9 | vardorvis_awakened | Vardorvis (Awakened) | DT2 Bosses | 2 | 6 | 1 | https://oldschool.runescape.wiki/images/thumb/Vardorvis.png/200px-Vardorvis.png
+10 | the_whisperer | The Whisperer | DT2 Bosses | 2 | 7 | 1 | https://oldschool.runescape.wiki/images/thumb/The_Whisperer.png/120px-The_Whisperer.png
+11 | the_whisperer_awakened | The Whisperer (Awakened) | DT2 Bosses | 2 | 8 | 1 | https://oldschool.runescape.wiki/images/thumb/The_Whisperer.png/120px-The_Whisperer.png
+12 | corrupted_gauntlet | Corrupted Gauntlet | Solo & Duo Bosses (A-Z) | 3 | 1 | 1 | https://oldschool.runescape.wiki/images/thumb/Corrupted_Hunllef.png/280px-Corrupted_Hunllef.png
+13 | demonic_brutus | Demonic Brutus | Solo & Duo Bosses (A-Z) | 3 | 2 | 1 | https://oldschool.runescape.wiki/images/thumb/Demonic_Brutus.png/232px-Demonic_Brutus.png
+14 | doom_of_mokhaiotl | Doom of Mokhaiotl (Delve 1-8) | Solo & Duo Bosses (A-Z) | 3 | 3 | 1 | https://oldschool.runescape.wiki/images/thumb/Doom_of_Mokhaiotl.png/390px-Doom_of_Mokhaiotl.png
+15 | gauntlet | Gauntlet | Solo & Duo Bosses (A-Z) | 3 | 4 | 1 | https://oldschool.runescape.wiki/images/thumb/Crystalline_Hunllef.png/320px-Crystalline_Hunllef.png
+16 | maggot_king | Maggot King | Solo & Duo Bosses (A-Z) | 3 | 5 | 1 | https://oldschool.runescape.wiki/images/thumb/Maggot_King.png/560px-Maggot_King.png
+17 | phosanis_nightmare | Phosani's Nightmare | Solo & Duo Bosses (A-Z) | 3 | 6 | 1 | https://oldschool.runescape.wiki/images/thumb/The_Nightmare.png/250px-The_Nightmare.png
+18 | yama | Yama | Solo & Duo Bosses (A-Z) | 3 | 7 | 1 | https://oldschool.runescape.wiki/images/thumb/Yama.png/230px-Yama.png
+19 | alchemical_hydra | Alchemical Hydra | Slayer Bosses (A-Z) | 4 | 1 | 1 | https://oldschool.runescape.wiki/images/thumb/Alchemical_Hydra_%28electric%29.png/184px-Alchemical_Hydra_%28electric%29.png
+20 | araxxor | Araxxor | Slayer Bosses (A-Z) | 4 | 2 | 1 | https://oldschool.runescape.wiki/images/thumb/Araxxor.png/280px-Araxxor.png
+21 | grotesque_guardians | Grotesque Guardians | Slayer Bosses (A-Z) | 4 | 3 | 1 | https://oldschool.runescape.wiki/images/thumb/Dusk_%282nd_form%29.png/300px-Dusk_%282nd_form%29.png
+22 | phantom_muspah | Phantom Muspah | Slayer Bosses (A-Z) | 4 | 4 | 1 | https://oldschool.runescape.wiki/images/thumb/Phantom_Muspah_%28shielded%29.png/250px-Phantom_Muspah_%28shielded%29.png
+23 | vorkath | Vorkath | Slayer Bosses (A-Z) | 4 | 5 | 1 | https://oldschool.runescape.wiki/images/thumb/Vorkath.png/280px-Vorkath.png
+24 | zulrah | Zulrah | Slayer Bosses (A-Z) | 4 | 6 | 1 | https://oldschool.runescape.wiki/images/thumb/Zulrah_%28magma%29.png/250px-Zulrah_%28magma%29.png
+25 | cox_solo | COX Solo | Chambers of Xeric - Normal | 5 | 1 | 1 | https://oldschool.runescape.wiki/images/thumb/Tekton_%28enraged%29.png/220px-Tekton_%28enraged%29.png
+26 | cox_trio | COX Trio | Chambers of Xeric - Normal | 5 | 2 | 1 | https://oldschool.runescape.wiki/images/thumb/Ice_demon.png/170px-Ice_demon.png
+27 | cox_cm_solo | COX CM Solo | Chambers of Xeric - Challenge Mode | 6 | 1 | 1 | https://oldschool.runescape.wiki/images/thumb/Vasa_Nistirio.png/250px-Vasa_Nistirio.png
+28 | cox_cm_trio | COX CM Trio | Chambers of Xeric - Challenge Mode | 6 | 2 | 1 | https://oldschool.runescape.wiki/images/thumb/Muttadile.png/250px-Muttadile.png
+29 | toa_expert_300_solo | TOA Expert 300 Solo | Tombs of Amascut | 7 | 1 | 1 | https://oldschool.runescape.wiki/images/thumb/Elidinis%27_Warden_%28level-544%29.png/250px-Elidinis%27_Warden_%28level-544%29.png
+30 | toa_expert_500_solo | TOA Expert 500 Solo | Tombs of Amascut | 7 | 2 | 1 | https://oldschool.runescape.wiki/images/thumb/Tumeken%27s_Guardian_%28follower%29.png/250px-Tumeken%27s_Guardian_%28follower%29.png
+31 | toa_expert_400_4man | TOA Expert 400 4-man | Tombs of Amascut | 7 | 3 | 1 | https://oldschool.runescape.wiki/images/thumb/Akkhito_%28follower%29.png/147px-Akkhito_%28follower%29.png
+32 | tfa_duo | TFA Duo | The Fractured Archive | 8 | 1 | 1 | https://oldschool.runescape.wiki/images/Archive_Guardian.png
+33 | tfa_trio | TFA Trio | The Fractured Archive | 8 | 2 | 1 | https://oldschool.runescape.wiki/images/Bork.png
+34 | tfa_4man | TFA 4-man | The Fractured Archive | 8 | 3 | 1 | https://oldschool.runescape.wiki/images/Moia.png
+35 | tfa_5man | TFA 5-man | The Fractured Archive | 8 | 4 | 1 | https://oldschool.runescape.wiki/images/Ocellus.png
+
+-- rows pb_group_bundle_messages
+guild_id | group_name | channel_id | message_id | updated_at
+
+-- rows pb_records
+id | guild_id | category_slug | discord_user_id | display_name | time_text | time_centiseconds | proof_submission_id | proof_url | updated_at | created_at
+
+-- rows pb_submissions
+id | guild_id | category_slug | discord_user_id | display_name | leaderboard_display_name | time_text | time_centiseconds | proof_url | proof_message_id | status | reviewed_by_discord_id | reviewed_at | created_at | updated_at
+
+-- rows snapshots
+id | event_id | account_id | start_value | current_value
+

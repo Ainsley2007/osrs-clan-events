@@ -43,7 +43,8 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 
 - **Language:** Go. Match existing package layout and naming.
 - **Tests:** `go test` on packages you change. PB category seeds need `sqlite_pb_test.go` count and slice index updates.
-- **PB categories:** seed in `sqlite_store.go` (`seedPBCategories`); no migration for new slugs (`ON CONFLICT DO UPDATE`).
+- **PB categories:** seed in `sqlite_seed_pb.go` (`seedPBCategories`); no migration for new slugs (`ON CONFLICT DO UPDATE`). Then regenerate the schema guard file (see below).
+- **Production database:** the bot runs on a live SQLite database. `TestSchemaUnchanged` compares a fresh schema and seed data with `internal/database/testdata/schema.golden`. Never change tables, columns or stored values (e.g. `"botw"`, `"pending"`) in a refactor; a real schema change must be an additive migration that works on the existing database. Regenerate with `go test ./internal/database -run TestSchemaUnchanged -update-schema` only for intended changes.
 - **Metrics:** BOTW/SOTW pools = Firebase Remote Config; PB categories = SQLite seeds.
 - **Branching:** Feature branch for non-trivial work. Do not commit unless asked.
 
@@ -62,7 +63,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Feature | Path |
 |---------|------|
 | PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `internal/services/pb.go` |
-| PB seeds | `internal/database/sqlite_store.go` |
+| PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
 | Metric pick | `internal/services/event.go` |
 | Guild setup | `internal/services/initializer.go` |

@@ -26,7 +26,8 @@ Use `/ce-brainstorm` and `/ce-plan` when scope needs framing first.
 ## Conventions
 
 - **Tests:** `make test` on packages you touch.
-- **PB categories:** `internal/database/sqlite_store.go` (`seedPBCategories`); update `sqlite_pb_test.go` counts and slice indices.
+- **PB categories:** `internal/database/sqlite_seed_pb.go` (`seedPBCategories`); update `sqlite_pb_test.go` counts and slice indices, and regenerate `testdata/schema.golden` (`go test ./internal/database -run TestSchemaUnchanged -update-schema`).
+- **Production database:** live SQLite in production. Never change tables, columns or stored values in a refactor; `TestSchemaUnchanged` guards this.
 - **Scope:** Minimal diffs. Do not commit unless asked.
 
 `project_tracker: github`
