@@ -1,0 +1,216 @@
+package database
+
+import (
+	"fmt"
+	"log"
+)
+
+func (s *SQLiteStore) init() error {
+	// journal_mode is persisted in the database file, so setting it once
+	// through any connection is enough.
+	if _, err := s.db.Exec("PRAGMA journal_mode = WAL;"); err != nil {
+		return fmt.Errorf("enable WAL mode: %w", err)
+	}
+	if _, err := s.db.Exec("PRAGMA foreign_keys = ON;"); err != nil {
+		return fmt.Errorf("enable foreign keys: %w", err)
+	}
+
+	queries := []string{
+		`CREATE TABLE IF NOT EXISTS guilds (
+			guild_id TEXT PRIMARY KEY,
+			log_channel_id TEXT,
+			botw_category_id TEXT,
+			botw_channel_id TEXT,
+			botw_overall_channel_id TEXT,
+			botw_msg_id TEXT,
+			botw_overall_msg_id TEXT,
+			sotw_category_id TEXT,
+			sotw_channel_id TEXT,
+			sotw_overall_channel_id TEXT,
+			sotw_msg_id TEXT,
+			sotw_overall_msg_id TEXT,
+			pb_category_id TEXT,
+			pb_leaderboard_channel_id TEXT,
+			pb_proofs_channel_id TEXT,
+			donation_channel_id TEXT,
+			donation_msg_id TEXT,
+			interval_day TEXT DEFAULT 'Sunday',
+			interval_time TEXT DEFAULT '22:00'
+		);`,
+		`CREATE TABLE IF NOT EXISTS participants (
+			discord_user_id TEXT,
+			guild_id TEXT,
+			total_points_botw INTEGER DEFAULT 0,
+			total_points_sotw INTEGER DEFAULT 0,
+			PRIMARY KEY (discord_user_id, guild_id),
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE TABLE IF NOT EXISTS accounts (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			rsn TEXT NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			error_count INTEGER DEFAULT 0,
+			is_active BOOLEAN DEFAULT 1
+		);`,
+		`CREATE TABLE IF NOT EXISTS events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT,
+			type TEXT,
+			week_number INTEGER,
+			metric_json_id TEXT,
+			bosses_to_track TEXT,
+			start_time DATETIME,
+			end_time DATETIME,
+			is_active BOOLEAN DEFAULT 1,
+			points_per_kc REAL,
+			points_per_xp REAL,
+			threshold_kc INTEGER,
+			xp_threshold INTEGER,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE TABLE IF NOT EXISTS snapshots (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			event_id INTEGER,
+			account_id INTEGER,
+			start_value INTEGER,
+			current_value INTEGER,
+			FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+			FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+		);`,
+		`CREATE TABLE IF NOT EXISTS missing_account_notifications (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			account_id INTEGER NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			guild_id TEXT NOT NULL,
+			rsn TEXT NOT NULL,
+			first_failed_at DATETIME NOT NULL,
+			last_failed_at DATETIME NOT NULL,
+			dm_sent_at DATETIME,
+			resolved_at DATETIME,
+			FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE TABLE IF NOT EXISTS missing_account_weekly_summaries (
+			guild_id TEXT PRIMARY KEY,
+			last_sent_week TEXT NOT NULL,
+			last_sent_at DATETIME NOT NULL,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_missing_account_unresolved
+			ON missing_account_notifications(account_id, guild_id)
+			WHERE resolved_at IS NULL;`,
+		`CREATE INDEX IF NOT EXISTS idx_missing_account_notifications_guild_resolved
+			ON missing_account_notifications(guild_id, resolved_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_missing_account_notifications_pending_dm
+			ON missing_account_notifications(dm_sent_at, resolved_at);`,
+		`CREATE TABLE IF NOT EXISTS pb_categories (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			slug TEXT NOT NULL UNIQUE,
+			display_name TEXT NOT NULL,
+			group_name TEXT NOT NULL DEFAULT 'Minigames',
+			group_order INTEGER NOT NULL DEFAULT 0,
+			display_order INTEGER NOT NULL DEFAULT 0,
+			is_active BOOLEAN NOT NULL DEFAULT 1,
+			embed_image_url TEXT NOT NULL DEFAULT ''
+		);`,
+		`CREATE TABLE IF NOT EXISTS pb_submissions (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT NOT NULL,
+			category_slug TEXT NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			display_name TEXT NOT NULL,
+			leaderboard_display_name TEXT NOT NULL DEFAULT '',
+			time_text TEXT,
+			time_centiseconds INTEGER,
+			proof_url TEXT NOT NULL,
+			proof_message_id TEXT,
+			status TEXT NOT NULL,
+			reviewed_by_discord_id TEXT,
+			reviewed_at DATETIME,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE,
+			FOREIGN KEY (category_slug) REFERENCES pb_categories(slug) ON DELETE RESTRICT
+		);`,
+		`CREATE TABLE IF NOT EXISTS pb_records (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT NOT NULL,
+			category_slug TEXT NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			display_name TEXT NOT NULL,
+			time_text TEXT NOT NULL,
+			time_centiseconds INTEGER NOT NULL,
+			proof_submission_id INTEGER NOT NULL,
+			proof_url TEXT NOT NULL,
+			updated_at DATETIME NOT NULL,
+			created_at DATETIME NOT NULL,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE,
+			FOREIGN KEY (category_slug) REFERENCES pb_categories(slug) ON DELETE RESTRICT,
+			FOREIGN KEY (proof_submission_id) REFERENCES pb_submissions(id) ON DELETE RESTRICT
+		);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pb_records_unique_user_category
+			ON pb_records(guild_id, category_slug, discord_user_id);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pb_submissions_proof_message
+			ON pb_submissions(guild_id, proof_message_id)
+			WHERE proof_message_id IS NOT NULL;`,
+		`CREATE TABLE IF NOT EXISTS pb_group_bundle_messages (
+			guild_id TEXT NOT NULL,
+			group_name TEXT NOT NULL,
+			channel_id TEXT NOT NULL,
+			message_id TEXT NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY (guild_id, group_name),
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_pb_submissions_pending_message
+			ON pb_submissions(guild_id, status, proof_message_id);`,
+		`CREATE TABLE IF NOT EXISTS donations (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			amount INTEGER NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			created_by TEXT NOT NULL,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE TABLE IF NOT EXISTS donation_spending (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT NOT NULL,
+			amount INTEGER NOT NULL,
+			description TEXT,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			created_by TEXT NOT NULL,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+	}
+
+	for _, query := range queries {
+		if _, err := s.db.Exec(query); err != nil {
+			return fmt.Errorf("execute query %q: %w", query, err)
+		}
+	}
+	if err := s.runColumnMigrations(); err != nil {
+		return err
+	}
+	if err := s.migratePBCategoryGroupingColumns(); err != nil {
+		return fmt.Errorf("migrate pb category grouping columns: %w", err)
+	}
+	if err := s.migratePBSubmissionLeaderboardDisplayName(); err != nil {
+		return fmt.Errorf("migrate pb submission leaderboard display name: %w", err)
+	}
+	if err := s.seedPBCategories(); err != nil {
+		return err
+	}
+	if err := s.dropLegacyPBLeaderboardMessagesTable(); err != nil {
+		return err
+	}
+	s.ensureUniqueActiveEventIndex()
+	return nil
+}
+
+func (s *SQLiteStore) ensureUniqueActiveEventIndex() {
+	q := `CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_event ON events(guild_id, type, is_active) WHERE is_active = 1;`
+	if _, err := s.db.Exec(q); err != nil {
+		log.Printf("Warning: failed to create unique active event index: %v", err)
+	}
+}

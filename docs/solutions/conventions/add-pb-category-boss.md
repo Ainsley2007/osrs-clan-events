@@ -21,13 +21,13 @@ tags:
 
 ## Context
 
-PB leaderboard categories are seeded at startup from a static list in `internal/database/sqlite_store.go`. Adding a boss (e.g. Maggot King) requires a seed entry plus test updates so category count, slug order, and group slice indices stay correct.
+PB leaderboard categories are seeded at startup from a static list in `internal/database/sqlite_seed_pb.go`. Adding a boss (e.g. Maggot King) requires a seed entry plus test updates so category count, slug order, and group slice indices stay correct.
 
 No separate migration is needed: `seedPBCategories` uses `ON CONFLICT(slug) DO UPDATE`, so existing databases pick up new or changed categories on the next app start.
 
 ## Guidance
 
-1. **Add a seed entry** in `seedPBCategories()` inside `internal/database/sqlite_store.go`:
+1. **Add a seed entry** in `seedPBCategories()` inside `internal/database/sqlite_seed_pb.go`:
    - `slug`: snake_case identifier (e.g. `maggot_king`)
    - `displayName`: user-facing name (e.g. `Maggot King`)
    - `groupName`: existing group (e.g. `Solo & Duo Bosses (A-Z)`)
@@ -42,7 +42,11 @@ No separate migration is needed: `seedPBCategories` uses `ON CONFLICT(slug) DO U
    - Insert the new slug in `wantOrder` at the correct global position
    - Shift slice bounds for group assertions (`soloDuoGroup`, `slayerGroup`, etc.) when the new entry falls before later groups
 
-4. **Run tests**: `go test ./internal/database/... -run PBCategor`
+4. **Regenerate the schema guard file.** `TestSchemaUnchanged` compares the seeded rows with `internal/database/testdata/schema.golden`, so a new or changed category fails it until you regenerate it:
+   `go test ./internal/database -run TestSchemaUnchanged -update-schema`
+   Check the golden-file diff only adds or changes `pb_categories` rows. A seed change is safe for production because `ON CONFLICT(slug) DO UPDATE` applies it on the next start; a diff in a `CREATE` statement is not.
+
+5. **Run tests**: `go test ./internal/database/...`
 
 ## Why This Matters
 
