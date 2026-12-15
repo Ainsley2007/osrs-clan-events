@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
-	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -32,7 +32,7 @@ type pbBoardStore interface {
 type pbBoard struct {
 	store   pbBoardStore
 	session *discordgo.Session
-	logger  services.Logger
+	logger  competition.Logger
 
 	moderationMu                sync.Mutex
 	guildRefreshLocks           map[string]*sync.Mutex
@@ -40,7 +40,7 @@ type pbBoard struct {
 	wg                          sync.WaitGroup // approval follow-ups
 }
 
-func newPBBoard(store pbBoardStore, session *discordgo.Session, logger services.Logger) *pbBoard {
+func newPBBoard(store pbBoardStore, session *discordgo.Session, logger competition.Logger) *pbBoard {
 	b := &pbBoard{
 		store:   store,
 		session: session,

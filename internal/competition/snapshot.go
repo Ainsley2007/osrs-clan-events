@@ -1,4 +1,4 @@
-package services
+package competition
 
 import (
 	"context"

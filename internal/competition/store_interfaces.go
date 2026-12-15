@@ -1,8 +1,8 @@
-// Package services holds the competition logic: linked accounts, BOTW and
+// Package competition holds the competition logic: linked accounts, BOTW and
 // SOTW events and their rollover, hiscore snapshots and points, and guild
 // settings. It is shared by the Discord handlers and the scheduler and does
 // not import Discord.
-package services
+package competition
 
 import (
 	"context"

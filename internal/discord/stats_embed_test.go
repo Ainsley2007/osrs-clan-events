@@ -4,22 +4,22 @@ import (
 	"strings"
 	"testing"
 
-	"osrs-events/internal/services"
+	"osrs-events/internal/competition"
 )
 
 func TestBuildStatsEmbeds_UsesCodeBlockDescription(t *testing.T) {
-	botw := []services.EventStats{{
+	botw := []competition.EventStats{{
 		WeekNumber: 12,
 		MetricName: "Zulrah",
-		AccountStats: []services.AccountStat{
+		AccountStats: []competition.AccountStat{
 			{RSN: "mcainlsey", Gain: 1234},
 		},
 		Points: 12,
 	}}
-	sotw := []services.EventStats{{
+	sotw := []competition.EventStats{{
 		WeekNumber: 12,
 		MetricName: "Crafting",
-		AccountStats: []services.AccountStat{
+		AccountStats: []competition.AccountStat{
 			{RSN: "mcainlsey", Gain: 50000},
 		},
 		Points: 5,
@@ -46,13 +46,13 @@ func TestBuildStatsEmbeds_UsesCodeBlockDescription(t *testing.T) {
 }
 
 func TestBuildStatsEmbeds_StaysWithinEmbedLimit(t *testing.T) {
-	botw := make([]services.EventStats, 12)
-	sotw := make([]services.EventStats, 12)
+	botw := make([]competition.EventStats, 12)
+	sotw := make([]competition.EventStats, 12)
 	for i := range botw {
-		botw[i] = services.EventStats{
+		botw[i] = competition.EventStats{
 			WeekNumber: i + 1,
 			MetricName: "Boss",
-			AccountStats: []services.AccountStat{
+			AccountStats: []competition.AccountStat{
 				{RSN: "Player", Gain: 100},
 			},
 			Points: 10,
@@ -71,12 +71,12 @@ func TestBuildStatsEmbeds_StaysWithinEmbedLimit(t *testing.T) {
 }
 
 func TestBuildTypeStatsEmbedChunks_SplitsLongHistory(t *testing.T) {
-	stats := make([]services.EventStats, 80)
+	stats := make([]competition.EventStats, 80)
 	for i := range stats {
-		stats[i] = services.EventStats{
+		stats[i] = competition.EventStats{
 			WeekNumber: i + 1,
 			MetricName: "Very Long Boss Name For Padding",
-			AccountStats: []services.AccountStat{
+			AccountStats: []competition.AccountStat{
 				{RSN: "LongPlayerNameHere", Gain: 999999},
 				{RSN: "AnotherAccount", Gain: 888888},
 			},
@@ -99,10 +99,10 @@ func TestBuildTypeStatsEmbedChunks_SplitsLongHistory(t *testing.T) {
 }
 
 func TestFormatWeekSection(t *testing.T) {
-	section := formatWeekSection(services.EventStats{
+	section := formatWeekSection(competition.EventStats{
 		WeekNumber: 5,
 		MetricName: "Vorkath",
-		AccountStats: []services.AccountStat{
+		AccountStats: []competition.AccountStat{
 			{RSN: "alt", Gain: 42},
 		},
 		Points: 3,

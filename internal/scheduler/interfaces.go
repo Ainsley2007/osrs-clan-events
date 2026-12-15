@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
-	"osrs-events/internal/services"
 )
 
 // Store is the storage the scheduler needs.
@@ -24,34 +24,34 @@ type Store interface {
 	UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*database.MissingAccountNotification, error)
 }
 
-// EventService is the part of services.EventService the scheduler uses.
-type EventService interface {
+// Events is the part of competition.EventService the scheduler uses.
+type Events interface {
 	CompleteEvent(ctx context.Context, event *database.Event) error
 	CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error
-	StartNewEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.StartEventResult, error)
-	PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.PreparedRolloverEvent, error)
-	CommitRolloverEvent(ctx context.Context, prepared *services.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
+	StartNewEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.StartEventResult, error)
+	PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
+	CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
 }
 
-// SnapshotService is the part of services.SnapshotService the scheduler uses.
-type SnapshotService interface {
-	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]services.FailedAccountUpdate, error)
-	UpdateSnapshotsForEvents(ctx context.Context, events []*database.Event) ([]services.FailedAccountUpdate, error)
-	UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*services.UpdateSnapshotsForEventsResult, error)
+// Snapshots is the part of competition.SnapshotService the scheduler uses.
+type Snapshots interface {
+	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]competition.FailedAccountUpdate, error)
+	UpdateSnapshotsForEvents(ctx context.Context, events []*database.Event) ([]competition.FailedAccountUpdate, error)
+	UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*competition.UpdateSnapshotsForEventsResult, error)
 	CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName string) (int, error)
 	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
 	ValidateRolloverCommitReadiness(ctx context.Context, expiringEvents []*database.Event, guildID string) error
 }
 
-// LeaderboardService redraws the BOTW and SOTW leaderboards; package discord
+// LeaderboardUpdater redraws the BOTW and SOTW leaderboards; package discord
 // implements it.
-type LeaderboardService interface {
+type LeaderboardUpdater interface {
 	UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
 	UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
 }
 
-// InitializerService renames a guild's event categories; package discord
+// CategoryRenamer renames a guild's event categories; package discord
 // implements it.
-type InitializerService interface {
+type CategoryRenamer interface {
 	RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error
 }
