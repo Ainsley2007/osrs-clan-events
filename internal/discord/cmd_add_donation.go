@@ -84,7 +84,7 @@ func (b *Bot) handleAddDonation(s *discordgo.Session, i *discordgo.InteractionCr
 
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added `%s` to clan fund from <@%s>.", formatAmountM(amountGP), targetUserID))
 
-	if err := b.donationService.UpdateLeaderboard(ctx, i.GuildID); err != nil {
+	if err := b.donationBoard.UpdateLeaderboard(ctx, i.GuildID); err != nil {
 		// Log error but don't fail the command
 		b.logger.Printf("Failed to update donation leaderboard: %v", err)
 	}

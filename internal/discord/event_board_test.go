@@ -1,4 +1,4 @@
-package services
+package discord
 
 import (
 	"strings"
@@ -85,9 +85,9 @@ func TestAssignRanksWithTies(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			entries := make([]LeaderboardEntry, 0, len(test.points))
+			entries := make([]leaderboardEntry, 0, len(test.points))
 			for _, pts := range test.points {
-				entries = append(entries, LeaderboardEntry{TotalPoints: pts})
+				entries = append(entries, leaderboardEntry{TotalPoints: pts})
 			}
 
 			assignRanks(entries)
@@ -106,7 +106,7 @@ func TestAssignRanksWithTies(t *testing.T) {
 
 func TestFormatOverallEntryLine(t *testing.T) {
 	// Main line never contains "gained"; that is on a separate line for SOTW.
-	line := formatOverallEntryLine("**1.**", LeaderboardEntry{
+	line := formatOverallEntryLine("**1.**", leaderboardEntry{
 		DiscordID: "123", TotalPoints: 100, TotalGain: 50000, AccountCount: 1,
 	})
 	if strings.Contains(line, "gained") {
@@ -120,27 +120,27 @@ func TestFormatOverallEntryLine(t *testing.T) {
 func TestFormatOverallEntryGainedLine(t *testing.T) {
 	tests := []struct {
 		name         string
-		entry        LeaderboardEntry
+		entry        leaderboardEntry
 		eventType    database.EventType
 		wantNonEmpty bool
 		wantSubstr   string
 	}{
 		{
 			name:         "sotw with total gain returns XP line",
-			entry:        LeaderboardEntry{TotalGain: 50000},
+			entry:        leaderboardEntry{TotalGain: 50000},
 			eventType:    "sotw",
 			wantNonEmpty: true,
 			wantSubstr:   "50,000 total XP gained",
 		},
 		{
 			name:         "botw with total gain returns empty",
-			entry:        LeaderboardEntry{TotalGain: 1000},
+			entry:        leaderboardEntry{TotalGain: 1000},
 			eventType:    "botw",
 			wantNonEmpty: false,
 		},
 		{
 			name:         "sotw with zero gain returns empty",
-			entry:        LeaderboardEntry{TotalGain: 0},
+			entry:        leaderboardEntry{TotalGain: 0},
 			eventType:    "sotw",
 			wantNonEmpty: false,
 		},

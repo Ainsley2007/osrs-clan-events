@@ -53,18 +53,6 @@ type ParticipantStore interface {
 	UpdateParticipantPoints(ctx context.Context, updates []*database.ParticipantPointUpdate) error
 }
 
-// LeaderboardStore is the minimal persistence interface for leaderboard workflows.
-type LeaderboardStore interface {
-	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
-	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
-	AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
-	CountActiveAccountsByDiscordID(ctx context.Context, discordUserID string) (int, error)
-	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	ParticipantsByGuild(ctx context.Context, guildID string) ([]*database.Participant, error)
-	TotalGainedByParticipant(ctx context.Context, guildID string, eventType database.EventType) (map[string]int64, error)
-}
-
 // GuildStore is the minimal persistence interface for guild workflows.
 type GuildStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
@@ -72,15 +60,6 @@ type GuildStore interface {
 	ListGuildIDs(ctx context.Context) ([]string, error)
 	DeleteGuild(ctx context.Context, guildID string) error
 	PurgeOrphanedEvents(ctx context.Context) (int, error)
-}
-
-// InitializerStore is the minimal persistence interface for guild initialization.
-type InitializerStore interface {
-	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	SaveGuild(ctx context.Context, guild *database.Guild) error
-	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
-	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
-	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 }
 
 // OSRSConfigProvider returns OSRS config (bosses/skills) from e.g. Firebase Remote Config. Selection logic lives in the event service.

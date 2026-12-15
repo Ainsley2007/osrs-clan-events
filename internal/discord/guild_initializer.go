@@ -1,4 +1,4 @@
-package services
+package discord
 
 import (
 	"context"
@@ -7,16 +7,17 @@ import (
 	"strings"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-// InitializerService creates the categories, channels and messages the bot
+// guildInitializer creates the categories, channels and messages the bot
 // needs in a guild.
-type InitializerService struct {
+type guildInitializer struct {
 	session            *discordgo.Session
-	store              InitializerStore
-	leaderboardService *LeaderboardService
+	store              guildInitializerStore
+	leaderboardService *eventBoard
 	pbService          pbBundleRefresher
 }
 
@@ -25,9 +26,9 @@ type pbBundleRefresher interface {
 	RefreshAllGroupBundles(ctx context.Context, guildID string) error
 }
 
-// NewInitializerService returns an InitializerService.
-func NewInitializerService(session *discordgo.Session, store InitializerStore, leaderboardService *LeaderboardService, pbService pbBundleRefresher) *InitializerService {
-	return &InitializerService{
+// newGuildInitializer returns an guildInitializer.
+func newGuildInitializer(session *discordgo.Session, store guildInitializerStore, leaderboardService *eventBoard, pbService pbBundleRefresher) *guildInitializer {
+	return &guildInitializer{
 		session:            session,
 		store:              store,
 		leaderboardService: leaderboardService,
@@ -37,7 +38,7 @@ func NewInitializerService(session *discordgo.Session, store InitializerStore, l
 
 // InitializeGuild creates any missing categories, channels and messages for
 // the guild. It is safe to run again.
-func (s *InitializerService) InitializeGuild(ctx context.Context, guildID string) error {
+func (s *guildInitializer) InitializeGuild(ctx context.Context, guildID string) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	newGuild := false
 	if err != nil {
@@ -93,7 +94,7 @@ func categoryDisplayName(eventType database.EventType, metricName string) string
 	return fmt.Sprintf("╔═══%s - %s═══╗", upper, metricName)
 }
 
-func (s *InitializerService) ensureCategories(ctx context.Context, guild *database.Guild) (modified bool, err error) {
+func (s *guildInitializer) ensureCategories(ctx context.Context, guild *database.Guild) (modified bool, err error) {
 	botwMetric := ""
 	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, database.EventTypeBOTW); eerr == nil && e != nil {
 		botwMetric = e.MetricJSONID
@@ -123,7 +124,7 @@ func (s *InitializerService) ensureCategories(ctx context.Context, guild *databa
 	return modified, nil
 }
 
-func (s *InitializerService) ensureCategory(_ context.Context, guildID string, eventType database.EventType, metricName string, categoryID *string) (modified bool, err error) {
+func (s *guildInitializer) ensureCategory(_ context.Context, guildID string, eventType database.EventType, metricName string, categoryID *string) (modified bool, err error) {
 	name := categoryDisplayName(eventType, metricName)
 	if *categoryID != "" {
 		channel, err := s.session.Channel(*categoryID)
@@ -147,7 +148,7 @@ func (s *InitializerService) ensureCategory(_ context.Context, guildID string, e
 }
 
 // RenameCategory renames a Discord category channel
-func (s *InitializerService) RenameCategory(ctx context.Context, guildID, categoryID, newName string) error {
+func (s *guildInitializer) RenameCategory(ctx context.Context, guildID, categoryID, newName string) error {
 	if categoryID == "" {
 		return fmt.Errorf("category ID is empty")
 	}
@@ -164,7 +165,7 @@ func (s *InitializerService) RenameCategory(ctx context.Context, guildID, catego
 }
 
 // RenameCategoryForEvent renames the category based on the event type and metric name
-func (s *InitializerService) RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error {
+func (s *guildInitializer) RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error {
 	var categoryID string
 	if eventType == database.EventTypeBOTW {
 		categoryID = guild.BOTWCategoryID
@@ -179,7 +180,7 @@ func (s *InitializerService) RenameCategoryForEvent(ctx context.Context, guild *
 	return s.RenameCategory(ctx, guild.GuildID, categoryID, newName)
 }
 
-func (s *InitializerService) ensureChannels(ctx context.Context, guild *database.Guild) (modified bool, err error) {
+func (s *guildInitializer) ensureChannels(ctx context.Context, guild *database.Guild) (modified bool, err error) {
 	mod, err := s.ensureChannel(ctx, guild.GuildID, "botw-weekly", guild.BOTWCategoryID, &guild.BOTWChannelID)
 	if err != nil {
 		return false, err
@@ -213,7 +214,7 @@ func (s *InitializerService) ensureChannels(ctx context.Context, guild *database
 	return modified, nil
 }
 
-func (s *InitializerService) ensureNamedCategory(guildID, name string, categoryID *string) (modified bool, err error) {
+func (s *guildInitializer) ensureNamedCategory(guildID, name string, categoryID *string) (modified bool, err error) {
 	if *categoryID != "" {
 		channel, err := s.session.Channel(*categoryID)
 		if err == nil && channel != nil {
@@ -235,7 +236,7 @@ func (s *InitializerService) ensureNamedCategory(guildID, name string, categoryI
 	return true, nil
 }
 
-func (s *InitializerService) ensureChannel(_ context.Context, guildID, name, parentID string, channelID *string) (modified bool, err error) {
+func (s *guildInitializer) ensureChannel(_ context.Context, guildID, name, parentID string, channelID *string) (modified bool, err error) {
 	if *channelID != "" {
 		channel, err := s.session.Channel(*channelID)
 		if err == nil && channel != nil {
@@ -263,7 +264,7 @@ func (s *InitializerService) ensureChannel(_ context.Context, guildID, name, par
 
 // buildReadOnlyPermissions creates permission overwrites so @everyone can view but not send,
 // while the bot, server owner, and "admin" role can send.
-func (s *InitializerService) buildReadOnlyPermissions(guildID string) []*discordgo.PermissionOverwrite {
+func (s *guildInitializer) buildReadOnlyPermissions(guildID string) []*discordgo.PermissionOverwrite {
 	allowSend := int64(discordgo.PermissionViewChannel | discordgo.PermissionSendMessages)
 	overwrites := []*discordgo.PermissionOverwrite{
 		{ID: guildID, Type: discordgo.PermissionOverwriteTypeRole, Allow: discordgo.PermissionViewChannel, Deny: discordgo.PermissionSendMessages},
@@ -292,7 +293,7 @@ func (s *InitializerService) buildReadOnlyPermissions(guildID string) []*discord
 	return overwrites
 }
 
-func (s *InitializerService) ensureMessages(ctx context.Context, guild *database.Guild) (modified bool, err error) {
+func (s *guildInitializer) ensureMessages(ctx context.Context, guild *database.Guild) (modified bool, err error) {
 	mod, err := s.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", database.EventTypeBOTW, "weekly", guild.BOTWChannelID, &guild.BOTWMsgID)
 	if err != nil {
 		return false, err
@@ -316,7 +317,7 @@ func (s *InitializerService) ensureMessages(ctx context.Context, guild *database
 	return modified, nil
 }
 
-func (s *InitializerService) ensureMessage(ctx context.Context, guildID, dashboardType string, eventType database.EventType, leaderboardType string, channelID string, messageID *string) (modified bool, err error) {
+func (s *guildInitializer) ensureMessage(ctx context.Context, guildID, dashboardType string, eventType database.EventType, leaderboardType string, channelID string, messageID *string) (modified bool, err error) {
 	if *messageID != "" {
 		msg, err := s.session.ChannelMessage(channelID, *messageID)
 		if err == nil && msg != nil {
@@ -354,11 +355,11 @@ func (s *InitializerService) ensureMessage(ctx context.Context, guildID, dashboa
 	return true, nil
 }
 
-func (s *InitializerService) refreshLeaderboards(ctx context.Context, guildID string) {
+func (s *guildInitializer) refreshLeaderboards(ctx context.Context, guildID string) {
 	s.leaderboardService.RefreshLeaderboards(ctx, guildID)
 }
 
-func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, guild *database.Guild) (bool, error) {
+func (s *guildInitializer) ensurePBLeaderboardMessages(ctx context.Context, guild *database.Guild) (bool, error) {
 	if guild.PBLeaderboardChannelID == "" {
 		return false, nil
 	}
@@ -375,7 +376,7 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 	}
 
 	requiredGroups := map[string]struct{}{
-		SubmissionRulesGroupName: {},
+		services.SubmissionRulesGroupName: {},
 	}
 	for _, category := range categories {
 		if category == nil {
@@ -411,7 +412,7 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 			}
 		}
 		if !needsGlobalRebuild {
-			quickLinks := stateByGroup[QuickLinksStateGroupName]
+			quickLinks := stateByGroup[services.QuickLinksStateGroupName]
 			if quickLinks == nil {
 				needsGlobalRebuild = true
 			} else if _, msgErr := s.session.ChannelMessage(quickLinks.ChannelID, quickLinks.MessageID); msgErr != nil {
@@ -431,4 +432,13 @@ func (s *InitializerService) ensurePBLeaderboardMessages(ctx context.Context, gu
 		return false, fmt.Errorf("refresh pb group bundles: %w", err)
 	}
 	return false, nil
+}
+
+// guildInitializerStore is the minimal persistence interface for guild initialization.
+type guildInitializerStore interface {
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	SaveGuild(ctx context.Context, guild *database.Guild) error
+	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
+	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
+	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 }

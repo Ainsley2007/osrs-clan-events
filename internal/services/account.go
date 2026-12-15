@@ -10,17 +10,23 @@ import (
 	"osrs-events/internal/database"
 )
 
+// LeaderboardRefresher redraws a guild's leaderboards after its accounts
+// change. Package discord implements it.
+type LeaderboardRefresher interface {
+	RefreshLeaderboards(ctx context.Context, guildID string)
+}
+
 // AccountService links OSRS accounts to Discord users and keeps their
 // event snapshots in step.
 type AccountService struct {
 	store              AccountStore
 	snapshotService    *SnapshotService
-	leaderboardService *LeaderboardService
+	leaderboardService LeaderboardRefresher
 	logger             Logger
 }
 
 // NewAccountService returns an AccountService.
-func NewAccountService(store AccountStore, snapshotService *SnapshotService, leaderboardService *LeaderboardService, logger Logger) *AccountService {
+func NewAccountService(store AccountStore, snapshotService *SnapshotService, leaderboardService LeaderboardRefresher, logger Logger) *AccountService {
 	return &AccountService{
 		store:              store,
 		snapshotService:    snapshotService,

@@ -54,7 +54,7 @@ func (b *Bot) setupDonationChannelCommand() Command {
 				return
 			}
 
-			if err := b.donationService.CreateOrUpdateLeaderboard(ctx, guildID); err != nil {
+			if err := b.donationBoard.CreateOrUpdateLeaderboard(ctx, guildID); err != nil {
 				respondError(s, i.Interaction, fmt.Errorf("create leaderboard: %w", err))
 				return
 			}

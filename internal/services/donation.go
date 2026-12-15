@@ -4,28 +4,30 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"osrs-events/internal/database"
-
-	"github.com/bwmarrin/discordgo"
 )
 
-// DonationService records clan bank donations and spending and keeps the
-// donation leaderboard message up to date.
+// DonationService records clan bank donations and spending and computes
+// the balance and donor ranking.
 type DonationService struct {
-	store   DonationStore
-	session *discordgo.Session
-	logger  Logger
+	store  DonationStore
+	names  UserNamer
+	logger Logger
+}
+
+// UserNamer looks up a Discord user's name. Package discord implements it.
+type UserNamer interface {
+	UserName(discordUserID string) (string, error)
 }
 
 // NewDonationService returns a DonationService.
-func NewDonationService(store DonationStore, session *discordgo.Session, logger Logger) *DonationService {
+func NewDonationService(store DonationStore, names UserNamer, logger Logger) *DonationService {
 	return &DonationService{
-		store:   store,
-		session: session,
-		logger:  logger,
+		store:  store,
+		names:  names,
+		logger: logger,
 	}
 }
 
@@ -130,10 +132,9 @@ func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID strin
 			continue
 		}
 
-		user, err := s.session.User(userID)
 		discordName := "Unknown User"
-		if err == nil {
-			discordName = user.Username
+		if name, err := s.names.UserName(userID); err == nil {
+			discordName = name
 		}
 
 		entries = append(entries, DonationLeaderboardEntry{
@@ -161,104 +162,8 @@ func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID strin
 	return entries, nil
 }
 
-// CreateOrUpdateLeaderboard posts the donation leaderboard, or edits the
-// existing message if there is one.
-func (s *DonationService) CreateOrUpdateLeaderboard(ctx context.Context, guildID string) error {
-	guild, err := s.store.Guild(ctx, guildID)
-	if err != nil {
-		return fmt.Errorf("get guild: %w", err)
-	}
-
-	if guild.DonationChannelID == "" {
-		return fmt.Errorf("donation channel not set")
-	}
-
-	embed, err := s.buildDonationLeaderboardEmbed(ctx, guildID)
-	if err != nil {
-		return fmt.Errorf("build leaderboard embed: %w", err)
-	}
-
-	if guild.DonationMsgID == "" {
-		msg, err := s.session.ChannelMessageSendEmbed(guild.DonationChannelID, embed)
-		if err != nil {
-			return fmt.Errorf("create leaderboard message: %w", err)
-		}
-		if err := s.store.UpdateDonationMessageID(ctx, guildID, msg.ID); err != nil {
-			return fmt.Errorf("save message ID: %w", err)
-		}
-	} else {
-		_, err = s.session.ChannelMessageEditEmbed(guild.DonationChannelID, guild.DonationMsgID, embed)
-		if err != nil {
-			return fmt.Errorf("update leaderboard message: %w", err)
-		}
-	}
-
-	return nil
-}
-
-// UpdateLeaderboard is an alias for CreateOrUpdateLeaderboard.
-func (s *DonationService) UpdateLeaderboard(ctx context.Context, guildID string) error {
-	return s.CreateOrUpdateLeaderboard(ctx, guildID)
-}
-
-func (s *DonationService) buildDonationLeaderboardEmbed(ctx context.Context, guildID string) (*discordgo.MessageEmbed, error) {
-	entries, err := s.DonationLeaderboard(ctx, guildID)
-	if err != nil {
-		return nil, err
-	}
-
-	summary, err := s.FundsSummary(ctx, guildID)
-	if err != nil {
-		return nil, err
-	}
-
-	var description strings.Builder
-	description.WriteString("**Summary:**\n")
-	description.WriteString(fmt.Sprintf("Total Contributed to Fund: `%s`\n", formatAmountM(summary.TotalDonated)))
-	description.WriteString(fmt.Sprintf("Total Spent from Fund: `%s`\n", formatAmountM(summary.TotalSpent)))
-	description.WriteString(fmt.Sprintf("Available Fund: `%s`\n\n", formatAmountM(summary.Available)))
-
-	if len(entries) == 0 {
-		description.WriteString("No donations yet.")
-	} else {
-		description.WriteString("**Top Donators:**\n\n")
-		for i, entry := range entries {
-			if i >= 20 {
-				break
-			}
-
-			var rankPrefix string
-			switch entry.CurrentRank {
-			case 1:
-				rankPrefix = "🥇"
-			case 2:
-				rankPrefix = "🥈"
-			case 3:
-				rankPrefix = "🥉"
-			default:
-				rankPrefix = fmt.Sprintf("**%d.**", entry.CurrentRank)
-			}
-
-			description.WriteString(fmt.Sprintf("%s <@%s> - `%s`\n", rankPrefix, entry.DiscordID, formatAmountM(entry.TotalAmount)))
-
-			if i < len(entries)-1 && i < 19 {
-				description.WriteString("\n")
-			}
-		}
-
-		if len(entries) > 20 {
-			description.WriteString(fmt.Sprintf("\n... and %s more", formatNumber(int64(len(entries)-20))))
-		}
-	}
-
-	now := time.Now().UTC()
-	return &discordgo.MessageEmbed{
-		Title:       "💰 Donation Leaderboard",
-		Description: description.String(),
-		Color:       0xFFD700,
-		Timestamp:   now.Format(time.RFC3339),
-		Footer: &discordgo.MessageEmbedFooter{
-			Text: "Last updated",
-		},
-	}, nil
+// formatAmountM formats gp in millions for messages, e.g. "1.5m".
+func formatAmountM(gp int64) string {
+	millions := float64(gp) / 1_000_000
+	return fmt.Sprintf("%gm", millions)
 }
