@@ -67,7 +67,8 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 
 | Feature | Path |
 |---------|------|
-| PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `internal/services/pb.go` |
+| PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `internal/services/pb.go` (rules, approval) |
+| PB proof queue / leaderboards | `internal/discord/pb_board.go` (Discord publishing) |
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
 | Metric pick | `internal/services/event.go` |

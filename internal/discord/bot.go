@@ -29,6 +29,7 @@ type Bot struct {
 	participantService *services.ParticipantService
 	donationService    *services.DonationService
 	pbService          *services.PBService
+	pbBoard            *pbBoard
 	statsService       *services.StatsService
 	handlers           map[string]Command
 	notifier           scheduler.Notifier
@@ -56,8 +57,9 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	accountService := services.NewAccountService(store, snapshotService, leaderboardService, logger)
 	participantService := services.NewParticipantService(store)
 	donationService := services.NewDonationService(store, dg, logger)
-	pbService := services.NewPBService(store, proofStore, dg, logger)
-	initializerService := services.NewInitializerService(dg, store, leaderboardService, pbService)
+	pbBoard := newPBBoard(store, dg, logger)
+	pbService := services.NewPBService(store, proofStore, pbBoard, logger)
+	initializerService := services.NewInitializerService(dg, store, leaderboardService, pbBoard)
 	statsService := services.NewStatsService(store)
 
 	bot := &Bot{
@@ -71,6 +73,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		participantService: participantService,
 		donationService:    donationService,
 		pbService:          pbService,
+		pbBoard:            pbBoard,
 		statsService:       statsService,
 		notifier:           NewSessionNotifier(dg),
 		initInProgress:     make(map[string]bool),

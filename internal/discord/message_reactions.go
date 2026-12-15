@@ -60,7 +60,7 @@ func (b *Bot) runPBApprovalFollowUp(guildID, channelID, messageID, userID string
 		return
 	}
 
-	b.pbService.RunApprovalFollowUp(channelID, result, userID, time.Now().UTC())
+	b.pbBoard.RunApprovalFollowUp(channelID, result, userID, time.Now().UTC())
 }
 
 func (b *Bot) runPBRejectionFollowUp(s *discordgo.Session, guildID, channelID, messageID, userID string) {

@@ -1,10 +1,11 @@
-package services
+package discord
 
 import (
 	"strings"
 	"testing"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/services"
 )
 
 func TestBuildQuickLinksEmbed_ClickableGroupTitlesAndBullets(t *testing.T) {
@@ -20,8 +21,8 @@ func TestBuildQuickLinksEmbed_ClickableGroupTitlesAndBullets(t *testing.T) {
 		},
 	}
 	messageIDs := map[string]string{
-		SubmissionRulesGroupName: "msg-rules",
-		"Minigames":              "msg-minigames",
+		services.SubmissionRulesGroupName: "msg-rules",
+		"Minigames":                       "msg-minigames",
 	}
 
 	embed := buildQuickLinksEmbed("g1", "ch1", groups, messageIDs)

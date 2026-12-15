@@ -1,4 +1,4 @@
-package services
+package discord
 
 import (
 	"context"
@@ -6,16 +6,14 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
 
 const (
 	// QuickLinksEmbedTitle is the title of the PB quick-links message.
-	QuickLinksEmbedTitle = "Quick Links"
-	// QuickLinksStateGroupName is the group name under which the quick-links
-	// message is stored with the leaderboard group messages.
-	QuickLinksStateGroupName  = "__quick_links__"
+	QuickLinksEmbedTitle      = "Quick Links"
 	quickLinksHiddenFieldName = "\u200b"
 )
 
@@ -68,14 +66,14 @@ func buildQuickLinksEmbed(guildID, channelID string, groups []*pbCategoryGroup, 
 	}
 }
 
-func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID string, groups []*pbCategoryGroup, messageIDs map[string]string) error {
+func (s *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string, groups []*pbCategoryGroup, messageIDs map[string]string) error {
 	embed := buildQuickLinksEmbed(guildID, channelID, groups, messageIDs)
 	if len(embed.Fields) == 0 {
 		return fmt.Errorf("quick links embed has no fields")
 	}
 
 	now := time.Now().UTC()
-	state, err := s.store.PBGroupBundleMessage(ctx, guildID, QuickLinksStateGroupName)
+	state, err := s.store.PBGroupBundleMessage(ctx, guildID, services.QuickLinksStateGroupName)
 	if err != nil || state == nil || state.MessageID == "" {
 		msg, err := s.session.ChannelMessageSendEmbed(channelID, embed)
 		if err != nil {
@@ -83,7 +81,7 @@ func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID strin
 		}
 		return s.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
 			GuildID:   guildID,
-			GroupName: QuickLinksStateGroupName,
+			GroupName: services.QuickLinksStateGroupName,
 			ChannelID: channelID,
 			MessageID: msg.ID,
 			UpdatedAt: now,
@@ -110,7 +108,7 @@ func (s *PBService) syncQuickLinks(ctx context.Context, guildID, channelID strin
 func groupMessageIDsFromStates(states []*database.PBLeaderboardMessage) map[string]string {
 	ids := make(map[string]string)
 	for _, state := range states {
-		if state == nil || state.GroupName == QuickLinksStateGroupName || state.MessageID == "" {
+		if state == nil || state.GroupName == services.QuickLinksStateGroupName || state.MessageID == "" {
 			continue
 		}
 		ids[state.GroupName] = state.MessageID
