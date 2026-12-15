@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/database"
 	"osrs-events/internal/scheduler"
 
 	"github.com/bwmarrin/discordgo"
@@ -125,8 +126,8 @@ func formatUnresolvedMissingAccounts(rsns []string) string {
 	)
 }
 
-func eventDisplayName(eventType string) string {
-	if eventType == "botw" {
+func eventDisplayName(eventType database.EventType) string {
+	if eventType == database.EventTypeBOTW {
 		return "Boss of the Week"
 	}
 	return "Skill of the Week"

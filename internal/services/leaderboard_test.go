@@ -121,7 +121,7 @@ func TestFormatOverallEntryGainedLine(t *testing.T) {
 	tests := []struct {
 		name         string
 		entry        LeaderboardEntry
-		eventType    string
+		eventType    database.EventType
 		wantNonEmpty bool
 		wantSubstr   string
 	}{

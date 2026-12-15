@@ -37,8 +37,8 @@ type InitialSnapshotResult struct {
 
 // CreateInitialSnapshots is CreateInitialSnapshotsWithResult returning only
 // the number of accounts snapshotted.
-func (s *SnapshotService) CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName, metricType string) (int, error) {
-	result, err := s.CreateInitialSnapshotsWithResult(ctx, eventID, guildID, metricName, metricType)
+func (s *SnapshotService) CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName string) (int, error) {
+	result, err := s.CreateInitialSnapshotsWithResult(ctx, eventID, guildID, metricName)
 	if err != nil {
 		return 0, err
 	}
@@ -47,7 +47,7 @@ func (s *SnapshotService) CreateInitialSnapshots(ctx context.Context, eventID in
 
 // CreateInitialSnapshotsWithResult records the starting value of the metric
 // for every account in the guild.
-func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName, metricType string) (*InitialSnapshotResult, error) {
+func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName string) (*InitialSnapshotResult, error) {
 	startTime := time.Now()
 	accounts, err := s.store.AccountsByGuild(ctx, guildID)
 	if err != nil {
@@ -240,7 +240,7 @@ func (s *SnapshotService) fetchMetricValueForEvent(ctx context.Context, rsn stri
 		return 0, err
 	}
 
-	if event.Type == "sotw" {
+	if event.Type == database.EventTypeSOTW {
 		metricNameLower := strings.ToLower(event.MetricJSONID)
 		for _, skill := range stats.Skills {
 			if strings.ToLower(skill.Name) == metricNameLower {
@@ -250,7 +250,7 @@ func (s *SnapshotService) fetchMetricValueForEvent(ctx context.Context, rsn stri
 		return 0, fmt.Errorf("skill %s not found", event.MetricJSONID)
 	}
 
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		var bossesToTrack []string
 		if err := json.Unmarshal([]byte(event.BossesToTrack), &bossesToTrack); err != nil {
 			return 0, fmt.Errorf("unmarshal bosses to track: %w", err)
@@ -591,7 +591,7 @@ func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.C
 
 // extractMetricValueFromStats extracts the metric value from already-fetched PlayerStats
 func (s *SnapshotService) extractMetricValueFromStats(stats *osrs.PlayerStats, event *database.Event) (int64, error) {
-	if event.Type == "sotw" {
+	if event.Type == database.EventTypeSOTW {
 		metricNameLower := strings.ToLower(event.MetricJSONID)
 		for _, skill := range stats.Skills {
 			if strings.ToLower(skill.Name) == metricNameLower {
@@ -601,7 +601,7 @@ func (s *SnapshotService) extractMetricValueFromStats(stats *osrs.PlayerStats, e
 		return 0, fmt.Errorf("skill %s not found", event.MetricJSONID)
 	}
 
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		var bossesToTrack []string
 		if err := json.Unmarshal([]byte(event.BossesToTrack), &bossesToTrack); err != nil {
 			return 0, fmt.Errorf("unmarshal bosses to track: %w", err)
@@ -648,7 +648,7 @@ func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *da
 	}
 
 	var threshold int64
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		threshold = int64(event.ThresholdKC)
 	} else {
 		threshold = int64(event.XPThreshold)
@@ -660,7 +660,7 @@ func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *da
 			continue
 		}
 		var points int
-		if event.Type == "botw" {
+		if event.Type == database.EventTypeBOTW {
 			points = int(float64(totalGain) * event.PointsPerKC)
 		} else {
 			points = int(float64(totalGain) * event.PointsPerXP)
@@ -672,7 +672,7 @@ func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *da
 			BOTWPoints:    0,
 			SOTWPoints:    0,
 		}
-		if event.Type == "botw" {
+		if event.Type == database.EventTypeBOTW {
 			pointUpdates[updateKey].BOTWPoints = points
 		} else {
 			pointUpdates[updateKey].SOTWPoints = points

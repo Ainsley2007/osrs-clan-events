@@ -78,7 +78,7 @@ func (m *mockCompletionSnapshotService) UpdateSnapshotsForEvent(context.Context,
 func (m *mockCompletionSnapshotService) UpdateSnapshotsForEvents(context.Context, []*database.Event) ([]services.FailedAccountUpdate, error) {
 	return nil, nil
 }
-func (m *mockCompletionSnapshotService) CreateInitialSnapshots(context.Context, int64, string, string, string) (int, error) {
+func (m *mockCompletionSnapshotService) CreateInitialSnapshots(context.Context, int64, string, string) (int, error) {
 	return 0, nil
 }
 func (m *mockCompletionSnapshotService) CalculateAndAwardPoints(context.Context, *database.Event) error {
@@ -91,7 +91,7 @@ func (m *mockCompletionSnapshotService) ValidateRolloverCommitReadiness(context.
 
 // mockCompletionEventService supports configurable PrepareRolloverEvent and records CommitRolloverEvent calls.
 type mockCompletionEventService struct {
-	prepareRolloverFn func(ctx context.Context, guildID, eventType string, startTime time.Time) (*services.PreparedRolloverEvent, error)
+	prepareRolloverFn func(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.PreparedRolloverEvent, error)
 	commitFn          func(ctx context.Context, prepared *services.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error
 	commitCount       int
 }
@@ -102,10 +102,10 @@ func (m *mockCompletionEventService) CompleteEvent(context.Context, *database.Ev
 func (m *mockCompletionEventService) CompleteEventWithoutSnapshotUpdate(context.Context, *database.Event) error {
 	return nil
 }
-func (m *mockCompletionEventService) StartNewEvent(context.Context, string, string, time.Time) (*services.StartEventResult, error) {
+func (m *mockCompletionEventService) StartNewEvent(context.Context, string, database.EventType, time.Time) (*services.StartEventResult, error) {
 	return nil, nil
 }
-func (m *mockCompletionEventService) PrepareRolloverEvent(ctx context.Context, guildID, eventType string, startTime time.Time) (*services.PreparedRolloverEvent, error) {
+func (m *mockCompletionEventService) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.PreparedRolloverEvent, error) {
 	if m.prepareRolloverFn != nil {
 		return m.prepareRolloverFn(ctx, guildID, eventType, startTime)
 	}
@@ -125,17 +125,17 @@ func (m *mockCompletionEventService) CommitRolloverEvent(ctx context.Context, pr
 // mockCompletionLeaderboardService is a no-op.
 type mockCompletionLeaderboardService struct{}
 
-func (m *mockCompletionLeaderboardService) UpdateWeeklyLeaderboard(context.Context, string, string) error {
+func (m *mockCompletionLeaderboardService) UpdateWeeklyLeaderboard(context.Context, string, database.EventType) error {
 	return nil
 }
-func (m *mockCompletionLeaderboardService) UpdateOverallLeaderboard(context.Context, string, string) error {
+func (m *mockCompletionLeaderboardService) UpdateOverallLeaderboard(context.Context, string, database.EventType) error {
 	return nil
 }
 
 // mockCompletionInitializerService is a no-op.
 type mockCompletionInitializerService struct{}
 
-func (m *mockCompletionInitializerService) RenameCategoryForEvent(context.Context, *database.Guild, string, *database.Event) error {
+func (m *mockCompletionInitializerService) RenameCategoryForEvent(context.Context, *database.Guild, database.EventType, *database.Event) error {
 	return nil
 }
 
@@ -372,7 +372,7 @@ func TestRolloverGuild_PhaseAFailureCausesNoDeactivateOrPoints(t *testing.T) {
 	store := &mockCompletionStore{}
 	snapshot := snapshotServiceWithNoFailures()
 	es := &mockCompletionEventService{
-		prepareRolloverFn: func(context.Context, string, string, time.Time) (*services.PreparedRolloverEvent, error) {
+		prepareRolloverFn: func(context.Context, string, database.EventType, time.Time) (*services.PreparedRolloverEvent, error) {
 			return nil, fmt.Errorf("firebase config unavailable")
 		},
 	}

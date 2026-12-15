@@ -31,7 +31,7 @@ func TestPBSubmissionModerationLifecycle(t *testing.T) {
 		TimeText:               &timeText,
 		TimeCentiseconds:       &timeCS,
 		ProofURL:               "https://example.com/proof.png",
-		Status:                 pbSubmissionStatusPending,
+		Status:                 PBSubmissionPending,
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}
@@ -84,7 +84,7 @@ func TestGetPBRecordByUserAndCategory(t *testing.T) {
 		TimeText:               strPtr("01:00.00"),
 		TimeCentiseconds:       int64Ptr(6000),
 		ProofURL:               "https://example.com/proof.png",
-		Status:                 pbSubmissionStatusPending,
+		Status:                 PBSubmissionPending,
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}
@@ -145,7 +145,7 @@ func TestUpsertPBRecordIfBetter(t *testing.T) {
 		TimeText:               &baseTimeText,
 		TimeCentiseconds:       &baseTimeCS,
 		ProofURL:               "https://example.com/proof-base.png",
-		Status:                 pbSubmissionStatusAccepted,
+		Status:                 PBSubmissionAccepted,
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}
@@ -449,19 +449,19 @@ func TestGetPBRecordsByCategory_ReturnsAllRecordsSorted(t *testing.T) {
 			GuildID: "g1", CategorySlug: "inferno", DiscordUserID: "u1",
 			DisplayName: "Alice", LeaderboardDisplayName: "Alice",
 			TimeText: strPtr("01:00.00"), TimeCentiseconds: int64Ptr(6000), ProofURL: "https://a",
-			Status: pbSubmissionStatusAccepted, CreatedAt: now, UpdatedAt: now,
+			Status: PBSubmissionAccepted, CreatedAt: now, UpdatedAt: now,
 		},
 		{
 			GuildID: "g1", CategorySlug: "inferno", DiscordUserID: "u2",
 			DisplayName: "Bob", LeaderboardDisplayName: "Bob",
 			TimeText: strPtr("01:00.00"), TimeCentiseconds: int64Ptr(6000), ProofURL: "https://b",
-			Status: pbSubmissionStatusAccepted, CreatedAt: now, UpdatedAt: now.Add(time.Minute),
+			Status: PBSubmissionAccepted, CreatedAt: now, UpdatedAt: now.Add(time.Minute),
 		},
 		{
 			GuildID: "g1", CategorySlug: "inferno", DiscordUserID: "u3",
 			DisplayName: "Charlie", LeaderboardDisplayName: "Charlie",
 			TimeText: strPtr("01:01.00"), TimeCentiseconds: int64Ptr(6100), ProofURL: "https://c",
-			Status: pbSubmissionStatusAccepted, CreatedAt: now, UpdatedAt: now.Add(2 * time.Minute),
+			Status: PBSubmissionAccepted, CreatedAt: now, UpdatedAt: now.Add(2 * time.Minute),
 		},
 	}
 	for _, submission := range submissions {

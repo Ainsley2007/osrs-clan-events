@@ -28,8 +28,8 @@ type Store interface {
 type EventService interface {
 	CompleteEvent(ctx context.Context, event *database.Event) error
 	CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error
-	StartNewEvent(ctx context.Context, guildID string, eventType string, startTime time.Time) (*services.StartEventResult, error)
-	PrepareRolloverEvent(ctx context.Context, guildID, eventType string, startTime time.Time) (*services.PreparedRolloverEvent, error)
+	StartNewEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.StartEventResult, error)
+	PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*services.PreparedRolloverEvent, error)
 	CommitRolloverEvent(ctx context.Context, prepared *services.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
 }
 
@@ -38,18 +38,18 @@ type SnapshotService interface {
 	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]services.FailedAccountUpdate, error)
 	UpdateSnapshotsForEvents(ctx context.Context, events []*database.Event) ([]services.FailedAccountUpdate, error)
 	UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*services.UpdateSnapshotsForEventsResult, error)
-	CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName, metricType string) (int, error)
+	CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName string) (int, error)
 	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
 	ValidateRolloverCommitReadiness(ctx context.Context, expiringEvents []*database.Event, guildID string) error
 }
 
 // LeaderboardService is the part of services.LeaderboardService the scheduler uses.
 type LeaderboardService interface {
-	UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType string) error
-	UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType string) error
+	UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
+	UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
 }
 
 // InitializerService is the part of services.InitializerService the scheduler uses.
 type InitializerService interface {
-	RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType string, event *database.Event) error
+	RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error
 }

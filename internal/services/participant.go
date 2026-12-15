@@ -22,9 +22,9 @@ func NewParticipantService(store ParticipantStore) *ParticipantService {
 }
 
 // AddPoints adds (or subtracts) BOTW or SOTW points for a participant. The participant must already exist.
-// eventType must be "botw" or "sotw". Returns ErrParticipantNotFound if the user has no participant row for the guild.
-func (s *ParticipantService) AddPoints(ctx context.Context, guildID, discordUserID, eventType string, amount int) error {
-	if eventType != "botw" && eventType != "sotw" {
+// eventType must be database.EventTypeBOTW or database.EventTypeSOTW. Returns ErrParticipantNotFound if the user has no participant row for the guild.
+func (s *ParticipantService) AddPoints(ctx context.Context, guildID, discordUserID string, eventType database.EventType, amount int) error {
+	if eventType != database.EventTypeBOTW && eventType != database.EventTypeSOTW {
 		return fmt.Errorf("event type must be botw or sotw, got %q", eventType)
 	}
 
@@ -41,7 +41,7 @@ func (s *ParticipantService) AddPoints(ctx context.Context, guildID, discordUser
 		BOTWPoints:    0,
 		SOTWPoints:    0,
 	}
-	if eventType == "botw" {
+	if eventType == database.EventTypeBOTW {
 		update.BOTWPoints = amount
 	} else {
 		update.SOTWPoints = amount

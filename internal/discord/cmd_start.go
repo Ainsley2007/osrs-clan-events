@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+
+	"osrs-events/internal/database"
 )
 
 func (b *Bot) startCommand() Command {
@@ -44,7 +46,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 	ctx, cancel := cmdContext()
 	defer cancel()
 
-	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "botw")
+	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeBOTW)
 	if err != nil {
 		editDeferredWithError(s, i.Interaction, fmt.Errorf("check BOTW status: %w", err))
 		return
@@ -53,7 +55,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		editDeferredWithError(s, i.Interaction, errors.New("⏰ BOTW competition is already running! Use /stop first"))
 		return
 	}
-	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "sotw")
+	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeSOTW)
 	if err != nil {
 		editDeferredWithError(s, i.Interaction, fmt.Errorf("check SOTW status: %w", err))
 		return
@@ -76,7 +78,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		if abortErr := b.eventService.AbortStartedEvent(ctx, botwResult.Event); abortErr != nil {
 			log.Printf("Failed to roll back BOTW after SOTW start failed: %v", abortErr)
 		}
-		if abortErr := b.eventService.AbortActiveEventIfPresent(ctx, i.GuildID, "sotw"); abortErr != nil {
+		if abortErr := b.eventService.AbortActiveEventIfPresent(ctx, i.GuildID, database.EventTypeSOTW); abortErr != nil {
 			log.Printf("Failed to roll back partial SOTW after start failed: %v", abortErr)
 		}
 		editDeferredWithError(s, i.Interaction, fmt.Errorf("start SOTW: %w", err))
@@ -87,10 +89,10 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 
 	guild, err := b.guildService.Guild(ctx, i.GuildID)
 	if err == nil {
-		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, "botw", botwResult.Event); err != nil {
+		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeBOTW, botwResult.Event); err != nil {
 			log.Printf("Failed to rename BOTW category: %v", err)
 		}
-		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, "sotw", sotwResult.Event); err != nil {
+		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeSOTW, sotwResult.Event); err != nil {
 			log.Printf("Failed to rename SOTW category: %v", err)
 		}
 		if guild.LogChannelID != "" {

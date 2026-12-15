@@ -16,7 +16,7 @@ type StatsService struct {
 // StatsStore is the storage StatsService needs.
 type StatsStore interface {
 	AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
-	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
+	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	Snapshot(ctx context.Context, eventID, accountID int64) (*database.Snapshot, error)
 }
 
@@ -30,7 +30,7 @@ func NewStatsService(store StatsStore) *StatsService {
 // EventStats is a user's result in one event.
 type EventStats struct {
 	EventID      int64
-	EventType    string
+	EventType    database.EventType
 	WeekNumber   int
 	MetricName   string
 	AccountStats []AccountStat
@@ -51,12 +51,12 @@ func (s *StatsService) UserEventStats(ctx context.Context, discordUserID, guildI
 		return nil, nil, fmt.Errorf("no tracked accounts found")
 	}
 
-	botwEvents, err := s.store.AllEventsByGuildAndType(ctx, guildID, "botw")
+	botwEvents, err := s.store.AllEventsByGuildAndType(ctx, guildID, database.EventTypeBOTW)
 	if err != nil {
 		botwEvents = []*database.Event{}
 	}
 
-	sotwEvents, err := s.store.AllEventsByGuildAndType(ctx, guildID, "sotw")
+	sotwEvents, err := s.store.AllEventsByGuildAndType(ctx, guildID, database.EventTypeSOTW)
 	if err != nil {
 		sotwEvents = []*database.Event{}
 	}
@@ -135,7 +135,7 @@ func (s *StatsService) getEventStats(ctx context.Context, event *database.Event,
 
 func (s *StatsService) calculatePoints(event *database.Event, totalGain int64) int {
 	var threshold int64
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		threshold = int64(event.ThresholdKC)
 	} else {
 		threshold = int64(event.XPThreshold)
@@ -146,7 +146,7 @@ func (s *StatsService) calculatePoints(event *database.Event, totalGain int64) i
 	}
 
 	var points int
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		points = int(float64(totalGain) * event.PointsPerKC)
 	} else {
 		points = int(float64(totalGain) * event.PointsPerXP)

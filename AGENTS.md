@@ -21,7 +21,12 @@ See [README.md](README.md) for env vars and [DEPLOY.md](DEPLOY.md) for productio
 ```
 cmd/osrs-events/       Bot entrypoint
 cmd/r2-check/          R2 connectivity check
-internal/              config, database, discord, firebase, osrs, proofstorage, scheduler
+internal/
+  database/            SQLite store (schema, migrations, PB seeds); guarded by TestSchemaUnchanged
+  services/            Business logic shared by discord and scheduler
+  discord/             Slash commands, reactions, Discord session
+  scheduler/           Hourly updates and weekly rollover
+  config/ firebase/ logging/ osrs/ proofstorage/   Config, Remote Config, logs, hiscores API, R2
 docs/
   solutions/           Documented solutions — search here first
   adr/                 Architecture decision records

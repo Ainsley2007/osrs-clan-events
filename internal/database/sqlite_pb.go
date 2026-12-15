@@ -8,12 +8,6 @@ import (
 	"time"
 )
 
-const (
-	pbSubmissionStatusPending  = "pending"
-	pbSubmissionStatusAccepted = "accepted"
-	pbSubmissionStatusRejected = "rejected"
-)
-
 // ActivePBCategories returns the active PB categories in display order.
 func (s *SQLiteStore) ActivePBCategories(ctx context.Context) ([]*PBCategory, error) {
 	query := `
@@ -155,16 +149,16 @@ func (s *SQLiteStore) PendingPBSubmissionByProofMessageID(ctx context.Context, g
 			reviewed_by_discord_id, reviewed_at, created_at, updated_at
 		FROM pb_submissions
 		WHERE guild_id = ? AND proof_message_id = ? AND status = ?`
-	return s.getPBSubmissionWithArgs(ctx, query, guildID, proofMessageID, pbSubmissionStatusPending)
+	return s.getPBSubmissionWithArgs(ctx, query, guildID, proofMessageID, PBSubmissionPending)
 }
 
 // RejectPBSubmission marks a pending submission rejected. It returns
 // ErrPBSubmissionNotPending if the submission was already reviewed.
 func (s *SQLiteStore) RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error {
-	return s.updatePBSubmissionStatus(ctx, submissionID, pbSubmissionStatusRejected, reviewerDiscordID, reviewedAt)
+	return s.updatePBSubmissionStatus(ctx, submissionID, PBSubmissionRejected, reviewerDiscordID, reviewedAt)
 }
 
-func (s *SQLiteStore) updatePBSubmissionStatus(ctx context.Context, submissionID int64, status, reviewerDiscordID string, reviewedAt time.Time) error {
+func (s *SQLiteStore) updatePBSubmissionStatus(ctx context.Context, submissionID int64, status PBSubmissionStatus, reviewerDiscordID string, reviewedAt time.Time) error {
 	query := `
 		UPDATE pb_submissions
 		SET status = ?, reviewed_by_discord_id = ?, reviewed_at = ?, updated_at = ?
@@ -177,7 +171,7 @@ func (s *SQLiteStore) updatePBSubmissionStatus(ctx context.Context, submissionID
 		reviewedAt,
 		reviewedAt,
 		submissionID,
-		pbSubmissionStatusPending,
+		PBSubmissionPending,
 	)
 	if err != nil {
 		return fmt.Errorf("update pb submission status: %w", err)
@@ -229,8 +223,8 @@ func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submiss
 		UPDATE pb_submissions
 		SET status = ?, reviewed_by_discord_id = ?, reviewed_at = ?, updated_at = ?
 		WHERE id = ? AND status = ?`,
-		pbSubmissionStatusAccepted, reviewerDiscordID, reviewedAt, reviewedAt,
-		submissionID, pbSubmissionStatusPending,
+		PBSubmissionAccepted, reviewerDiscordID, reviewedAt, reviewedAt,
+		submissionID, PBSubmissionPending,
 	)
 	if err != nil {
 		return fmt.Errorf("approve pb submission: %w", err)

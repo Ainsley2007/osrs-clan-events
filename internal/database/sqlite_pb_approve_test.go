@@ -19,7 +19,7 @@ func newPendingPBSubmission(t *testing.T, store *SQLiteStore, msgID string, time
 		DisplayName: "PlayerOne", LeaderboardDisplayName: "PlayerOne",
 		TimeText: &timeText, TimeCentiseconds: &timeCS,
 		ProofURL: "https://proof.example/" + msgID + ".png",
-		Status:   pbSubmissionStatusPending, CreatedAt: now, UpdatedAt: now,
+		Status:   PBSubmissionPending, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := store.CreatePBSubmission(ctx, sub); err != nil {
 		t.Fatalf("create submission: %v", err)

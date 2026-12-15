@@ -22,7 +22,7 @@ func (s *SQLiteStore) Event(ctx context.Context, id int64) (*Event, error) {
 
 // ActiveEvent returns the guild's running event of the given type, or
 // ErrNoActiveEvent. If there are several, it returns the newest.
-func (s *SQLiteStore) ActiveEvent(ctx context.Context, guildID string, eventType string) (*Event, error) {
+func (s *SQLiteStore) ActiveEvent(ctx context.Context, guildID string, eventType EventType) (*Event, error) {
 	events, err := s.ActiveEvents(ctx, guildID, eventType)
 	if err != nil {
 		return nil, err
@@ -34,14 +34,14 @@ func (s *SQLiteStore) ActiveEvent(ctx context.Context, guildID string, eventType
 	return events[0], nil
 }
 
-func (s *SQLiteStore) logDuplicateActiveEventsIfNeeded(events []*Event, eventType, guildID string) {
+func (s *SQLiteStore) logDuplicateActiveEventsIfNeeded(events []*Event, eventType EventType, guildID string) {
 	if len(events) > 1 {
 		log.Printf("WARNING: Found %d active %s events for guild %s (should be impossible with unique index). Returning newest.", len(events), eventType, guildID)
 	}
 }
 
 // ActiveEvents returns the guild's running events of the given type, newest first.
-func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventType string) ([]*Event, error) {
+func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventType EventType) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
 		FROM events WHERE guild_id = ? AND type = ? AND is_active = 1 ORDER BY start_time DESC`
 
@@ -63,7 +63,7 @@ func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventTyp
 }
 
 // AllEventsByGuildAndType returns every event of a type in a guild, active or not.
-func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*Event, error) {
+func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID string, eventType EventType) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
 		FROM events WHERE guild_id = ? AND type = ? ORDER BY start_time DESC`
 

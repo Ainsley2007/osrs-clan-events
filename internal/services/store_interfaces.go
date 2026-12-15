@@ -22,7 +22,7 @@ type AccountStore interface {
 	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
 	EnsureParticipant(ctx context.Context, discordUserID, guildID string) error
 	DeleteParticipant(ctx context.Context, discordUserID, guildID string) error
-	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
 }
 
 // SnapshotStore is the minimal persistence interface for snapshot workflows.
@@ -40,9 +40,9 @@ type SnapshotStore interface {
 
 // EventStore is the minimal persistence interface for event workflows.
 type EventStore interface {
-	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
-	ActiveEvents(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
-	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType string) ([]*database.Event, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
+	ActiveEvents(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
+	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	CreateEvent(ctx context.Context, event *database.Event) error
 	DeactivateEvent(ctx context.Context, eventID int64) error
 }
@@ -56,13 +56,13 @@ type ParticipantStore interface {
 // LeaderboardStore is the minimal persistence interface for leaderboard workflows.
 type LeaderboardStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
 	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
 	AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
 	CountActiveAccountsByDiscordID(ctx context.Context, discordUserID string) (int, error)
 	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
 	ParticipantsByGuild(ctx context.Context, guildID string) ([]*database.Participant, error)
-	TotalGainedByParticipant(ctx context.Context, guildID, eventType string) (map[string]int64, error)
+	TotalGainedByParticipant(ctx context.Context, guildID string, eventType database.EventType) (map[string]int64, error)
 }
 
 // GuildStore is the minimal persistence interface for guild workflows.
@@ -78,7 +78,7 @@ type GuildStore interface {
 type InitializerStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	SaveGuild(ctx context.Context, guild *database.Guild) error
-	ActiveEvent(ctx context.Context, guildID string, eventType string) (*database.Event, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
 	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
 	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 }
@@ -90,7 +90,7 @@ type OSRSConfigProvider interface {
 
 // SnapshotManager abstracts snapshot operations used by EventService.
 type SnapshotManager interface {
-	CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName, metricType string) (*InitialSnapshotResult, error)
+	CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName string) (*InitialSnapshotResult, error)
 	CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error
 	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error)
 	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
