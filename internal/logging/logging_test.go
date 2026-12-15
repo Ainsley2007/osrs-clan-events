@@ -13,14 +13,14 @@ func TestHighlight(t *testing.T) {
 
 	got := highlight(plain, false)
 	if got != plain {
-		t.Fatal("highlight disabled should return input unchanged")
+		t.Errorf("highlight(plain, false) = %q, want it unchanged", got)
 	}
 
 	got = highlight(plain, true)
 	if got == plain {
-		t.Fatal("highlight enabled should add ANSI color codes")
+		t.Error("highlight(plain, true) returned it unchanged, want ANSI codes")
 	}
 	if !strings.Contains(got, "\033[") {
-		t.Fatalf("expected ANSI escape in highlighted output:\n%s", got)
+		t.Errorf("highlight(plain, true) has no ANSI escape; got:\n%s", got)
 	}
 }

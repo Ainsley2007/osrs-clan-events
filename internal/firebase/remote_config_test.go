@@ -23,34 +23,34 @@ func TestFetchOSRSConfig(t *testing.T) {
 		t.Skipf("credentials file not found at %s, skipping integration test", credPath)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
 	fbClient, err := New(ctx, credPath)
 	if err != nil {
-		t.Fatalf("failed to initialize Firebase client: %v", err)
+		t.Fatalf("New() error = %v", err)
 	}
 
 	rcClient, err := fbClient.RemoteConfig(ctx)
 	if err != nil {
-		t.Fatalf("failed to initialize Remote Config client: %v", err)
+		t.Fatalf("NewRemoteConfigClient() error = %v", err)
 	}
 
 	config, err := rcClient.FetchOSRSConfig(ctx)
 	if err != nil {
-		t.Fatalf("failed to fetch OSRS config: %v", err)
+		t.Fatalf("FetchOSRSConfig() error = %v", err)
 	}
 
 	if config == nil {
-		t.Fatal("expected config to be non-nil")
+		t.Fatal("FetchOSRSConfig() = nil, want a config")
 	}
 
 	if len(config.Bosses) == 0 {
-		t.Error("expected at least one boss in config")
+		t.Error("FetchOSRSConfig().Bosses is empty, want bosses")
 	}
 
 	if len(config.Skills) == 0 {
-		t.Error("expected at least one skill in config")
+		t.Error("FetchOSRSConfig().Skills is empty, want skills")
 	}
 
 	for i, boss := range config.Bosses {

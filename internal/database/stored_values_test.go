@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"testing"
 	"time"
 )
@@ -10,7 +9,7 @@ import (
 // PBSubmissionStatus constants are written to and read from the database as
 // the same plain strings the production data already holds.
 func TestStoredValuesUnchanged(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)

@@ -1,17 +1,18 @@
 package database
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestPBSubmissionModerationLifecycle(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 
@@ -44,26 +45,26 @@ func TestPBSubmissionModerationLifecycle(t *testing.T) {
 
 	pending, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1")
 	if err != nil {
-		t.Fatalf("expected pending submission: %v", err)
+		t.Fatalf("PendingPBSubmissionByProofMessageID(msg-1) error = %v", err)
 	}
 	if pending.ID != sub.ID {
-		t.Fatalf("pending submission mismatch: got %d want %d", pending.ID, sub.ID)
+		t.Fatalf("PendingPBSubmissionByProofMessageID(msg-1).ID = %d, want %d", pending.ID, sub.ID)
 	}
 
 	if err := store.RejectPBSubmission(ctx, sub.ID, "admin-1", now); err != nil {
 		t.Fatalf("reject submission: %v", err)
 	}
 	if _, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1"); err == nil {
-		t.Fatalf("expected pending lookup to fail after review")
+		t.Fatal("PendingPBSubmissionByProofMessageID(msg-1) after reject succeeded, want an error")
 	}
 
-	if err := store.RejectPBSubmission(ctx, sub.ID, "admin-1", now); err != ErrPBSubmissionNotPending {
-		t.Fatalf("expected ErrPBSubmissionNotPending on second review, got %v", err)
+	if err := store.RejectPBSubmission(ctx, sub.ID, "admin-1", now); !errors.Is(err, ErrPBSubmissionNotPending) {
+		t.Fatalf("second RejectPBSubmission() error = %v, want %v", err, ErrPBSubmissionNotPending)
 	}
 }
 
-func TestGetPBRecordByUserAndCategory(t *testing.T) {
-	ctx := context.Background()
+func TestPBRecordByUserAndCategory(t *testing.T) {
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)
@@ -93,7 +94,7 @@ func TestGetPBRecordByUserAndCategory(t *testing.T) {
 	}
 
 	if _, err := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "user-1"); !errors.Is(err, ErrPBRecordNotFound) {
-		t.Fatalf("expected ErrPBRecordNotFound before insert, got %v", err)
+		t.Fatalf("PBRecordByUserAndCategory() before insert error = %v, want %v", err, ErrPBRecordNotFound)
 	}
 
 	inserted, err := store.UpsertPBRecordIfBetter(ctx, &PBRecord{
@@ -109,23 +110,23 @@ func TestGetPBRecordByUserAndCategory(t *testing.T) {
 		CreatedAt:         now,
 	})
 	if err != nil || !inserted {
-		t.Fatalf("UpsertPBRecordIfBetter: inserted=%v err=%v", inserted, err)
+		t.Fatalf("UpsertPBRecordIfBetter() = %v, %v; want true, nil", inserted, err)
 	}
 
 	got, err := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "user-1")
 	if err != nil {
 		t.Fatalf("PBRecordByUserAndCategory: %v", err)
 	}
-	if got.ProofURL != "https://proof.example/1.png" {
-		t.Fatalf("unexpected proof url: %q", got.ProofURL)
+	if want := "https://proof.example/1.png"; got.ProofURL != want {
+		t.Errorf("PBRecordByUserAndCategory().ProofURL = %q, want %q", got.ProofURL, want)
 	}
 }
 
 func TestUpsertPBRecordIfBetter(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 
@@ -169,7 +170,7 @@ func TestUpsertPBRecordIfBetter(t *testing.T) {
 		t.Fatalf("insert record: %v", err)
 	}
 	if !inserted {
-		t.Fatalf("expected initial insert to return updated=true")
+		t.Fatal("UpsertPBRecordIfBetter(first record) = false, want true")
 	}
 
 	slowerUpdated, err := store.UpsertPBRecordIfBetter(ctx, &PBRecord{
@@ -188,7 +189,7 @@ func TestUpsertPBRecordIfBetter(t *testing.T) {
 		t.Fatalf("upsert slower record: %v", err)
 	}
 	if slowerUpdated {
-		t.Fatalf("expected slower time not to update record")
+		t.Error("UpsertPBRecordIfBetter(slower time) = true, want false")
 	}
 
 	fasterUpdated, err := store.UpsertPBRecordIfBetter(ctx, &PBRecord{
@@ -207,190 +208,90 @@ func TestUpsertPBRecordIfBetter(t *testing.T) {
 		t.Fatalf("upsert faster record: %v", err)
 	}
 	if !fasterUpdated {
-		t.Fatalf("expected faster time to update record")
+		t.Error("UpsertPBRecordIfBetter(faster time) = false, want true")
 	}
 
 	records, err := store.PBRecordsByCategory(ctx, "g1", "inferno")
 	if err != nil {
 		t.Fatalf("get top records: %v", err)
 	}
-	if len(records) != 1 {
-		t.Fatalf("expected one pb record, got %d", len(records))
-	}
-	if records[0].TimeCentiseconds != 6100 {
-		t.Fatalf("expected best time 6100cs, got %d", records[0].TimeCentiseconds)
+	if len(records) != 1 || records[0].TimeCentiseconds != 6100 {
+		t.Errorf("PBRecordsByCategory() = %v, want one record of 6100cs", records)
 	}
 }
 
-func TestGetActivePBCategories_GroupedOrder(t *testing.T) {
-	ctx := context.Background()
+func TestActivePBCategoriesGroupedOrder(t *testing.T) {
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 
 	categories, err := store.ActivePBCategories(ctx)
 	if err != nil {
-		t.Fatalf("ActivePBCategories returned error: %v", err)
-	}
-	if len(categories) != 35 {
-		t.Fatalf("expected 35 seeded categories, got %d", len(categories))
+		t.Fatalf("ActivePBCategories() error = %v", err)
 	}
 
-	wantOrder := []string{
-		"inferno", "fortis_colosseum", "fight_caves",
-		"duke_sucellus", "duke_sucellus_awakened",
-		"the_leviathan", "the_leviathan_awakened",
-		"vardorvis", "vardorvis_awakened",
-		"the_whisperer", "the_whisperer_awakened",
-		"corrupted_gauntlet", "demonic_brutus", "doom_of_mokhaiotl",
-		"gauntlet", "maggot_king", "phosanis_nightmare", "yama",
-		"alchemical_hydra", "araxxor", "grotesque_guardians",
-		"phantom_muspah", "vorkath", "zulrah",
-		"cox_solo", "cox_trio",
-		"cox_cm_solo", "cox_cm_trio",
-		"toa_expert_300_solo", "toa_expert_500_solo", "toa_expert_400_4man",
-		"tfa_duo", "tfa_trio", "tfa_4man", "tfa_5man",
-	}
-	for i, slug := range wantOrder {
-		if categories[i].Slug != slug {
-			t.Fatalf("category order mismatch at index %d: got %s want %s", i, categories[i].Slug, slug)
-		}
-	}
-
-	minigameGroup := categories[:3]
-	for i, category := range minigameGroup {
-		if category.GroupName != "Minigames" {
-			t.Fatalf("expected Minigames group for %s, got %s", category.Slug, category.GroupName)
-		}
-		if category.GroupOrder != 1 {
-			t.Fatalf("expected group_order 1 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
+	// Leaderboard groups in display order, each with its categories in
+	// display order.
+	groups := []struct {
+		name  string
+		slugs []string
+	}{
+		{"Minigames", []string{"inferno", "fortis_colosseum", "fight_caves"}},
+		{"DT2 Bosses", []string{
+			"duke_sucellus", "duke_sucellus_awakened",
+			"the_leviathan", "the_leviathan_awakened",
+			"vardorvis", "vardorvis_awakened",
+			"the_whisperer", "the_whisperer_awakened",
+		}},
+		{"Solo & Duo Bosses (A-Z)", []string{
+			"corrupted_gauntlet", "demonic_brutus", "doom_of_mokhaiotl",
+			"gauntlet", "maggot_king", "phosanis_nightmare", "yama",
+		}},
+		{"Slayer Bosses (A-Z)", []string{
+			"alchemical_hydra", "araxxor", "grotesque_guardians",
+			"phantom_muspah", "vorkath", "zulrah",
+		}},
+		{"Chambers of Xeric - Normal", []string{"cox_solo", "cox_trio"}},
+		{"Chambers of Xeric - Challenge Mode", []string{"cox_cm_solo", "cox_cm_trio"}},
+		{"Tombs of Amascut", []string{"toa_expert_300_solo", "toa_expert_500_solo", "toa_expert_400_4man"}},
+		{"The Fractured Archive", []string{"tfa_duo", "tfa_trio", "tfa_4man", "tfa_5man"}},
 	}
 
-	dt2Group := categories[3:11]
-	for i, category := range dt2Group {
-		if category.GroupName != "DT2 Bosses" {
-			t.Fatalf("expected DT2 Bosses group for %s, got %s", category.Slug, category.GroupName)
+	type position struct {
+		Slug         string
+		GroupName    string
+		GroupOrder   int
+		DisplayOrder int
+	}
+	var want []position
+	for i, g := range groups {
+		for j, slug := range g.slugs {
+			want = append(want, position{slug, g.name, i + 1, j + 1})
 		}
-		if category.GroupOrder != 2 {
-			t.Fatalf("expected group_order 2 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
+	}
+	var got []position
+	imageBySlug := make(map[string]string)
+	for _, c := range categories {
+		got = append(got, position{c.Slug, c.GroupName, c.GroupOrder, c.DisplayOrder})
+		imageBySlug[c.Slug] = c.EmbedImageURL
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ActivePBCategories() positions mismatch (-want +got):\n%s", diff)
 	}
 
-	if categories[3].EmbedImageURL != categories[4].EmbedImageURL {
-		t.Fatalf("expected awakened duke to reuse normal duke thumbnail")
-	}
-
-	soloDuoGroup := categories[11:18]
-	if len(soloDuoGroup) != 7 {
-		t.Fatalf("expected 7 solo & duo categories, got %d", len(soloDuoGroup))
-	}
-	for i, category := range soloDuoGroup {
-		if category.GroupName != "Solo & Duo Bosses (A-Z)" {
-			t.Fatalf("expected Solo & Duo Bosses (A-Z) group for %s, got %s", category.Slug, category.GroupName)
-		}
-		if category.GroupOrder != 3 {
-			t.Fatalf("expected group_order 3 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
-	}
-
-	slayerGroup := categories[18:24]
-	if len(slayerGroup) != 6 {
-		t.Fatalf("expected 6 slayer boss categories, got %d", len(slayerGroup))
-	}
-	for i, category := range slayerGroup {
-		if category.GroupName != "Slayer Bosses (A-Z)" {
-			t.Fatalf("expected Slayer Bosses (A-Z) group for %s, got %s", category.Slug, category.GroupName)
-		}
-		if category.GroupOrder != 4 {
-			t.Fatalf("expected group_order 4 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
-	}
-
-	coxNormalGroup := categories[24:26]
-	if len(coxNormalGroup) != 2 {
-		t.Fatalf("expected 2 Chambers of Xeric - Normal categories, got %d", len(coxNormalGroup))
-	}
-	for i, category := range coxNormalGroup {
-		if category.GroupName != "Chambers of Xeric - Normal" {
-			t.Fatalf("expected Chambers of Xeric - Normal group for %s, got %s", category.Slug, category.GroupName)
-		}
-		if category.GroupOrder != 5 {
-			t.Fatalf("expected group_order 5 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
-	}
-
-	coxCMGroup := categories[26:28]
-	if len(coxCMGroup) != 2 {
-		t.Fatalf("expected 2 Chambers of Xeric - Challenge Mode categories, got %d", len(coxCMGroup))
-	}
-	for i, category := range coxCMGroup {
-		if category.GroupName != "Chambers of Xeric - Challenge Mode" {
-			t.Fatalf("expected Chambers of Xeric - Challenge Mode group for %s, got %s", category.Slug, category.GroupName)
-		}
-		if category.GroupOrder != 6 {
-			t.Fatalf("expected group_order 6 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
-	}
-
-	toaGroup := categories[28:31]
-	if len(toaGroup) != 3 {
-		t.Fatalf("expected 3 Tombs of Amascut categories, got %d", len(toaGroup))
-	}
-	for i, category := range toaGroup {
-		if category.GroupName != "Tombs of Amascut" {
-			t.Fatalf("expected Tombs of Amascut group for %s, got %s", category.Slug, category.GroupName)
-		}
-		if category.GroupOrder != 7 {
-			t.Fatalf("expected group_order 7 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
-	}
-
-	tfaGroup := categories[31:]
-	if len(tfaGroup) != 4 {
-		t.Fatalf("expected 4 The Fractured Archive categories, got %d", len(tfaGroup))
-	}
-	for i, category := range tfaGroup {
-		if category.GroupName != "The Fractured Archive" {
-			t.Fatalf("expected The Fractured Archive group for %s, got %s", category.Slug, category.GroupName)
-		}
-		if category.GroupOrder != 8 {
-			t.Fatalf("expected group_order 8 for %s, got %d", category.Slug, category.GroupOrder)
-		}
-		if category.DisplayOrder != i+1 {
-			t.Fatalf("display order mismatch for %s: got %d want %d", category.Slug, category.DisplayOrder, i+1)
-		}
+	if got, want := imageBySlug["duke_sucellus_awakened"], imageBySlug["duke_sucellus"]; got != want {
+		t.Errorf("duke_sucellus_awakened image = %q, want the duke_sucellus image %q", got, want)
 	}
 }
 
 func TestPBGroupBundleMessageStateLifecycle(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 	if err := store.SaveGuild(ctx, &Guild{GuildID: "g1"}); err != nil {
@@ -414,7 +315,7 @@ func TestPBGroupBundleMessageStateLifecycle(t *testing.T) {
 		t.Fatalf("get group state: %v", err)
 	}
 	if loaded.MessageID != "msg-1" {
-		t.Fatalf("message id mismatch: got %s", loaded.MessageID)
+		t.Fatalf("PBGroupBundleMessage().MessageID = %q, want %q", loaded.MessageID, "msg-1")
 	}
 
 	loaded.MessageID = "msg-2"
@@ -428,15 +329,15 @@ func TestPBGroupBundleMessageStateLifecycle(t *testing.T) {
 		t.Fatalf("list group states: %v", err)
 	}
 	if len(all) != 1 || all[0].MessageID != "msg-2" {
-		t.Fatalf("expected one updated state with msg-2, got %+v", all)
+		t.Errorf("ListPBGroupBundleMessagesByGuild() = %+v, want one message msg-2", all)
 	}
 }
 
-func TestGetPBRecordsByCategory_ReturnsAllRecordsSorted(t *testing.T) {
-	ctx := context.Background()
+func TestPBRecordsByCategorySorted(t *testing.T) {
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 	if err := store.SaveGuild(ctx, &Guild{GuildID: "g1"}); err != nil {
@@ -497,11 +398,13 @@ func TestGetPBRecordsByCategory_ReturnsAllRecordsSorted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PBRecordsByCategory: %v", err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("expected 3 records, got %d", len(got))
+	var names []string
+	for _, r := range got {
+		names = append(names, r.DisplayName)
 	}
-	if got[0].DisplayName != "Alice" || got[1].DisplayName != "Bob" || got[2].DisplayName != "Charlie" {
-		t.Fatalf("unexpected sort order: %+v", got)
+	// Fastest first; ties go to whoever set the time first.
+	if diff := cmp.Diff([]string{"Alice", "Bob", "Charlie"}, names); diff != "" {
+		t.Errorf("PBRecordsByCategory() order mismatch (-want +got):\n%s", diff)
 	}
 }
 

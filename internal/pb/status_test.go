@@ -8,6 +8,6 @@ import (
 
 func TestIsPBSubmissionAlreadyReviewed(t *testing.T) {
 	if !IsAlreadyReviewed(database.ErrPBSubmissionNotPending) {
-		t.Fatal("expected ErrPBSubmissionNotPending to match already reviewed helper")
+		t.Error("IsAlreadyReviewed(ErrPBSubmissionNotPending) = false, want true")
 	}
 }

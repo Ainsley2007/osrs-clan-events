@@ -79,7 +79,7 @@ func TestSubmitPB_PostsStoredProofToQueue(t *testing.T) {
 	queue := &fakeProofQueue{messageID: "review-msg"}
 	service := NewService(store, &mockProofStore{}, queue, nil)
 
-	submission, category, err := service.SubmitPB(context.Background(), submitInput())
+	submission, category, err := service.SubmitPB(t.Context(), submitInput())
 	if err != nil {
 		t.Fatalf("SubmitPB: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestSubmitPB_PostFailureAbandonsSubmission(t *testing.T) {
 	queue := &fakeProofQueue{postErr: errors.New("discord down")}
 	service := NewService(store, &mockProofStore{}, queue, nil)
 
-	if _, _, err := service.SubmitPB(context.Background(), submitInput()); err == nil {
+	if _, _, err := service.SubmitPB(t.Context(), submitInput()); err == nil {
 		t.Fatal("SubmitPB succeeded although posting the review failed")
 	}
 	if store.rejectedBy != systemReviewerID {
@@ -123,7 +123,7 @@ func TestSubmitPB_MessageIDSaveFailureRemovesReview(t *testing.T) {
 	queue := &fakeProofQueue{messageID: "review-msg"}
 	service := NewService(store, &mockProofStore{}, queue, nil)
 
-	if _, _, err := service.SubmitPB(context.Background(), submitInput()); err == nil {
+	if _, _, err := service.SubmitPB(t.Context(), submitInput()); err == nil {
 		t.Fatal("SubmitPB succeeded although saving the message ID failed")
 	}
 	if store.rejectedBy != systemReviewerID {

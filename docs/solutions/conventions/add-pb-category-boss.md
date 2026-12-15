@@ -37,10 +37,7 @@ No separate migration is needed: `seedPBCategories` uses `ON CONFLICT(slug) DO U
 
 2. **Bump `displayOrder`** for any categories that come after the insertion point in the same group.
 
-3. **Update `internal/database/sqlite_pb_test.go`**:
-   - Increment expected total category count
-   - Insert the new slug in `wantOrder` at the correct global position
-   - Shift slice bounds for group assertions (`soloDuoGroup`, `slayerGroup`, etc.) when the new entry falls before later groups
+3. **Update `TestActivePBCategoriesGroupedOrder`** in `internal/database/sqlite_pb_test.go`: add the slug to its group in the `groups` table, at its display position. The test derives counts, group orders and display orders from that table and prints a `cmp.Diff` on mismatch.
 
 4. **Regenerate the schema guard file.** `TestSchemaUnchanged` compares the seeded rows with `internal/database/testdata/schema.golden`, so a new or changed category fails it until you regenerate it:
    `go test ./internal/database -run TestSchemaUnchanged -update-schema`
@@ -50,7 +47,7 @@ No separate migration is needed: `seedPBCategories` uses `ON CONFLICT(slug) DO U
 
 ## Why This Matters
 
-Missing test updates cause silent ordering regressions: the seed may work but group slice indices and expected counts will fail CI. Skipping the seed entirely means the boss never appears in `/submit-pb` autocomplete.
+Without the test update, ordering mistakes in the seed go unnoticed until someone looks at the leaderboard; with it, a wrong `displayOrder` or `groupOrder` fails the test with a diff. Skipping the seed entirely means the boss never appears in `/submit-pb` autocomplete.
 
 ## When to Apply
 

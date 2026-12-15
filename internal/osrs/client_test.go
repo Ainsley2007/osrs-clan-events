@@ -1,7 +1,6 @@
 package osrs
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,10 +21,10 @@ func newTestClient(server *httptest.Server) *Client {
 	}
 }
 
-func TestGetPlayerStats_Success(t *testing.T) {
+func TestPlayerStats_Success(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("player"); got != "TestPlayer" {
-			t.Errorf("unexpected player query: %q", got)
+			t.Errorf("request player query = %q, want %q", got, "TestPlayer")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, fakeStatsJSON)
@@ -33,48 +32,48 @@ func TestGetPlayerStats_Success(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.PlayerStats(context.Background(), "TestPlayer")
+	stats, err := client.PlayerStats(t.Context(), "TestPlayer")
 	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
+		t.Fatalf("PlayerStats(TestPlayer) error = %v", err)
 	}
 	if stats == nil {
-		t.Fatal("expected stats to be non-nil")
+		t.Fatal("PlayerStats(TestPlayer) = nil, want stats")
 	}
 	if stats.Name != "TestPlayer" {
-		t.Errorf("expected name TestPlayer, got %q", stats.Name)
+		t.Errorf("PlayerStats(TestPlayer).Name = %q, want %q", stats.Name, "TestPlayer")
 	}
 	if len(stats.Skills) == 0 {
-		t.Error("expected skills to be populated")
+		t.Fatal("PlayerStats(TestPlayer).Skills is empty, want skills")
 	}
 	if stats.Skills[0].Name != "Overall" {
-		t.Errorf("expected first skill Overall, got %q", stats.Skills[0].Name)
+		t.Errorf("PlayerStats(TestPlayer).Skills[0].Name = %q, want %q", stats.Skills[0].Name, "Overall")
 	}
 	if len(stats.Activities) == 0 {
-		t.Error("expected activities to be populated")
+		t.Error("PlayerStats(TestPlayer).Activities is empty, want activities")
 	}
 }
 
-func TestGetPlayerStats_NonExistentAccount(t *testing.T) {
+func TestPlayerStats_NonExistentAccount(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.PlayerStats(context.Background(), "UnknownPlayer")
+	stats, err := client.PlayerStats(t.Context(), "UnknownPlayer")
 	if err == nil {
-		t.Fatal("expected error for non-existent account, got nil")
+		t.Fatal("PlayerStats(UnknownPlayer) succeeded, want an error")
 	}
 	if stats != nil {
-		t.Errorf("expected nil stats, got: %+v", stats)
+		t.Errorf("PlayerStats(UnknownPlayer) = %+v, want nil", stats)
 	}
 
 	var notFoundErr *PlayerNotFoundError
 	if !errors.As(err, &notFoundErr) {
-		t.Fatalf("expected PlayerNotFoundError, got: %T - %v", err, err)
+		t.Fatalf("PlayerStats(UnknownPlayer) error = %T %v, want *PlayerNotFoundError", err, err)
 	}
 	if notFoundErr.RSN != "UnknownPlayer" {
-		t.Errorf("expected RSN UnknownPlayer, got %q", notFoundErr.RSN)
+		t.Errorf("PlayerNotFoundError.RSN = %q, want %q", notFoundErr.RSN, "UnknownPlayer")
 	}
 }
 
@@ -86,12 +85,12 @@ func TestPlayerExists_ExistingAccount(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	exists, err := client.PlayerExists(context.Background(), "TestPlayer")
+	exists, err := client.PlayerExists(t.Context(), "TestPlayer")
 	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
+		t.Fatalf("PlayerExists(TestPlayer) error = %v", err)
 	}
 	if !exists {
-		t.Error("expected player to exist")
+		t.Error("PlayerExists(TestPlayer) = false, want true")
 	}
 }
 
@@ -102,12 +101,12 @@ func TestPlayerExists_NonExistentAccount(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	exists, err := client.PlayerExists(context.Background(), "UnknownPlayer")
+	exists, err := client.PlayerExists(t.Context(), "UnknownPlayer")
 	if err != nil {
-		t.Fatalf("expected no error for non-existent check, got: %v", err)
+		t.Fatalf("PlayerExists(UnknownPlayer) error = %v", err)
 	}
 	if exists {
-		t.Error("expected player to not exist")
+		t.Error("PlayerExists(UnknownPlayer) = true, want false")
 	}
 }
 
@@ -121,19 +120,19 @@ func TestRateLimiter(t *testing.T) {
 	client := newTestClient(server)
 	start := time.Now()
 	for i := 0; i < 6; i++ {
-		if _, err := client.PlayerStats(context.Background(), "TestPlayer"); err != nil {
-			t.Fatalf("request %d: %v", i, err)
+		if _, err := client.PlayerStats(t.Context(), "TestPlayer"); err != nil {
+			t.Fatalf("PlayerStats() request %d error = %v", i, err)
 		}
 	}
 	elapsed := time.Since(start)
 
 	// Burst is 5; the 6th request should wait for the next token (~1s).
 	if elapsed < 800*time.Millisecond {
-		t.Errorf("expected rate limiting delay after burst, 6 requests took %v", elapsed)
+		t.Errorf("6 PlayerStats() requests took %v, want at least 800ms (burst is 5)", elapsed)
 	}
 }
 
-func TestGetPlayerStats_429RetrySuccess(t *testing.T) {
+func TestPlayerStats_429RetrySuccess(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
@@ -146,15 +145,15 @@ func TestGetPlayerStats_429RetrySuccess(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.PlayerStats(context.Background(), "TestPlayer")
+	stats, err := client.PlayerStats(t.Context(), "TestPlayer")
 	if err != nil {
-		t.Fatalf("expected success after retry, got: %v", err)
+		t.Fatalf("PlayerStats() after one 429 error = %v", err)
 	}
 	if stats == nil || stats.Name != "TestPlayer" {
-		t.Fatalf("unexpected stats: %+v", stats)
+		t.Fatalf("PlayerStats() = %+v, want stats for TestPlayer", stats)
 	}
 	if calls.Load() != 2 {
-		t.Errorf("expected 2 HTTP calls (1 429 + 1 200), got %d", calls.Load())
+		t.Errorf("PlayerStats() made %d HTTP calls, want 2 (a 429, then a 200)", calls.Load())
 	}
 }
 
@@ -181,7 +180,7 @@ func TestParseRetryAfter(t *testing.T) {
 	}
 }
 
-func TestGetPlayerStats_429WithRetryAfterHonored(t *testing.T) {
+func TestPlayerStats_429WithRetryAfterHonored(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
@@ -196,16 +195,16 @@ func TestGetPlayerStats_429WithRetryAfterHonored(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	stats, err := client.PlayerStats(context.Background(), "TestPlayer")
+	stats, err := client.PlayerStats(t.Context(), "TestPlayer")
 	if err != nil {
-		t.Fatalf("expected success after Retry-After retry, got: %v", err)
+		t.Fatalf("PlayerStats() after a 429 with Retry-After error = %v", err)
 	}
 	if stats == nil || stats.Name != "TestPlayer" {
-		t.Fatalf("unexpected stats: %+v", stats)
+		t.Fatalf("PlayerStats() = %+v, want stats for TestPlayer", stats)
 	}
 }
 
-func TestGetPlayerStats_429Exhaustion_ReturnsRateLimitError(t *testing.T) {
+func TestPlayerStats_429Exhaustion_ReturnsRateLimitError(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -214,15 +213,15 @@ func TestGetPlayerStats_429Exhaustion_ReturnsRateLimitError(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(server)
-	_, err := client.PlayerStats(context.Background(), "TestPlayer")
+	_, err := client.PlayerStats(t.Context(), "TestPlayer")
 	if err == nil {
-		t.Fatal("expected error after exhausting retries")
+		t.Fatal("PlayerStats() succeeded after exhausting retries, want an error")
 	}
 	var rlErr *RateLimitError
 	if !errors.As(err, &rlErr) {
-		t.Errorf("expected *RateLimitError, got %T: %v", err, err)
+		t.Errorf("PlayerStats() error = %T %v, want *RateLimitError", err, err)
 	}
 	if got := calls.Load(); got != maxRetries+1 {
-		t.Errorf("expected %d HTTP calls, got %d", maxRetries+1, got)
+		t.Errorf("PlayerStats() made %d HTTP calls, want %d", got, maxRetries+1)
 	}
 }

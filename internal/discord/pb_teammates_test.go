@@ -2,18 +2,20 @@ package discord
 
 import (
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestParseDiscordMentionIDs(t *testing.T) {
 	raw := "Nice run <@123> and <@!456>"
 	ids := parseDiscordMentionIDs(raw)
-	if len(ids) != 2 || ids[0] != "123" || ids[1] != "456" {
-		t.Fatalf("unexpected ids: %#v", ids)
+	if diff := cmp.Diff([]string{"123", "456"}, ids); diff != "" {
+		t.Errorf("parseDiscordMentionIDs(%q) mismatch (-want +got):\n%s", raw, diff)
 	}
 }
 
 func TestParseDiscordMentionIDs_EmptyWhenNoMentions(t *testing.T) {
 	if ids := parseDiscordMentionIDs("no mentions here"); len(ids) != 0 {
-		t.Fatalf("expected no ids, got %#v", ids)
+		t.Errorf("parseDiscordMentionIDs(no mentions) = %q, want none", ids)
 	}
 }

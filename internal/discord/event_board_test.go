@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"osrs-events/internal/database"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestBuildBossDisplayName(t *testing.T) {
@@ -17,7 +19,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 		wantOutput string
 	}{
 		{
-			name: "invalid json falls back to metric name",
+			name: "invalid_json_falls_back_to_metric_name",
 			event: &database.Event{
 				MetricJSONID:  "Vorkath",
 				BossesToTrack: "not-json",
@@ -25,7 +27,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 			wantOutput: "Vorkath",
 		},
 		{
-			name: "single boss returns the only entry",
+			name: "single_boss_returns_the_only_entry",
 			event: &database.Event{
 				MetricJSONID:  "Ignored",
 				BossesToTrack: `["Zulrah"]`,
@@ -33,7 +35,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 			wantOutput: "Zulrah",
 		},
 		{
-			name: "multiple bosses are joined with plus signs",
+			name: "multiple_bosses_are_joined_with_plus_signs",
 			event: &database.Event{
 				MetricJSONID:  "Ignored",
 				BossesToTrack: `["Dagannoth Prime","Dagannoth Rex","Dagannoth Supreme"]`,
@@ -41,7 +43,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 			wantOutput: "Dagannoth Prime + Dagannoth Rex + Dagannoth Supreme",
 		},
 		{
-			name: "empty boss list falls back to metric name",
+			name: "empty_boss_list_falls_back_to_metric_name",
 			event: &database.Event{
 				MetricJSONID:  "Kal'gerion demon",
 				BossesToTrack: `[]`,
@@ -54,7 +56,7 @@ func TestBuildBossDisplayName(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			got := buildBossDisplayName(test.event)
 			if got != test.wantOutput {
-				t.Fatalf("expected %q, got %q", test.wantOutput, got)
+				t.Errorf("buildBossDisplayName(%+v) = %q, want %q", test.event, got, test.wantOutput)
 			}
 		})
 	}
@@ -64,22 +66,19 @@ func TestAssignRanksWithTies(t *testing.T) {
 	// This table validates tie handling: entries with the same points
 	// share the same rank, and the next rank skips ahead accordingly.
 	tests := []struct {
-		name           string
-		points         []int
-		expectedRanks  []int
-		expectedPoints []int
+		name      string
+		points    []int
+		wantRanks []int
 	}{
 		{
-			name:           "unique points get sequential ranks",
-			points:         []int{100, 90, 80},
-			expectedRanks:  []int{1, 2, 3},
-			expectedPoints: []int{100, 90, 80},
+			name:      "unique_points_get_sequential_ranks",
+			points:    []int{100, 90, 80},
+			wantRanks: []int{1, 2, 3},
 		},
 		{
-			name:           "ties share the same rank",
-			points:         []int{100, 100, 90, 80, 80},
-			expectedRanks:  []int{1, 1, 3, 4, 4},
-			expectedPoints: []int{100, 100, 90, 80, 80},
+			name:      "ties_share_the_same_rank",
+			points:    []int{100, 100, 90, 80, 80},
+			wantRanks: []int{1, 1, 3, 4, 4},
 		},
 	}
 
@@ -92,13 +91,16 @@ func TestAssignRanksWithTies(t *testing.T) {
 
 			assignRanks(entries)
 
-			for i := range entries {
-				if entries[i].TotalPoints != test.expectedPoints[i] {
-					t.Fatalf("expected points %d at %d, got %d", test.expectedPoints[i], i, entries[i].TotalPoints)
-				}
-				if entries[i].CurrentRank != test.expectedRanks[i] {
-					t.Fatalf("expected rank %d at %d, got %d", test.expectedRanks[i], i, entries[i].CurrentRank)
-				}
+			var gotPoints, gotRanks []int
+			for _, e := range entries {
+				gotPoints = append(gotPoints, e.TotalPoints)
+				gotRanks = append(gotRanks, e.CurrentRank)
+			}
+			if diff := cmp.Diff(test.points, gotPoints); diff != "" {
+				t.Errorf("assignRanks(%v) changed the points (-want +got):\n%s", test.points, diff)
+			}
+			if diff := cmp.Diff(test.wantRanks, gotRanks); diff != "" {
+				t.Errorf("assignRanks(%v) ranks mismatch (-want +got):\n%s", test.points, diff)
 			}
 		})
 	}
@@ -110,10 +112,10 @@ func TestFormatOverallEntryLine(t *testing.T) {
 		DiscordID: "123", TotalPoints: 100, TotalGain: 50000, AccountCount: 1,
 	})
 	if strings.Contains(line, "gained") {
-		t.Errorf("main line should not contain gained, got %q", line)
+		t.Errorf("formatOverallEntryLine() = %q, want no \"gained\" (it goes on its own line)", line)
 	}
 	if !strings.Contains(line, "100") || !strings.Contains(line, "<@123>") {
-		t.Errorf("main line should have points and mention: %q", line)
+		t.Errorf("formatOverallEntryLine() = %q, want the points and the <@123> mention", line)
 	}
 }
 
@@ -126,20 +128,20 @@ func TestFormatOverallEntryGainedLine(t *testing.T) {
 		wantSubstr   string
 	}{
 		{
-			name:         "sotw with total gain returns XP line",
+			name:         "sotw_with_total_gain_returns_XP_line",
 			entry:        leaderboardEntry{TotalGain: 50000},
 			eventType:    "sotw",
 			wantNonEmpty: true,
 			wantSubstr:   "50,000 total XP gained",
 		},
 		{
-			name:         "botw with total gain returns empty",
+			name:         "botw_with_total_gain_returns_empty",
 			entry:        leaderboardEntry{TotalGain: 1000},
 			eventType:    "botw",
 			wantNonEmpty: false,
 		},
 		{
-			name:         "sotw with zero gain returns empty",
+			name:         "sotw_with_zero_gain_returns_empty",
 			entry:        leaderboardEntry{TotalGain: 0},
 			eventType:    "sotw",
 			wantNonEmpty: false,
@@ -150,13 +152,13 @@ func TestFormatOverallEntryGainedLine(t *testing.T) {
 			got := formatOverallEntryGainedLine(tt.entry, tt.eventType)
 			if tt.wantNonEmpty {
 				if got == "" {
-					t.Fatalf("expected non-empty line, got %q", got)
+					t.Fatalf("formatOverallEntryGainedLine() = %q, want a line", got)
 				}
 				if tt.wantSubstr != "" && !strings.Contains(got, tt.wantSubstr) {
-					t.Errorf("expected line to contain %q, got %q", tt.wantSubstr, got)
+					t.Errorf("formatOverallEntryGainedLine() = %q, want it to contain %q", got, tt.wantSubstr)
 				}
 			} else if got != "" {
-				t.Errorf("expected empty line, got %q", got)
+				t.Errorf("formatOverallEntryGainedLine() = %q, want \"\"", got)
 			}
 		})
 	}

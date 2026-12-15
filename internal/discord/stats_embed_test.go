@@ -27,21 +27,21 @@ func TestBuildStatsEmbeds_UsesCodeBlockDescription(t *testing.T) {
 
 	embeds := buildStatsEmbeds(botw, sotw)
 	if len(embeds) != 2 {
-		t.Fatalf("expected 2 embeds, got %d", len(embeds))
+		t.Fatalf("buildStatsEmbeds() returned %d embeds, want 2 (BOTW, SOTW)", len(embeds))
 	}
 	for i, embed := range embeds {
 		if len(embed.Fields) != 0 {
-			t.Fatalf("embed %d: expected no fields, got %d", i, len(embed.Fields))
+			t.Errorf("buildStatsEmbeds()[%d] has %d fields, want 0", i, len(embed.Fields))
 		}
 		if !strings.HasPrefix(embed.Description, "```\n") || !strings.HasSuffix(embed.Description, "```") {
-			t.Fatalf("embed %d: expected code block description, got %q", i, embed.Description)
+			t.Errorf("buildStatsEmbeds()[%d].Description = %q, want a code block", i, embed.Description)
 		}
 	}
 	if !strings.Contains(embeds[0].Description, "Week 12 — Zulrah") {
-		t.Fatalf("expected week header in BOTW block:\n%s", embeds[0].Description)
+		t.Errorf("buildStatsEmbeds()[0].Description is missing the week header; got:\n%s", embeds[0].Description)
 	}
 	if !strings.Contains(embeds[0].Description, "mcainlsey") {
-		t.Fatalf("expected account line in BOTW block:\n%s", embeds[0].Description)
+		t.Errorf("buildStatsEmbeds()[0].Description is missing the account line; got:\n%s", embeds[0].Description)
 	}
 }
 
@@ -63,10 +63,10 @@ func TestBuildStatsEmbeds_StaysWithinEmbedLimit(t *testing.T) {
 
 	embeds := buildStatsEmbeds(botw, sotw)
 	if len(embeds) > maxStatsEmbedsPerMessage {
-		t.Fatalf("expected at most %d embeds, got %d", maxStatsEmbedsPerMessage, len(embeds))
+		t.Fatalf("buildStatsEmbeds() returned %d embeds, want at most %d", len(embeds), maxStatsEmbedsPerMessage)
 	}
 	if len(embeds) != 2 {
-		t.Fatalf("expected 2 embeds for typical history, got %d", len(embeds))
+		t.Errorf("buildStatsEmbeds(typical history) returned %d embeds, want 2", len(embeds))
 	}
 }
 
@@ -86,14 +86,14 @@ func TestBuildTypeStatsEmbedChunks_SplitsLongHistory(t *testing.T) {
 
 	embeds := buildTypeStatsEmbedChunks("BOTW progress", stats, "KC", 0)
 	if len(embeds) < 2 {
-		t.Fatalf("expected multiple chunks for long history, got %d", len(embeds))
+		t.Fatalf("buildTypeStatsEmbedChunks(long history) returned %d embeds, want at least 2", len(embeds))
 	}
 	for i, embed := range embeds {
 		if len(embed.Description) > 4096 {
 			t.Fatalf("embed %d description exceeds Discord limit: %d", i, len(embed.Description))
 		}
 		if !strings.Contains(embed.Title, "(") {
-			t.Fatalf("embed %d expected paginated title, got %q", i, embed.Title)
+			t.Errorf("buildTypeStatsEmbedChunks()[%d].Title = %q, want a page number", i, embed.Title)
 		}
 	}
 }
@@ -109,9 +109,9 @@ func TestFormatWeekSection(t *testing.T) {
 	}, "KC")
 
 	if !strings.Contains(section, "Week 5 — Vorkath  (3 pts)") {
-		t.Fatalf("unexpected section header: %q", section)
+		t.Errorf("section = %q, want header %q", section, "Week 5 — Vorkath  (3 pts)")
 	}
 	if !strings.Contains(section, "alt") || !strings.Contains(section, "42") {
-		t.Fatalf("unexpected account line: %q", section)
+		t.Errorf("section = %q, want an account line for alt with 42", section)
 	}
 }

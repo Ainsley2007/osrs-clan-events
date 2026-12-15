@@ -1,11 +1,13 @@
 package discord
 
 import (
+	"fmt"
 	"testing"
 
 	"osrs-events/internal/database"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestGetAttachmentOptionValue(t *testing.T) {
@@ -24,10 +26,10 @@ func TestGetAttachmentOptionValue(t *testing.T) {
 
 	attachment, err := getAttachmentOptionValue(data, opt)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("getAttachmentOptionValue() error = %v", err)
 	}
-	if attachment.URL != "https://example.com/proof.png" {
-		t.Fatalf("attachment url mismatch: got %s", attachment.URL)
+	if want := "https://example.com/proof.png"; attachment.URL != want {
+		t.Errorf("getAttachmentOptionValue().URL = %q, want %q", attachment.URL, want)
 	}
 }
 
@@ -42,12 +44,18 @@ func TestInteractionUserAndDisplayName(t *testing.T) {
 	}
 
 	userID, displayName := interactionUserAndDisplayName(i)
-	if userID != "u1" {
-		t.Fatalf("user id mismatch: got %s", userID)
+	if userID != "u1" || displayName != "NickName" {
+		t.Errorf("interactionUserAndDisplayName() = %q, %q; want %q, %q", userID, displayName, "u1", "NickName")
 	}
-	if displayName != "NickName" {
-		t.Fatalf("display name mismatch: got %s", displayName)
+}
+
+// choiceNames renders autocomplete choices as "name=value" for comparison.
+func choiceNames(choices []*discordgo.ApplicationCommandOptionChoice) []string {
+	var out []string
+	for _, c := range choices {
+		out = append(out, fmt.Sprintf("%s=%v", c.Name, c.Value))
 	}
+	return out
 }
 
 func TestPBCategoryAutocompleteChoices_AlphabeticalAndPrefixFilter(t *testing.T) {
@@ -58,23 +66,16 @@ func TestPBCategoryAutocompleteChoices_AlphabeticalAndPrefixFilter(t *testing.T)
 		{Slug: "inactive", DisplayName: "Inactive", IsActive: false},
 	}
 
-	choices := pbCategoryAutocompleteChoices(categories, "")
-	if len(choices) != 3 {
-		t.Fatalf("expected 3 active categories, got %d", len(choices))
-	}
-	if choices[0].Name != "Gauntlet" || choices[0].Value != "gauntlet" {
-		t.Fatalf("expected first choice Gauntlet, got %#v", choices[0])
-	}
-	if choices[1].Name != "The Inferno" || choices[2].Name != "Yama" {
-		t.Fatalf("unexpected alphabetical order: %#v", choices)
+	got := choiceNames(pbCategoryAutocompleteChoices(categories, ""))
+	want := []string{"Gauntlet=gauntlet", "The Inferno=inferno", "Yama=yama"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("pbCategoryAutocompleteChoices(\"\") mismatch (-want +got):\n%s", diff)
 	}
 
-	filtered := pbCategoryAutocompleteChoices(categories, "ga")
-	if len(filtered) != 1 {
-		t.Fatalf("expected 1 ga-prefix match, got %d", len(filtered))
-	}
-	if filtered[0].Value != "gauntlet" {
-		t.Fatalf("expected gauntlet match, got %#v", filtered[0])
+	got = choiceNames(pbCategoryAutocompleteChoices(categories, "ga"))
+	want = []string{"Gauntlet=gauntlet"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("pbCategoryAutocompleteChoices(\"ga\") mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -84,6 +85,6 @@ func TestPBCategoryAutocompleteQuery_FocusedCategoryOption(t *testing.T) {
 		{Name: "category", Type: discordgo.ApplicationCommandOptionString, Focused: true, Value: "duke"},
 	}
 	if got := pbCategoryAutocompleteQuery(options); got != "duke" {
-		t.Fatalf("expected focused category query duke, got %q", got)
+		t.Errorf("pbCategoryAutocompleteQuery() = %q, want %q", got, "duke")
 	}
 }

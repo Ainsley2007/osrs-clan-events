@@ -66,7 +66,7 @@ func TestStopCancelsRefreshAndWaits(t *testing.T) {
 	s := NewWithClock(store, &mockCompletionEvents{}, snapshot,
 		&mockCompletionLeaderboards{}, &mockCompletionCategoryRenamer{}, nil, realClock{})
 
-	s.Start(context.Background())
+	s.Start(t.Context())
 	select {
 	case <-snapshot.started:
 	case <-time.After(5 * time.Second):
@@ -93,7 +93,7 @@ func TestStopCancelsRefreshAndWaits(t *testing.T) {
 // with incomplete final values. Two checks guarantee this (right after the
 // refresh, and before each guild), so this test passes if either one holds.
 func TestShutdownDuringFinalRefreshDefersRollover(t *testing.T) {
-	shutdown, cancel := context.WithCancel(context.Background())
+	shutdown, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	store := &mockCompletionStore{}
@@ -120,7 +120,7 @@ func TestShutdownDuringFinalRefreshDefersRollover(t *testing.T) {
 // shutdown arriving mid-rollover lets that guild's rollover finish (with a
 // live context) but does not start the next guild's.
 func TestShutdownDuringRolloverFinishesGuildAndStartsNoOther(t *testing.T) {
-	shutdown, cancel := context.WithCancel(context.Background())
+	shutdown, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	store := &mockCompletionStore{}

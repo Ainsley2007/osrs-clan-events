@@ -8,7 +8,7 @@ import (
 func TestColorizeLine_scheduler(t *testing.T) {
 	cases := []struct {
 		line    string
-		plain   bool // if true, expect no ANSI
+		plain   bool // if true, want no ANSI codes
 		contain string
 	}{
 		{"[Guild 1] Starting rollover (2 events: botw, sotw)", false, "Starting rollover"},
@@ -27,18 +27,18 @@ func TestColorizeLine_scheduler(t *testing.T) {
 		got := colorizeLine(tc.line)
 		if tc.plain {
 			if got != tc.line {
-				t.Fatalf("expected plain line for %q, got %q", tc.line, got)
+				t.Errorf("colorizeLine(%q) = %q, want it unchanged", tc.line, got)
 			}
 			continue
 		}
 		if got == tc.line {
-			t.Fatalf("expected color for %q", tc.line)
+			t.Errorf("colorizeLine(%q) returned it unchanged, want color", tc.line)
 		}
 		if !strings.Contains(got, tc.contain) {
-			t.Fatalf("colored line should still contain %q: %s", tc.contain, got)
+			t.Errorf("colorizeLine(%q) = %q, want it to contain %q", tc.line, got, tc.contain)
 		}
 		if !strings.Contains(got, "\033[") {
-			t.Fatalf("expected ANSI in %q", got)
+			t.Errorf("colorizeLine(%q) = %q, want ANSI codes", tc.line, got)
 		}
 	}
 }
@@ -46,7 +46,7 @@ func TestColorizeLine_scheduler(t *testing.T) {
 func TestColorizeLine_guild(t *testing.T) {
 	got := colorizeLine("[Guild 1] Renamed category 123 to ╔═══SOTW - Crafting═══╗")
 	if got == "" || !strings.Contains(got, "Renamed category") {
-		t.Fatalf("unexpected: %q", got)
+		t.Errorf("colorizeLine(rename line) = %q, want it to keep \"Renamed category\"", got)
 	}
 }
 
@@ -54,6 +54,6 @@ func TestHighlight_multiline(t *testing.T) {
 	plain := "Starting scheduler...\n[Guild 1] Starting rollover (2 events: botw, sotw)"
 	got := highlight(plain, true)
 	if !strings.Contains(got, "\033[") {
-		t.Fatalf("expected colors in multiline output:\n%s", got)
+		t.Errorf("highlight(multiline, true) has no ANSI codes; got:\n%s", got)
 	}
 }

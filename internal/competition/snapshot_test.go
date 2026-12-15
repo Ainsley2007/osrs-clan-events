@@ -9,7 +9,7 @@ import (
 )
 
 func TestCreateInitialSnapshotsForEventsFromStats(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	event := &database.Event{
 		ID:           100,
 		GuildID:      "guild1",
@@ -47,26 +47,26 @@ func TestCreateInitialSnapshotsForEventsFromStats(t *testing.T) {
 
 	err := svc.CreateInitialSnapshotsForEventsFromStats(ctx, []*database.Event{event}, statsByAccountID)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("CreateInitialSnapshotsForEventsFromStats() error = %v", err)
 	}
 
 	if len(created) != 2 {
-		t.Fatalf("expected 2 snapshots, got %d", len(created))
+		t.Fatalf("CreateInitialSnapshotsForEventsFromStats() created %d snapshots, want 2", len(created))
 	}
 	byAccount := make(map[int64]*database.Snapshot)
 	for _, s := range created {
 		byAccount[s.AccountID] = s
 	}
 	if s := byAccount[1]; s == nil || s.EventID != 100 || s.StartValue != 50000 || s.CurrentValue != 50000 {
-		t.Fatalf("account 1 snapshot: got %+v", byAccount[1])
+		t.Errorf("snapshot for account 1 = %+v, want event 100 starting at 50000", byAccount[1])
 	}
 	if s := byAccount[2]; s == nil || s.EventID != 100 || s.StartValue != 100000 || s.CurrentValue != 100000 {
-		t.Fatalf("account 2 snapshot: got %+v", byAccount[2])
+		t.Errorf("snapshot for account 2 = %+v, want event 100 starting at 100000", byAccount[2])
 	}
 }
 
 func TestCreateInitialSnapshotsForEventsFromStats_skipsAccountWithoutStats(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	event := &database.Event{
 		ID:           100,
 		GuildID:      "guild1",
@@ -93,10 +93,10 @@ func TestCreateInitialSnapshotsForEventsFromStats_skipsAccountWithoutStats(t *te
 
 	err := svc.CreateInitialSnapshotsForEventsFromStats(ctx, []*database.Event{event}, statsByAccountID)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("CreateInitialSnapshotsForEventsFromStats() error = %v", err)
 	}
 	if created != 0 {
-		t.Fatalf("expected 0 snapshots when no stats, got %d", created)
+		t.Errorf("CreateInitialSnapshotsForEventsFromStats(no stats) created %d snapshots, want 0", created)
 	}
 }
 
