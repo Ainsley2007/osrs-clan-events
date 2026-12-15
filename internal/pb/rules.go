@@ -1,4 +1,4 @@
-package services
+package pb
 
 const (
 	// SubmissionRulesGroupName is the leaderboard group that shows the PB

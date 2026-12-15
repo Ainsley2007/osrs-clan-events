@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -376,7 +376,7 @@ func (s *guildInitializer) ensurePBLeaderboardMessages(ctx context.Context, guil
 	}
 
 	requiredGroups := map[string]struct{}{
-		services.SubmissionRulesGroupName: {},
+		pb.SubmissionRulesGroupName: {},
 	}
 	for _, category := range categories {
 		if category == nil {
@@ -412,7 +412,7 @@ func (s *guildInitializer) ensurePBLeaderboardMessages(ctx context.Context, guil
 			}
 		}
 		if !needsGlobalRebuild {
-			quickLinks := stateByGroup[services.QuickLinksStateGroupName]
+			quickLinks := stateByGroup[pb.QuickLinksStateGroupName]
 			if quickLinks == nil {
 				needsGlobalRebuild = true
 			} else if _, msgErr := s.session.ChannelMessage(quickLinks.ChannelID, quickLinks.MessageID); msgErr != nil {

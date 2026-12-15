@@ -1,11 +1,11 @@
-// Package services holds the bot's business logic: accounts, events and
-// rollover, snapshots and points, leaderboards, PBs and donations. It is
-// shared by the Discord handlers and the scheduler.
+// Package services holds the competition logic: linked accounts, BOTW and
+// SOTW events and their rollover, hiscore snapshots and points, and guild
+// settings. It is shared by the Discord handlers and the scheduler and does
+// not import Discord.
 package services
 
 import (
 	"context"
-	"time"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
@@ -73,34 +73,4 @@ type SnapshotManager interface {
 	CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error
 	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error)
 	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
-}
-
-// DonationStore is the minimal persistence interface for donation workflows.
-type DonationStore interface {
-	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	SaveDonation(ctx context.Context, donation *database.Donation) error
-	DonationsByGuild(ctx context.Context, guildID string) ([]*database.Donation, error)
-	TotalDonatedByUser(ctx context.Context, guildID, discordUserID string) (int64, error)
-	SaveDonationSpending(ctx context.Context, spending *database.DonationSpending) error
-	TotalSpent(ctx context.Context, guildID string) (int64, error)
-	UpdateDonationMessageID(ctx context.Context, guildID, messageID string) error
-}
-
-// PBStore is the storage PBService needs.
-type PBStore interface {
-	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
-	PBCategoryBySlug(ctx context.Context, slug string) (*database.PBCategory, error)
-	CreatePBSubmission(ctx context.Context, submission *database.PBSubmission) error
-	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
-	PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
-	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord) error
-	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
-	RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
-	PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
-	PBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*database.PBRecord, error)
-	PBGroupBundleMessage(ctx context.Context, guildID, groupName string) (*database.PBLeaderboardMessage, error)
-	UpsertPBGroupBundleMessage(ctx context.Context, message *database.PBLeaderboardMessage) error
-	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
-	DeletePBGroupBundleMessagesByGuild(ctx context.Context, guildID string) error
 }

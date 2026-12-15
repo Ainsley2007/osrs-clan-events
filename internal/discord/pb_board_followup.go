@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 )
 
 const (
@@ -46,7 +46,7 @@ func (d *guildWorkDebouncer) schedule(guildID string) {
 
 // RunApprovalFollowUp updates the proof-queue message and leaderboards for
 // an approved submission in the background.
-func (s *pbBoard) RunApprovalFollowUp(channelID string, result *services.PBModerationResult, reviewerDiscordID string, reviewedAt time.Time) {
+func (s *pbBoard) RunApprovalFollowUp(channelID string, result *pb.ModerationResult, reviewerDiscordID string, reviewedAt time.Time) {
 	if result == nil || result.Submission == nil {
 		return
 	}

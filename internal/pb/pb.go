@@ -1,4 +1,8 @@
-package services
+// Package pb handles personal best submissions and their review: validating
+// times, keeping proof images in durable storage, and approving or
+// rejecting submissions. Package discord publishes the proof queue and the
+// leaderboards; this package does not import Discord.
+package pb
 
 import (
 	"context"
@@ -36,19 +40,38 @@ func IsUnavailableSubmissionProof(err error) bool {
 }
 
 const (
-	// PBApproveEmoji is the reaction moderators add to approve a submission.
-	PBApproveEmoji = "✅"
-	// PBRejectEmoji is the reaction moderators add to reject a submission.
-	PBRejectEmoji = "❌"
+	// ApproveEmoji is the reaction moderators add to approve a submission.
+	ApproveEmoji = "✅"
+	// RejectEmoji is the reaction moderators add to reject a submission.
+	RejectEmoji = "❌"
 
 	pbTimeFormatUserMessage = "Invalid time. Use MM:SS.xx or H:MM:SS.xx (e.g. 59:12.34 or 1:05:07.08)."
 )
 
 var pbTimePattern = regexp.MustCompile(`^(?:(\d+):)?([0-5]?\d):([0-5]\d)\.(\d{2})$`)
 
-// PBProofQueue posts submissions where moderators review them. Package
+// Store is the storage Service needs.
+type Store interface {
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
+	PBCategoryBySlug(ctx context.Context, slug string) (*database.PBCategory, error)
+	CreatePBSubmission(ctx context.Context, submission *database.PBSubmission) error
+	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
+	PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
+	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord) error
+	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
+	RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
+	PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
+}
+
+// Logger is the logging Service needs.
+type Logger interface {
+	Printf(format string, v ...any)
+}
+
+// ProofQueue posts submissions where moderators review them. Package
 // discord implements it.
-type PBProofQueue interface {
+type ProofQueue interface {
 	// PostForReview posts the submission to channelID with the approve and
 	// reject reactions, and returns the new message's ID.
 	PostForReview(channelID string, submission *database.PBSubmission, category *database.PBCategory) (messageID string, err error)
@@ -56,18 +79,18 @@ type PBProofQueue interface {
 	RemoveReview(channelID, messageID string) error
 }
 
-// PBService handles PB submissions and their review: validating times,
+// Service handles PB submissions and their review: validating times,
 // storing proof images, and approving or rejecting submissions.
-type PBService struct {
-	store      PBStore
+type Service struct {
+	store      Store
 	proofStore proofstorage.Store
-	proofQueue PBProofQueue
+	proofQueue ProofQueue
 	logger     Logger
 }
 
-// NewPBService returns a PBService.
-func NewPBService(store PBStore, proofStore proofstorage.Store, proofQueue PBProofQueue, logger Logger) *PBService {
-	return &PBService{
+// NewService returns a Service.
+func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue, logger Logger) *Service {
+	return &Service{
 		store:      store,
 		proofStore: proofStore,
 		proofQueue: proofQueue,
@@ -76,18 +99,18 @@ func NewPBService(store PBStore, proofStore proofstorage.Store, proofQueue PBPro
 }
 
 // ActivePBCategories returns the categories PBs can be submitted for.
-func (s *PBService) ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error) {
+func (s *Service) ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error) {
 	return s.store.ActivePBCategories(ctx)
 }
 
-// IsPBSubmissionAlreadyReviewed reports whether err means the submission was
+// IsAlreadyReviewed reports whether err means the submission was
 // already approved or rejected.
-func IsPBSubmissionAlreadyReviewed(err error) bool {
+func IsAlreadyReviewed(err error) bool {
 	return errors.Is(err, database.ErrPBSubmissionNotPending)
 }
 
-// PBSubmissionInput is what a user provides when submitting a PB.
-type PBSubmissionInput struct {
+// SubmissionInput is what a user provides when submitting a PB.
+type SubmissionInput struct {
 	GuildID       string
 	CategorySlug  string
 	DiscordUserID string
@@ -98,16 +121,16 @@ type PBSubmissionInput struct {
 	ProofURL      string
 }
 
-// PBModerationResult describes an approved submission.
-type PBModerationResult struct {
+// ModerationResult describes an approved submission.
+type ModerationResult struct {
 	Submission           *database.PBSubmission
 	Category             *database.PBCategory
 	ImprovedPersonalBest bool
 }
 
-// ParsePBTimeStrict parses a time written as MM:SS.xx or H:MM:SS.xx. It
+// ParseTimeStrict parses a time written as MM:SS.xx or H:MM:SS.xx. It
 // returns the time in centiseconds and in canonical text form.
-func ParsePBTimeStrict(raw string) (int64, string, error) {
+func ParseTimeStrict(raw string) (int64, string, error) {
 	matches := pbTimePattern.FindStringSubmatch(strings.TrimSpace(raw))
 	if len(matches) != 5 {
 		return 0, "", fmt.Errorf("time must be `MM:SS.xx` or `H:MM:SS.xx`")
@@ -142,9 +165,9 @@ func ParsePBTimeStrict(raw string) (int64, string, error) {
 	return totalCentiseconds, fmt.Sprintf("%02d:%02d.%02d", minutes, seconds, hundredths), nil
 }
 
-// FormatPBTimeCentiseconds formats centiseconds as MM:SS.xx, or H:MM:SS.xx
+// FormatTimeCentiseconds formats centiseconds as MM:SS.xx, or H:MM:SS.xx
 // for an hour or more.
-func FormatPBTimeCentiseconds(total int64) string {
+func FormatTimeCentiseconds(total int64) string {
 	hours := total / 360000
 	remainder := total % 360000
 	minutes := remainder / 6000
@@ -160,7 +183,7 @@ func FormatPBTimeCentiseconds(total int64) string {
 
 // SubmitPB stores the proof image, saves a pending submission and posts it
 // to the proof queue for review.
-func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*database.PBSubmission, *database.PBCategory, error) {
+func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*database.PBSubmission, *database.PBCategory, error) {
 	category, err := s.store.PBCategoryBySlug(ctx, input.CategorySlug)
 	if err != nil {
 		return nil, nil, fmt.Errorf("unknown PB category")
@@ -195,7 +218,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 	if input.TimeText == nil || strings.TrimSpace(*input.TimeText) == "" {
 		return nil, nil, fmt.Errorf("time is required")
 	}
-	timeCS, normalized, parseErr := ParsePBTimeStrict(*input.TimeText)
+	timeCS, normalized, parseErr := ParseTimeStrict(*input.TimeText)
 	if parseErr != nil {
 		if s.logger != nil {
 			s.logger.Printf("submit-pb time parse failed: raw=%q err=%v", *input.TimeText, parseErr)
@@ -250,7 +273,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 
 // PendingProofSubmissionForReaction returns the pending submission behind a
 // reaction, and false if the message is not in the guild's proof queue.
-func (s *PBService) PendingProofSubmissionForReaction(ctx context.Context, guildID, channelID, proofMessageID string) (*database.PBSubmission, bool) {
+func (s *Service) PendingProofSubmissionForReaction(ctx context.Context, guildID, channelID, proofMessageID string) (*database.PBSubmission, bool) {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil || guild.PBProofsChannelID == "" || guild.PBProofsChannelID != channelID {
 		return nil, false
@@ -266,7 +289,7 @@ func (s *PBService) PendingProofSubmissionForReaction(ctx context.Context, guild
 // makes it the user's PB. Approval and the record update happen in one
 // transaction: if the time no longer beats the current PB, nothing changes
 // and the submission stays pending so it can be rejected.
-func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*PBModerationResult, error) {
+func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*ModerationResult, error) {
 	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err
@@ -339,14 +362,14 @@ func (s *PBService) HandleApproval(ctx context.Context, guildID, proofMessageID,
 
 	submission.ProofURL = proofURL
 
-	return &PBModerationResult{
+	return &ModerationResult{
 		Submission:           submission,
 		Category:             category,
 		ImprovedPersonalBest: true,
 	}, nil
 }
 
-func (s *PBService) validateImprovingSubmission(ctx context.Context, guildID, categorySlug, discordUserID string, timeCS int64, forApproval bool) error {
+func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, categorySlug, discordUserID string, timeCS int64, forApproval bool) error {
 	existing, err := s.store.PBRecordByUserAndCategory(ctx, guildID, categorySlug, discordUserID)
 	if errors.Is(err, database.ErrPBRecordNotFound) {
 		return nil
@@ -365,14 +388,14 @@ func (s *PBService) validateImprovingSubmission(ctx context.Context, guildID, ca
 
 // abandonSubmission closes a submission that could not be fully set up, so
 // it never lingers as pending, and removes any proof already uploaded for it.
-func (s *PBService) abandonSubmission(ctx context.Context, submissionID int64) {
+func (s *Service) abandonSubmission(ctx context.Context, submissionID int64) {
 	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, time.Now().UTC()); err != nil && s.logger != nil {
 		s.logger.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
 	}
 	s.rollbackUploadedProof(ctx, submissionID)
 }
 
-func (s *PBService) rollbackUploadedProof(ctx context.Context, submissionID int64) {
+func (s *Service) rollbackUploadedProof(ctx context.Context, submissionID int64) {
 	if s.proofStore == nil {
 		return
 	}
@@ -383,7 +406,7 @@ func (s *PBService) rollbackUploadedProof(ctx context.Context, submissionID int6
 
 // HandleRejection rejects the pending submission behind proofMessageID and
 // deletes its stored proof.
-func (s *PBService) HandleRejection(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*database.PBSubmission, error) {
+func (s *Service) HandleRejection(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*database.PBSubmission, error) {
 	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err

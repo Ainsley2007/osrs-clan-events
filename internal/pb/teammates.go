@@ -1,4 +1,4 @@
-package services
+package pb
 
 import (
 	"strings"

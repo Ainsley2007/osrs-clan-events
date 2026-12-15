@@ -1,4 +1,6 @@
-package services
+// Package donation records clan bank donations and spending and computes
+// the balance and donor ranking.
+package donation
 
 import (
 	"context"
@@ -9,10 +11,23 @@ import (
 	"osrs-events/internal/database"
 )
 
-// DonationService records clan bank donations and spending and computes
+// Store is the storage Service needs.
+type Store interface {
+	SaveDonation(ctx context.Context, donation *database.Donation) error
+	DonationsByGuild(ctx context.Context, guildID string) ([]*database.Donation, error)
+	SaveDonationSpending(ctx context.Context, spending *database.DonationSpending) error
+	TotalSpent(ctx context.Context, guildID string) (int64, error)
+}
+
+// Logger is the logging Service needs.
+type Logger interface {
+	Printf(format string, v ...any)
+}
+
+// Service records clan bank donations and spending and computes
 // the balance and donor ranking.
-type DonationService struct {
-	store  DonationStore
+type Service struct {
+	store  Store
 	names  UserNamer
 	logger Logger
 }
@@ -22,17 +37,17 @@ type UserNamer interface {
 	UserName(discordUserID string) (string, error)
 }
 
-// NewDonationService returns a DonationService.
-func NewDonationService(store DonationStore, names UserNamer, logger Logger) *DonationService {
-	return &DonationService{
+// NewService returns a Service.
+func NewService(store Store, names UserNamer, logger Logger) *Service {
+	return &Service{
 		store:  store,
 		names:  names,
 		logger: logger,
 	}
 }
 
-// DonationLeaderboardEntry is one row of the donation leaderboard.
-type DonationLeaderboardEntry struct {
+// LeaderboardEntry is one row of the donation leaderboard.
+type LeaderboardEntry struct {
 	DiscordID   string
 	DiscordName string
 	TotalAmount int64
@@ -48,7 +63,7 @@ type FundsSummary struct {
 }
 
 // AddDonation records a donation by userID.
-func (s *DonationService) AddDonation(ctx context.Context, guildID, userID string, amountGP int64, createdBy string) error {
+func (s *Service) AddDonation(ctx context.Context, guildID, userID string, amountGP int64, createdBy string) error {
 	if amountGP <= 0 {
 		return fmt.Errorf("donation amount must be positive")
 	}
@@ -65,7 +80,7 @@ func (s *DonationService) AddDonation(ctx context.Context, guildID, userID strin
 }
 
 // UseFunds records money spent from the clan bank.
-func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP int64, description string, createdBy string) error {
+func (s *Service) UseFunds(ctx context.Context, guildID string, amountGP int64, description string, createdBy string) error {
 	if amountGP <= 0 {
 		return fmt.Errorf("amount must be positive")
 	}
@@ -91,7 +106,7 @@ func (s *DonationService) UseFunds(ctx context.Context, guildID string, amountGP
 }
 
 // FundsSummary returns the guild's clan bank balance.
-func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
+func (s *Service) FundsSummary(ctx context.Context, guildID string) (*FundsSummary, error) {
 	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("get donations: %w", err)
@@ -115,7 +130,7 @@ func (s *DonationService) FundsSummary(ctx context.Context, guildID string) (*Fu
 }
 
 // DonationLeaderboard returns donors ranked by total donated.
-func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID string) ([]DonationLeaderboardEntry, error) {
+func (s *Service) DonationLeaderboard(ctx context.Context, guildID string) ([]LeaderboardEntry, error) {
 	donations, err := s.store.DonationsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("get donations: %w", err)
@@ -126,7 +141,7 @@ func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID strin
 		userTotals[d.DiscordUserID] += d.Amount
 	}
 
-	entries := make([]DonationLeaderboardEntry, 0, len(userTotals))
+	entries := make([]LeaderboardEntry, 0, len(userTotals))
 	for userID, total := range userTotals {
 		if total <= 0 {
 			continue
@@ -137,7 +152,7 @@ func (s *DonationService) DonationLeaderboard(ctx context.Context, guildID strin
 			discordName = name
 		}
 
-		entries = append(entries, DonationLeaderboardEntry{
+		entries = append(entries, LeaderboardEntry{
 			DiscordID:   userID,
 			DiscordName: discordName,
 			TotalAmount: total,

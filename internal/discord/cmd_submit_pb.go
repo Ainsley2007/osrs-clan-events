@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -97,7 +97,7 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 
 	ctx, cancel := cmdContext()
 	defer cancel()
-	submission, category, err := b.pbService.SubmitPB(ctx, &services.PBSubmissionInput{
+	submission, category, err := b.pbService.SubmitPB(ctx, &pb.SubmissionInput{
 		GuildID:       i.GuildID,
 		CategorySlug:  categoryOpt.StringValue(),
 		DiscordUserID: userID,

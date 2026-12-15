@@ -11,7 +11,7 @@ import (
 
 // TestNoDiscordImports keeps business logic independent of Discord. Anything
 // that builds embeds or calls the Discord API belongs in package discord,
-// reached from here through a small interface (see PBProofQueue).
+// reached from here through a small interface (see pb.ProofQueue).
 func TestNoDiscordImports(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

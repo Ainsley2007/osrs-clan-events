@@ -7,8 +7,10 @@ import (
 	"sync"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/donation"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/scheduler"
 	"osrs-events/internal/services"
@@ -27,9 +29,9 @@ type Bot struct {
 	snapshotService    *services.SnapshotService
 	leaderboardService *eventBoard
 	participantService *services.ParticipantService
-	donationService    *services.DonationService
+	donationService    *donation.Service
 	donationBoard      *donationBoard
-	pbService          *services.PBService
+	pbService          *pb.Service
 	pbBoard            *pbBoard
 	statsService       *services.StatsService
 	handlers           map[string]Command
@@ -57,9 +59,9 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	guildService := services.NewGuildService(store)
 	accountService := services.NewAccountService(store, snapshotService, leaderboardService, logger)
 	participantService := services.NewParticipantService(store)
-	donationService := services.NewDonationService(store, sessionUserNames{session: dg}, logger)
+	donationService := donation.NewService(store, sessionUserNames{session: dg}, logger)
 	pbBoard := newPBBoard(store, dg, logger)
-	pbService := services.NewPBService(store, proofStore, pbBoard, logger)
+	pbService := pb.NewService(store, proofStore, pbBoard, logger)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
 	statsService := services.NewStatsService(store)
 

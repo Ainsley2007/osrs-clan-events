@@ -43,13 +43,15 @@ type SnapshotService interface {
 	ValidateRolloverCommitReadiness(ctx context.Context, expiringEvents []*database.Event, guildID string) error
 }
 
-// LeaderboardService is the part of services.LeaderboardService the scheduler uses.
+// LeaderboardService redraws the BOTW and SOTW leaderboards; package discord
+// implements it.
 type LeaderboardService interface {
 	UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
 	UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
 }
 
-// InitializerService is the part of services.InitializerService the scheduler uses.
+// InitializerService renames a guild's event categories; package discord
+// implements it.
 type InitializerService interface {
 	RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error
 }

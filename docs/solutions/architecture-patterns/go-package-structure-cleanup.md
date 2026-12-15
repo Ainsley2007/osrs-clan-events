@@ -35,7 +35,7 @@ The bot had grown a wide public `Bot` API, handlers calling `database.Store` dir
 |-------|----------------|------------|
 | `cmd/` | Wire dependencies, start/stop | Reach into bot internals |
 | `internal/discord` | Handlers, session, notifier impl, everything posted to Discord (`pbBoard`, `eventBoard`, `donationBoard`, `guildInitializer`) | Query DB directly from handlers |
-| `internal/services` | Business logic + narrow store interfaces | Import `internal/discord` or `discordgo` (enforced by `TestNoDiscordImports`); reach Discord through small interfaces such as `PBProofQueue` |
+| `internal/services`, `internal/pb`, `internal/donation` | Business logic + narrow store interfaces (competition, PBs, donations) | Import `internal/discord` or `discordgo` (enforced by `TestNoDiscordImports` in each); reach Discord through small interfaces such as `pb.ProofQueue` |
 | `internal/scheduler` | Background jobs | Import `internal/discord` (use `Notifier` interface) |
 
 ### Bot wiring
