@@ -90,12 +90,6 @@ type mockCompletionEvents struct {
 	commitCount       int
 }
 
-func (m *mockCompletionEvents) CompleteEvent(context.Context, *database.Event) error {
-	return nil
-}
-func (m *mockCompletionEvents) CompleteEventWithoutSnapshotUpdate(context.Context, *database.Event) error {
-	return nil
-}
 func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error) {
 	if m.prepareRolloverFn != nil {
 		return m.prepareRolloverFn(ctx, guildID, eventType, startTime)
