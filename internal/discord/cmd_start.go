@@ -75,11 +75,9 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 
 	sotwResult, err := b.eventService.StartSOTW(ctx, i.GuildID, startTime)
 	if err != nil {
+		// StartSOTW cleans up its own event; undo the BOTW so both start together.
 		if abortErr := b.eventService.AbortStartedEvent(ctx, botwResult.Event); abortErr != nil {
 			log.Printf("Failed to roll back BOTW after SOTW start failed: %v", abortErr)
-		}
-		if abortErr := b.eventService.AbortActiveEventIfPresent(ctx, i.GuildID, database.EventTypeSOTW); abortErr != nil {
-			log.Printf("Failed to roll back partial SOTW after start failed: %v", abortErr)
 		}
 		editDeferredWithError(s, i.Interaction, fmt.Errorf("start SOTW: %w", err))
 		return
