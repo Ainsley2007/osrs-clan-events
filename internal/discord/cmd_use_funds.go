@@ -82,7 +82,7 @@ func (b *Bot) handleUseFunds(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Used `%s` from clan fund%s.", formatAmountM(amountGP), descText))
 
-	if err := b.donationService.UpdateLeaderboard(ctx, i.GuildID); err != nil {
+	if err := b.donationBoard.UpdateLeaderboard(ctx, i.GuildID); err != nil {
 		// Log error but don't fail the command
 		b.logger.Printf("Failed to update donation leaderboard: %v", err)
 	}

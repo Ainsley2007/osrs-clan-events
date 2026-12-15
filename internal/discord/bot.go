@@ -22,12 +22,13 @@ type Bot struct {
 	session            *discordgo.Session
 	guildService       *services.GuildService
 	accountService     *services.AccountService
-	initializerService *services.InitializerService
+	initializerService *guildInitializer
 	eventService       *services.EventService
 	snapshotService    *services.SnapshotService
-	leaderboardService *services.LeaderboardService
+	leaderboardService *eventBoard
 	participantService *services.ParticipantService
 	donationService    *services.DonationService
+	donationBoard      *donationBoard
 	pbService          *services.PBService
 	pbBoard            *pbBoard
 	statsService       *services.StatsService
@@ -51,15 +52,15 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	}
 	snapshotService := services.NewSnapshotService(store, osrsClient, logger)
 	eventService := services.NewEventService(store, snapshotService, firebaseClient, logger)
-	leaderboardService := services.NewLeaderboardService(store, dg, logger)
+	leaderboardService := newEventBoard(store, dg, logger)
 
 	guildService := services.NewGuildService(store)
 	accountService := services.NewAccountService(store, snapshotService, leaderboardService, logger)
 	participantService := services.NewParticipantService(store)
-	donationService := services.NewDonationService(store, dg, logger)
+	donationService := services.NewDonationService(store, sessionUserNames{session: dg}, logger)
 	pbBoard := newPBBoard(store, dg, logger)
 	pbService := services.NewPBService(store, proofStore, pbBoard, logger)
-	initializerService := services.NewInitializerService(dg, store, leaderboardService, pbBoard)
+	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
 	statsService := services.NewStatsService(store)
 
 	bot := &Bot{
@@ -72,6 +73,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		leaderboardService: leaderboardService,
 		participantService: participantService,
 		donationService:    donationService,
+		donationBoard:      newDonationBoard(donationService, store, dg),
 		pbService:          pbService,
 		pbBoard:            pbBoard,
 		statsService:       statsService,

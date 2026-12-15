@@ -1,77 +1,55 @@
-package services
+package discord
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-// LeaderboardService renders the weekly and overall BOTW and SOTW leaderboards.
-type LeaderboardService struct {
-	store   LeaderboardStore
+// eventBoard renders the weekly and overall BOTW and SOTW leaderboards.
+type eventBoard struct {
+	store   eventBoardStore
 	session *discordgo.Session
-	logger  Logger
+	logger  services.Logger
 }
 
-// NewLeaderboardService returns a LeaderboardService.
-func NewLeaderboardService(store LeaderboardStore, session *discordgo.Session, logger Logger) *LeaderboardService {
-	return &LeaderboardService{
+// newEventBoard returns a eventBoard.
+func newEventBoard(store eventBoardStore, session *discordgo.Session, logger services.Logger) *eventBoard {
+	return &eventBoard{
 		store:   store,
 		session: session,
 		logger:  logger,
 	}
 }
 
-// formatNumber formats an integer with thousand separators (commas)
-func formatNumber(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	if len(s) <= 3 {
-		return s
-	}
-	var result strings.Builder
-	for i, r := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			result.WriteRune(',')
-		}
-		result.WriteRune(r)
-	}
-	return result.String()
-}
-
-// formatAmountM formats a donation/fund amount (actual GP) with "m" suffix, e.g. 1500000 → "1.5m", 100000000 → "100m"
-func formatAmountM(gp int64) string {
-	millions := float64(gp) / 1_000_000
-	return fmt.Sprintf("%gm", millions)
-}
-
-// LeaderboardEntry is one participant's row on a leaderboard.
-type LeaderboardEntry struct {
+// leaderboardEntry is one participant's row on a leaderboard.
+type leaderboardEntry struct {
 	DiscordID    string
 	DiscordName  string
-	Accounts     []AccountContribution
+	Accounts     []accountContribution
 	AccountCount int // used by overall leaderboard (lightweight, no account data)
 	TotalGain    int64
 	TotalPoints  int
 	CurrentRank  int
 }
 
-// AccountContribution is one account's share of a participant's gain.
-type AccountContribution struct {
+// accountContribution is one account's share of a participant's gain.
+type accountContribution struct {
 	RSN  string
 	Gain int64
 }
 
 // UpdateWeeklyLeaderboard redraws the leaderboard for the running event of
 // the given type.
-func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
+func (s *eventBoard) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("get guild: %w", err)
@@ -109,7 +87,7 @@ func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildI
 }
 
 // RefreshLeaderboards redraws all four leaderboards, logging any failures.
-func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID string) {
+func (s *eventBoard) RefreshLeaderboards(ctx context.Context, guildID string) {
 	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
 		s.logger.Printf("Failed to update BOTW weekly leaderboard: %v", err)
 	}
@@ -126,7 +104,7 @@ func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID st
 
 // UpdateOverallLeaderboard redraws the all-time points leaderboard for the
 // given event type.
-func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
+func (s *eventBoard) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("get guild: %w", err)
@@ -158,13 +136,13 @@ func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guild
 	return nil
 }
 
-func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
+func (s *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
 	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
 	if err != nil {
 		return nil, fmt.Errorf("get snapshots: %w", err)
 	}
 
-	userMap := make(map[string]*LeaderboardEntry)
+	userMap := make(map[string]*leaderboardEntry)
 	for _, swa := range snapshotsWithAccounts {
 		gain := swa.Snapshot.CurrentValue - swa.Snapshot.StartValue
 		if gain < 0 {
@@ -173,21 +151,21 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 
 		discordID := swa.Account.DiscordUserID
 		if _, exists := userMap[discordID]; !exists {
-			userMap[discordID] = &LeaderboardEntry{
+			userMap[discordID] = &leaderboardEntry{
 				DiscordID: discordID,
-				Accounts:  []AccountContribution{},
+				Accounts:  []accountContribution{},
 			}
 		}
 
 		entry := userMap[discordID]
-		entry.Accounts = append(entry.Accounts, AccountContribution{
+		entry.Accounts = append(entry.Accounts, accountContribution{
 			RSN:  swa.Account.RSN,
 			Gain: gain,
 		})
 		entry.TotalGain += gain
 	}
 
-	entries := make([]LeaderboardEntry, 0, len(userMap))
+	entries := make([]leaderboardEntry, 0, len(userMap))
 	for _, entry := range userMap {
 		if event.Type == database.EventTypeBOTW {
 			if entry.TotalGain < int64(event.ThresholdKC) {
@@ -364,7 +342,7 @@ func buildBossDisplayName(event *database.Event) string {
 	return strings.Join(bossesToTrack, " + ")
 }
 
-func assignRanks(entries []LeaderboardEntry) {
+func assignRanks(entries []leaderboardEntry) {
 	currentRank := 1
 	for i := range entries {
 		if i > 0 && entries[i].TotalPoints != entries[i-1].TotalPoints {
@@ -375,19 +353,19 @@ func assignRanks(entries []LeaderboardEntry) {
 }
 
 // formatOverallEntryLine builds the main line for the overall leaderboard (points only).
-func formatOverallEntryLine(rankPrefix string, entry LeaderboardEntry) string {
+func formatOverallEntryLine(rankPrefix string, entry leaderboardEntry) string {
 	return fmt.Sprintf("%s <@%s> - points: `%s`", rankPrefix, entry.DiscordID, formatNumber(int64(entry.TotalPoints)))
 }
 
 // formatOverallEntryGainedLine returns a second line for SOTW showing total XP gained (finished events only), or empty string.
-func formatOverallEntryGainedLine(entry LeaderboardEntry, eventType database.EventType) string {
+func formatOverallEntryGainedLine(entry leaderboardEntry, eventType database.EventType) string {
 	if eventType != database.EventTypeSOTW || entry.TotalGain <= 0 {
 		return ""
 	}
 	return fmt.Sprintf("   ▸ *%s total XP gained*", formatNumber(entry.TotalGain))
 }
 
-func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType database.EventType) (*discordgo.MessageEmbed, error) {
+func (s *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType database.EventType) (*discordgo.MessageEmbed, error) {
 	participants, err := s.store.ParticipantsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("get participants: %w", err)
@@ -398,7 +376,7 @@ func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, g
 		return nil, fmt.Errorf("get total gained by participant: %w", err)
 	}
 
-	entries := make([]LeaderboardEntry, 0, len(participants))
+	entries := make([]leaderboardEntry, 0, len(participants))
 	for _, p := range participants {
 		var totalPoints int
 		if eventType == database.EventTypeBOTW {
@@ -419,7 +397,7 @@ func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, g
 			discordName = user.Username
 		}
 
-		entries = append(entries, LeaderboardEntry{
+		entries = append(entries, leaderboardEntry{
 			DiscordID:    p.DiscordUserID,
 			DiscordName:  discordName,
 			TotalPoints:  totalPoints,
@@ -492,4 +470,16 @@ func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, g
 		Description: description.String(),
 		Color:       color,
 	}, nil
+}
+
+// eventBoardStore is the minimal persistence interface for leaderboard workflows.
+type eventBoardStore interface {
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
+	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
+	AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
+	CountActiveAccountsByDiscordID(ctx context.Context, discordUserID string) (int, error)
+	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
+	ParticipantsByGuild(ctx context.Context, guildID string) ([]*database.Participant, error)
+	TotalGainedByParticipant(ctx context.Context, guildID string, eventType database.EventType) (map[string]int64, error)
 }

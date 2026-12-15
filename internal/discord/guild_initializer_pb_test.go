@@ -1,4 +1,4 @@
-package services
+package discord
 
 import (
 	"context"
@@ -51,7 +51,7 @@ func TestEnsurePBLeaderboardMessages_GlobalRebuildWhenGroupStateMissing(t *testi
 		},
 	}
 	pb := &mockPBBundleRefresher{}
-	initializer := &InitializerService{
+	initializer := &guildInitializer{
 		store:     store,
 		pbService: pb,
 	}
