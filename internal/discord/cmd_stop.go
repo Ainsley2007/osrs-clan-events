@@ -66,7 +66,7 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	}
 
 	// Do heavy work asynchronously (completing events, leaderboard updates, logging)
-	goSafe("stop", func() {
+	b.wg.Go(func() {
 		ctx, cancel := cmdContext()
 		defer cancel()
 		var botwPointsAwarded, sotwPointsAwarded int

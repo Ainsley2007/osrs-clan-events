@@ -49,13 +49,13 @@ type accountContribution struct {
 
 // UpdateWeeklyLeaderboard redraws the leaderboard for the running event of
 // the given type.
-func (s *eventBoard) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
-	guild, err := s.store.Guild(ctx, guildID)
+func (b *eventBoard) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
+	guild, err := b.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("get guild: %w", err)
 	}
 
-	event, err := s.store.ActiveEvent(ctx, guildID, eventType)
+	event, err := b.store.ActiveEvent(ctx, guildID, eventType)
 	if err != nil {
 		return fmt.Errorf("no active event found: %w", err)
 	}
@@ -73,12 +73,12 @@ func (s *eventBoard) UpdateWeeklyLeaderboard(ctx context.Context, guildID string
 		return fmt.Errorf("channel or message ID not set for %s", eventType)
 	}
 
-	embed, err := s.buildWeeklyLeaderboardEmbed(ctx, event)
+	embed, err := b.buildWeeklyLeaderboardEmbed(ctx, event)
 	if err != nil {
 		return fmt.Errorf("build leaderboard embed: %w", err)
 	}
 
-	_, err = s.session.ChannelMessageEditEmbed(channelID, messageID, embed)
+	_, err = b.session.ChannelMessageEditEmbed(channelID, messageID, embed)
 	if err != nil {
 		return fmt.Errorf("update leaderboard message: %w", err)
 	}
@@ -87,25 +87,25 @@ func (s *eventBoard) UpdateWeeklyLeaderboard(ctx context.Context, guildID string
 }
 
 // RefreshLeaderboards redraws all four leaderboards, logging any failures.
-func (s *eventBoard) RefreshLeaderboards(ctx context.Context, guildID string) {
-	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
-		s.logger.Printf("Failed to update BOTW weekly leaderboard: %v", err)
+func (b *eventBoard) RefreshLeaderboards(ctx context.Context, guildID string) {
+	if err := b.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
+		b.logger.Printf("Failed to update BOTW weekly leaderboard: %v", err)
 	}
-	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
-		s.logger.Printf("Failed to update SOTW weekly leaderboard: %v", err)
+	if err := b.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
+		b.logger.Printf("Failed to update SOTW weekly leaderboard: %v", err)
 	}
-	if err := s.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
-		s.logger.Printf("Failed to update BOTW overall leaderboard: %v", err)
+	if err := b.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
+		b.logger.Printf("Failed to update BOTW overall leaderboard: %v", err)
 	}
-	if err := s.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
-		s.logger.Printf("Failed to update SOTW overall leaderboard: %v", err)
+	if err := b.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
+		b.logger.Printf("Failed to update SOTW overall leaderboard: %v", err)
 	}
 }
 
 // UpdateOverallLeaderboard redraws the all-time points leaderboard for the
 // given event type.
-func (s *eventBoard) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
-	guild, err := s.store.Guild(ctx, guildID)
+func (b *eventBoard) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
+	guild, err := b.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("get guild: %w", err)
 	}
@@ -123,12 +123,12 @@ func (s *eventBoard) UpdateOverallLeaderboard(ctx context.Context, guildID strin
 		return fmt.Errorf("channel or message ID not set for %s overall", eventType)
 	}
 
-	embed, err := s.buildOverallLeaderboardEmbed(ctx, guildID, eventType)
+	embed, err := b.buildOverallLeaderboardEmbed(ctx, guildID, eventType)
 	if err != nil {
 		return fmt.Errorf("build overall leaderboard embed: %w", err)
 	}
 
-	_, err = s.session.ChannelMessageEditEmbed(channelID, messageID, embed)
+	_, err = b.session.ChannelMessageEditEmbed(channelID, messageID, embed)
 	if err != nil {
 		return fmt.Errorf("update overall leaderboard message: %w", err)
 	}
@@ -136,8 +136,8 @@ func (s *eventBoard) UpdateOverallLeaderboard(ctx context.Context, guildID strin
 	return nil
 }
 
-func (s *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
-	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
+func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
+	snapshotsWithAccounts, err := b.store.SnapshotsWithAccounts(ctx, event.ID)
 	if err != nil {
 		return nil, fmt.Errorf("get snapshots: %w", err)
 	}
@@ -183,7 +183,7 @@ func (s *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 			entry.TotalPoints = int(float64(entry.TotalGain) * event.PointsPerXP)
 		}
 
-		user, err := s.session.User(entry.DiscordID)
+		user, err := b.session.User(entry.DiscordID)
 		if err != nil {
 			entry.DiscordName = "Unknown User"
 		} else {
@@ -365,13 +365,13 @@ func formatOverallEntryGainedLine(entry leaderboardEntry, eventType database.Eve
 	return fmt.Sprintf("   ▸ *%s total XP gained*", formatNumber(entry.TotalGain))
 }
 
-func (s *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType database.EventType) (*discordgo.MessageEmbed, error) {
-	participants, err := s.store.ParticipantsByGuild(ctx, guildID)
+func (b *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType database.EventType) (*discordgo.MessageEmbed, error) {
+	participants, err := b.store.ParticipantsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("get participants: %w", err)
 	}
 
-	totalGained, err := s.store.TotalGainedByParticipant(ctx, guildID, eventType)
+	totalGained, err := b.store.TotalGainedByParticipant(ctx, guildID, eventType)
 	if err != nil {
 		return nil, fmt.Errorf("get total gained by participant: %w", err)
 	}
@@ -388,10 +388,10 @@ func (s *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID s
 			continue
 		}
 
-		accountCount, _ := s.store.CountActiveAccountsByDiscordID(ctx, p.DiscordUserID)
+		accountCount, _ := b.store.CountActiveAccountsByDiscordID(ctx, p.DiscordUserID)
 		gained := totalGained[p.DiscordUserID]
 
-		user, err := s.session.User(p.DiscordUserID)
+		user, err := b.session.User(p.DiscordUserID)
 		discordName := "Unknown User"
 		if err == nil {
 			discordName = user.Username

@@ -43,8 +43,8 @@ func newDonationBoard(donations *donation.Service, store donationBoardStore, ses
 
 // CreateOrUpdateLeaderboard posts the donation leaderboard, or edits the
 // existing message if there is one.
-func (s *donationBoard) CreateOrUpdateLeaderboard(ctx context.Context, guildID string) error {
-	guild, err := s.store.Guild(ctx, guildID)
+func (b *donationBoard) CreateOrUpdateLeaderboard(ctx context.Context, guildID string) error {
+	guild, err := b.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("get guild: %w", err)
 	}
@@ -53,21 +53,21 @@ func (s *donationBoard) CreateOrUpdateLeaderboard(ctx context.Context, guildID s
 		return fmt.Errorf("donation channel not set")
 	}
 
-	embed, err := s.buildDonationLeaderboardEmbed(ctx, guildID)
+	embed, err := b.buildDonationLeaderboardEmbed(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("build leaderboard embed: %w", err)
 	}
 
 	if guild.DonationMsgID == "" {
-		msg, err := s.session.ChannelMessageSendEmbed(guild.DonationChannelID, embed)
+		msg, err := b.session.ChannelMessageSendEmbed(guild.DonationChannelID, embed)
 		if err != nil {
 			return fmt.Errorf("create leaderboard message: %w", err)
 		}
-		if err := s.store.UpdateDonationMessageID(ctx, guildID, msg.ID); err != nil {
+		if err := b.store.UpdateDonationMessageID(ctx, guildID, msg.ID); err != nil {
 			return fmt.Errorf("save message ID: %w", err)
 		}
 	} else {
-		_, err = s.session.ChannelMessageEditEmbed(guild.DonationChannelID, guild.DonationMsgID, embed)
+		_, err = b.session.ChannelMessageEditEmbed(guild.DonationChannelID, guild.DonationMsgID, embed)
 		if err != nil {
 			return fmt.Errorf("update leaderboard message: %w", err)
 		}
@@ -77,17 +77,17 @@ func (s *donationBoard) CreateOrUpdateLeaderboard(ctx context.Context, guildID s
 }
 
 // UpdateLeaderboard is an alias for CreateOrUpdateLeaderboard.
-func (s *donationBoard) UpdateLeaderboard(ctx context.Context, guildID string) error {
-	return s.CreateOrUpdateLeaderboard(ctx, guildID)
+func (b *donationBoard) UpdateLeaderboard(ctx context.Context, guildID string) error {
+	return b.CreateOrUpdateLeaderboard(ctx, guildID)
 }
 
-func (s *donationBoard) buildDonationLeaderboardEmbed(ctx context.Context, guildID string) (*discordgo.MessageEmbed, error) {
-	entries, err := s.donations.DonationLeaderboard(ctx, guildID)
+func (b *donationBoard) buildDonationLeaderboardEmbed(ctx context.Context, guildID string) (*discordgo.MessageEmbed, error) {
+	entries, err := b.donations.DonationLeaderboard(ctx, guildID)
 	if err != nil {
 		return nil, err
 	}
 
-	summary, err := s.donations.FundsSummary(ctx, guildID)
+	summary, err := b.donations.FundsSummary(ctx, guildID)
 	if err != nil {
 		return nil, err
 	}

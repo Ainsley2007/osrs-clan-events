@@ -65,7 +65,7 @@ func (b *Bot) renameCommand() Command {
 				return
 			}
 
-			goSafe("rename-account", func() {
+			b.wg.Go(func() {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.RenameAccount(ctx, targetUser, i.GuildID, currentRSN, newRSN); err != nil {

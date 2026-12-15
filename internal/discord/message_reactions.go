@@ -31,11 +31,11 @@ func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageR
 	userID := event.UserID
 
 	if emoji == pb.RejectEmoji {
-		goSafe("pb-reject", func() { b.runPBRejectionFollowUp(s, guildID, channelID, messageID, userID) })
+		b.wg.Go(func() { b.runPBRejectionFollowUp(s, guildID, channelID, messageID, userID) })
 		return
 	}
 
-	goSafe("pb-approve", func() { b.runPBApprovalFollowUp(guildID, channelID, messageID, userID) })
+	b.wg.Go(func() { b.runPBApprovalFollowUp(guildID, channelID, messageID, userID) })
 }
 
 func (b *Bot) runPBApprovalFollowUp(guildID, channelID, messageID, userID string) {

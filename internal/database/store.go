@@ -1,5 +1,12 @@
 // Package database stores the bot's state in SQLite: guilds, accounts,
 // events, snapshots, points, PB submissions and records, and donations.
+//
+// The package uses the "sqlite" database/sql driver but does not register
+// it. Programs must link one in, normally with
+//
+//	import _ "modernc.org/sqlite"
+//
+// in package main.
 package database
 
 import (

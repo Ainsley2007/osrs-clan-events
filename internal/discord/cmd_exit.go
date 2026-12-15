@@ -40,7 +40,7 @@ func (b *Bot) exitCommand() Command {
 				return
 			}
 
-			goSafe("exit-competition", func() {
+			b.wg.Go(func() {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.ExitCompetition(ctx, targetUser, i.GuildID); err != nil {

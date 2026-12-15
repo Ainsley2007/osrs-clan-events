@@ -27,7 +27,7 @@ const submissionRulesEmbedDescription = "**1.** All submissions must be posted u
 	"**6.** Evidence must include everything needed to validate the run. For group bosses or raids, show the time and a clear view or list of participants.\n\n" +
 	"**7.** All submissions must include your RSN and be a full-screen picture, especially for team submissions."
 
-func (s *pbBoard) buildSubmissionRulesEmbed() *discordgo.MessageEmbed {
+func (b *pbBoard) buildSubmissionRulesEmbed() *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{
 		Title:       "Submission Rules",
 		Description: submissionRulesEmbedDescription,

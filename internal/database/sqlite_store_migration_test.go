@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"database/sql"
-
-	_ "modernc.org/sqlite"
 )
 
 func TestNewSQLiteStore_MigratesLegacyPBCategoriesSchema(t *testing.T) {

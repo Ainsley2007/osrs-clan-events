@@ -19,6 +19,8 @@ import (
 	"osrs-events/internal/logging"
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/proofstorage"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" driver used by database
 )
 
 func main() {
