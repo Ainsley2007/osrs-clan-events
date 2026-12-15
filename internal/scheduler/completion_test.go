@@ -170,7 +170,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOnTransientFailure(t *tes
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (transient failure should skip rollover)", snapshot.calcCount)
@@ -195,7 +195,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOn5xx(t *testing.T) {
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (5xx should skip rollover)", snapshot.calcCount)
@@ -221,7 +221,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverWhenAllAccounts404(t *tes
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (404 for all accounts should skip rollover)", snapshot.calcCount)
@@ -250,7 +250,7 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenOnlySome404(t *testing.T) 
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 1 (>50%% success with partial 404 should proceed)", snapshot.calcCount)
@@ -285,7 +285,7 @@ func TestProcessEventCompletionsForEvents_DefersWhenTooFew404Successes(t *testin
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (1/50 success is likely API flake)", snapshot.calcCount)
@@ -313,7 +313,7 @@ func TestProcessEventCompletionsForEvents_DefersWhenExactlyHalf404(t *testing.T)
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (50%% success is not enough)", snapshot.calcCount)
@@ -333,7 +333,7 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenNoFailures(t *testing.T) {
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 1", snapshot.calcCount)
@@ -361,7 +361,7 @@ func TestProcessEventCompletionsForEvents_404UsesMissingAccountNotifications(t *
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
 
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if store.upsert404Count != 1 {
 		t.Errorf("UpsertMissingAccountNotificationFailure called %d times, want 1", store.upsert404Count)
@@ -382,7 +382,7 @@ func TestRolloverGuild_PhaseAFailureCausesNoDeactivateOrPoints(t *testing.T) {
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 		{ID: 2, GuildID: "g1", Type: "sotw", EndTime: time.Now().Add(-time.Hour)},
 	}
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (Phase A failure must prevent any Phase B mutation)", snapshot.calcCount)
@@ -402,7 +402,7 @@ func TestRolloverGuild_TwoExpiredEventsForOneGuildBothRollover(t *testing.T) {
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 		{ID: 2, GuildID: "g1", Type: "sotw", EndTime: time.Now().Add(-time.Hour)},
 	}
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 2 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 2 (one per event)", snapshot.calcCount)
@@ -435,11 +435,11 @@ func TestProcessEventCompletionsForEvents_PerGuildIsolation(t *testing.T) {
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 		{ID: 2, GuildID: "g2", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 	}
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	for _, id := range store.deactivatedIDs {
 		if id == 1 {
-			t.Errorf("event 1 (guild g1, transient failure) was deactivated - it should have been deferred")
+			t.Error("event 1 (guild g1, transient failure) was deactivated, want its rollover deferred")
 		}
 	}
 	deactivatedG2 := false
@@ -449,7 +449,7 @@ func TestProcessEventCompletionsForEvents_PerGuildIsolation(t *testing.T) {
 		}
 	}
 	if !deactivatedG2 {
-		t.Errorf("event 2 (guild g2, no failures) was not deactivated - it should have rolled over")
+		t.Error("event 2 (guild g2, no failures) is still active, want it rolled over")
 	}
 }
 
@@ -479,7 +479,7 @@ func TestRolloverGuild_CommitFailureAbortsBeforeSecondEvent(t *testing.T) {
 		{ID: 1, GuildID: "g1", Type: "botw", EndTime: time.Now().Add(-time.Hour)},
 		{ID: 2, GuildID: "g1", Type: "sotw", EndTime: time.Now().Add(-time.Hour)},
 	}
-	s.processEventCompletionsForEvents(context.Background(), events)
+	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
 		t.Errorf("CalculateAndAwardPoints called %d times, want 1 (abort after first commit failure)", snapshot.calcCount)

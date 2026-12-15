@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 
@@ -44,14 +43,14 @@ func TestNewSQLiteStore_MigratesLegacyPBCategoriesSchema(t *testing.T) {
 	}
 	defer store.Close()
 
-	categories, err := store.ActivePBCategories(context.Background())
+	categories, err := store.ActivePBCategories(t.Context())
 	if err != nil {
 		t.Fatalf("ActivePBCategories: %v", err)
 	}
 	if len(categories) == 0 {
-		t.Fatalf("expected seeded categories after migration")
+		t.Fatal("ActivePBCategories() after migration returned no categories, want the seeds")
 	}
 	if categories[0].GroupName != "Minigames" {
-		t.Fatalf("expected Minigames group, got %q", categories[0].GroupName)
+		t.Errorf("ActivePBCategories()[0].GroupName = %q, want %q", categories[0].GroupName, "Minigames")
 	}
 }

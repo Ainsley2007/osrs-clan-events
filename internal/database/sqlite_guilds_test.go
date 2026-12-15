@@ -1,16 +1,15 @@
 package database
 
 import (
-	"context"
 	"testing"
 	"time"
 )
 
 func TestDeleteGuildRemovesEvents(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 
@@ -29,7 +28,7 @@ func TestDeleteGuildRemovesEvents(t *testing.T) {
 	}
 
 	if err := store.DeleteGuild(ctx, guildID); err != nil {
-		t.Fatalf("delete guild: %v", err)
+		t.Fatalf("DeleteGuild() error = %v", err)
 	}
 
 	events, err := store.AllActiveEvents(ctx)
@@ -38,16 +37,16 @@ func TestDeleteGuildRemovesEvents(t *testing.T) {
 	}
 	for _, e := range events {
 		if e.GuildID == guildID {
-			t.Fatalf("expected no events for deleted guild, found event %d", e.ID)
+			t.Errorf("AllActiveEvents() after DeleteGuild(%q) returned event %d of that guild, want none", guildID, e.ID)
 		}
 	}
 }
 
 func TestPurgeOrphanedEvents(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 	sqliteStore := store
@@ -78,10 +77,10 @@ func TestPurgeOrphanedEvents(t *testing.T) {
 
 	n, err := store.PurgeOrphanedEvents(ctx)
 	if err != nil {
-		t.Fatalf("purge orphaned events: %v", err)
+		t.Fatalf("PurgeOrphanedEvents() error = %v", err)
 	}
 	if n != 1 {
-		t.Fatalf("expected 1 orphaned guild purged, got %d", n)
+		t.Errorf("PurgeOrphanedEvents() = %d, want 1", n)
 	}
 
 	events, err := store.AllActiveEvents(ctx)
@@ -89,6 +88,6 @@ func TestPurgeOrphanedEvents(t *testing.T) {
 		t.Fatalf("get active events: %v", err)
 	}
 	if len(events) != 0 {
-		t.Fatalf("expected no active events after purge, got %d", len(events))
+		t.Errorf("AllActiveEvents() after purge returned %d events, want 0", len(events))
 	}
 }

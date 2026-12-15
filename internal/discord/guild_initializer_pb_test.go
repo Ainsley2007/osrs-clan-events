@@ -56,20 +56,20 @@ func TestEnsurePBLeaderboardMessages_GlobalRebuildWhenGroupStateMissing(t *testi
 		pbService: refresher,
 	}
 
-	modified, err := initializer.ensurePBLeaderboardMessages(context.Background(), &database.Guild{
+	modified, err := initializer.ensurePBLeaderboardMessages(t.Context(), &database.Guild{
 		GuildID:                "g1",
 		PBLeaderboardChannelID: "channel-1",
 	})
 	if err != nil {
-		t.Fatalf("ensurePBLeaderboardMessages returned error: %v", err)
+		t.Fatalf("ensurePBLeaderboardMessages() error = %v", err)
 	}
 	if !modified {
-		t.Fatalf("expected modified=true when a required group state is missing")
+		t.Error("ensurePBLeaderboardMessages(missing group message) modified = false, want true")
 	}
 	if refresher.globalRebuildCalls != 1 {
-		t.Fatalf("expected one global rebuild call, got %d", refresher.globalRebuildCalls)
+		t.Errorf("ensurePBLeaderboardMessages() rebuilt the board %d times, want 1", refresher.globalRebuildCalls)
 	}
 	if refresher.refreshAllCalls != 0 {
-		t.Fatalf("expected refresh-all not to run during rebuild path")
+		t.Errorf("ensurePBLeaderboardMessages() refreshed all leaderboards %d times, want 0 after a rebuild", refresher.refreshAllCalls)
 	}
 }

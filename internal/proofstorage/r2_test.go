@@ -1,7 +1,6 @@
 package proofstorage
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,7 +17,7 @@ func TestPersistFromURL_SetsContentLength(t *testing.T) {
 		httpClient: server.Client(),
 	}
 
-	data, contentType, err := store.download(context.Background(), server.URL)
+	data, contentType, err := store.download(t.Context(), server.URL)
 	if err != nil {
 		t.Fatalf("download: %v", err)
 	}

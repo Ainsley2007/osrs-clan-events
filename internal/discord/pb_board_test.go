@@ -3,12 +3,15 @@ package discord
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestRankPBLeaderboardPlaceRows_TiedFirstPlaceShowsFourPlayers(t *testing.T) {
@@ -20,15 +23,10 @@ func TestRankPBLeaderboardPlaceRows_TiedFirstPlaceShowsFourPlayers(t *testing.T)
 		{DisplayName: "Diana", TimeText: "01:02.00", TimeCentiseconds: 6200, UpdatedAt: now.Add(3 * time.Minute)},
 	}
 
-	rows := rankPBLeaderboardPlaceRows(records)
-	if len(rows) != 4 {
-		t.Fatalf("expected 4 visible rows, got %d", len(rows))
-	}
-	if rows[0].place != 1 || rows[1].place != 1 || rows[2].place != 2 || rows[3].place != 3 {
-		t.Fatalf("unexpected place assignment: %+v", rows)
-	}
-	if rows[0].record.DisplayName != "Alice" || rows[1].record.DisplayName != "Bob" {
-		t.Fatalf("expected Alice before Bob within first-place tie")
+	got := placeNames(rankPBLeaderboardPlaceRows(records))
+	want := []string{"1 Alice", "1 Bob", "2 Charlie", "3 Diana"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("rankPBLeaderboardPlaceRows() mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -40,19 +38,15 @@ func TestRankPBLeaderboardPlaceRows_AllTiedFirstShowsOnlyGold(t *testing.T) {
 		{DisplayName: "Charlie", TimeCentiseconds: 6000, UpdatedAt: now.Add(2 * time.Minute)},
 	}
 
-	rows := rankPBLeaderboardPlaceRows(records)
-	if len(rows) != 3 {
-		t.Fatalf("expected 3 visible rows, got %d", len(rows))
-	}
-	for _, row := range rows {
-		if row.place != 1 {
-			t.Fatalf("expected all rows to be first place, got place %d", row.place)
-		}
+	got := placeNames(rankPBLeaderboardPlaceRows(records))
+	want := []string{"1 Alice", "1 Bob", "1 Charlie"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("rankPBLeaderboardPlaceRows() mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func TestBuildLeaderboardEmbed_SingleEntryShowsVacantSecondAndThird(t *testing.T) {
-	service := &pbBoard{}
+	board := &pbBoard{}
 	category := &database.PBCategory{Slug: "vorkath", DisplayName: "Vorkath"}
 	now := time.Now().UTC()
 	records := []*database.PBRecord{
@@ -65,21 +59,21 @@ func TestBuildLeaderboardEmbed_SingleEntryShowsVacantSecondAndThird(t *testing.T
 		},
 	}
 
-	embed := service.buildLeaderboardEmbed(category, records)
+	embed := board.buildLeaderboardEmbed(category, records)
 	desc := embed.Description
 	if strings.Contains(desc, "No approved PBs yet.") {
-		t.Fatalf("expected filled board, got empty message: %q", desc)
+		t.Errorf("buildLeaderboardEmbed(1 record).Description = %q, want no empty-board message", desc)
 	}
 	if !strings.Contains(desc, "🥈 - No record - Vacant") || !strings.Contains(desc, "🥉 - No record - Vacant") {
-		t.Fatalf("expected vacant 2nd and 3rd lines, got %q", desc)
+		t.Errorf("buildLeaderboardEmbed(1 record).Description = %q, want vacant 2nd and 3rd lines", desc)
 	}
 	if strings.Count(desc, "🥇") != 1 {
-		t.Fatalf("expected one gold row, got %q", desc)
+		t.Errorf("buildLeaderboardEmbed(1 record).Description = %q, want one gold row", desc)
 	}
 }
 
 func TestBuildLeaderboardEmbed_TwoPlacesShowsVacantThirdOnly(t *testing.T) {
-	service := &pbBoard{}
+	board := &pbBoard{}
 	category := &database.PBCategory{Slug: "vorkath", DisplayName: "Vorkath"}
 	now := time.Now().UTC()
 	records := []*database.PBRecord{
@@ -87,30 +81,30 @@ func TestBuildLeaderboardEmbed_TwoPlacesShowsVacantThirdOnly(t *testing.T) {
 		{DisplayName: "Bob", TimeText: "01:01.00", TimeCentiseconds: 6100, ProofURL: "https://b", UpdatedAt: now},
 	}
 
-	desc := service.buildLeaderboardEmbed(category, records).Description
+	desc := board.buildLeaderboardEmbed(category, records).Description
 	if !strings.Contains(desc, "🥉 - No record - Vacant") {
-		t.Fatalf("expected vacant 3rd line, got %q", desc)
+		t.Errorf("buildLeaderboardEmbed(2 records).Description = %q, want a vacant 3rd line", desc)
 	}
 	if strings.Contains(desc, "🥈 - No record - Vacant") {
-		t.Fatalf("did not expect vacant 2nd line, got %q", desc)
+		t.Errorf("buildLeaderboardEmbed(2 records).Description = %q, want no vacant 2nd line", desc)
 	}
 }
 
 func TestBuildLeaderboardEmbed_EmptyBoardShowsNoVacantLines(t *testing.T) {
-	service := &pbBoard{}
+	board := &pbBoard{}
 	category := &database.PBCategory{Slug: "vorkath", DisplayName: "Vorkath"}
 
-	desc := service.buildLeaderboardEmbed(category, nil).Description
+	desc := board.buildLeaderboardEmbed(category, nil).Description
 	if !strings.Contains(desc, "No approved PBs yet.") {
-		t.Fatalf("expected empty board message, got %q", desc)
+		t.Errorf("buildLeaderboardEmbed(nil).Description = %q, want the empty-board message", desc)
 	}
 	if strings.Contains(desc, "Vacant") {
-		t.Fatalf("empty board should not show vacant lines, got %q", desc)
+		t.Errorf("buildLeaderboardEmbed(nil).Description = %q, want no vacant lines", desc)
 	}
 }
 
 func TestBuildLeaderboardEmbed_TiedFirstPlaceUsesDuplicateGoldMedals(t *testing.T) {
-	service := &pbBoard{}
+	board := &pbBoard{}
 	category := &database.PBCategory{Slug: "inferno", DisplayName: "The Inferno"}
 	now := time.Now().UTC()
 	records := []*database.PBRecord{
@@ -120,18 +114,18 @@ func TestBuildLeaderboardEmbed_TiedFirstPlaceUsesDuplicateGoldMedals(t *testing.
 		{DisplayName: "Diana", TimeText: "01:02.00", TimeCentiseconds: 6200, ProofURL: "https://proof-d", UpdatedAt: now.Add(3 * time.Minute)},
 	}
 
-	embed := service.buildLeaderboardEmbed(category, records)
+	embed := board.buildLeaderboardEmbed(category, records)
 	desc := embed.Description
 	if strings.Count(desc, "🥇") != 2 {
-		t.Fatalf("expected two gold medals, got description %q", desc)
+		t.Errorf("buildLeaderboardEmbed(tied first).Description = %q, want two gold medals", desc)
 	}
 	if !strings.Contains(desc, "🥈") || !strings.Contains(desc, "🥉") {
-		t.Fatalf("expected silver and bronze medals in description: %q", desc)
+		t.Errorf("buildLeaderboardEmbed(tied first).Description = %q, want silver and bronze medals", desc)
 	}
 }
 
 func TestBuildLeaderboardEmbed_ShowsTopThreeFastest(t *testing.T) {
-	service := &pbBoard{}
+	board := &pbBoard{}
 	category := &database.PBCategory{
 		Slug:          "inferno",
 		DisplayName:   "Inferno",
@@ -146,44 +140,53 @@ func TestBuildLeaderboardEmbed_ShowsTopThreeFastest(t *testing.T) {
 		{DisplayName: "Delta", TimeText: "01:10.00", TimeCentiseconds: 7000, UpdatedAt: now},
 	}
 
-	embed := service.buildLeaderboardEmbed(category, records)
+	embed := board.buildLeaderboardEmbed(category, records)
 	if embed == nil {
-		t.Fatalf("embed is nil")
+		t.Fatal("buildLeaderboardEmbed() = nil, want an embed")
 	}
 	if embed.Thumbnail == nil || embed.Thumbnail.URL != category.EmbedImageURL {
-		t.Fatalf("thumbnail url mismatch: got %+v", embed.Thumbnail)
+		t.Errorf("buildLeaderboardEmbed().Thumbnail = %+v, want URL %q", embed.Thumbnail, category.EmbedImageURL)
 	}
 	if embed.Footer == nil || embed.Footer.Text != "Last updated" {
-		t.Fatalf("expected last updated footer")
+		t.Errorf("buildLeaderboardEmbed().Footer = %+v, want text %q", embed.Footer, "Last updated")
 	}
 	if embed.Timestamp == "" {
-		t.Fatalf("expected embed timestamp")
+		t.Error("buildLeaderboardEmbed().Timestamp is empty, want a timestamp")
 	}
 
 	desc := embed.Description
 	if strings.Contains(desc, "<@") {
-		t.Fatalf("leaderboard should not include mentions: %q", desc)
+		t.Errorf("buildLeaderboardEmbed().Description = %q, want no user mentions", desc)
 	}
 	for _, name := range []string{"Alpha", "Bravo", "Charlie"} {
 		if !strings.Contains(desc, name) {
-			t.Fatalf("expected name %q in leaderboard: %q", name, desc)
+			t.Errorf("buildLeaderboardEmbed().Description = %q, want it to contain %q", desc, name)
 		}
 	}
 	if strings.Contains(desc, "Delta") {
-		t.Fatalf("expected 4th place player excluded from top-three places: %q", desc)
+		t.Errorf("buildLeaderboardEmbed().Description = %q, want 4th place (Delta) left out", desc)
 	}
 	if !strings.Contains(desc, "[Proof](") {
-		t.Fatalf("expected proof links in leaderboard: %q", desc)
+		t.Errorf("buildLeaderboardEmbed().Description = %q, want proof links", desc)
 	}
 	if !(strings.Index(desc, "Alpha") < strings.Index(desc, "Bravo") &&
 		strings.Index(desc, "Bravo") < strings.Index(desc, "Charlie")) {
-		t.Fatalf("expected sorted order Alpha -> Bravo -> Charlie, got %q", desc)
+		t.Errorf("buildLeaderboardEmbed().Description = %q, want order Alpha, Bravo, Charlie", desc)
 	}
 	for _, medal := range []string{"🥇", "🥈", "🥉"} {
 		if !strings.Contains(desc, medal) {
-			t.Fatalf("expected medal rank emoji %s in leaderboard: %q", medal, desc)
+			t.Errorf("buildLeaderboardEmbed().Description = %q, want medal %s", desc, medal)
 		}
 	}
+}
+
+// placeNames renders ranked rows as "place name" for comparison.
+func placeNames(rows []pbLeaderboardRow) []string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, fmt.Sprintf("%d %s", r.place, r.record.DisplayName))
+	}
+	return out
 }
 
 func TestAllLeaderboardGroups_SubmissionRulesFirst(t *testing.T) {
@@ -192,20 +195,20 @@ func TestAllLeaderboardGroups_SubmissionRulesFirst(t *testing.T) {
 			{Slug: "inferno", GroupName: "Minigames", GroupOrder: 1, DisplayOrder: 1},
 		},
 	}
-	service := &pbBoard{store: store}
+	board := &pbBoard{store: store}
 
-	groups, err := service.allLeaderboardGroups(context.Background())
+	groups, err := board.allLeaderboardGroups(t.Context())
 	if err != nil {
-		t.Fatalf("allLeaderboardGroups returned error: %v", err)
+		t.Fatalf("allLeaderboardGroups() error = %v", err)
 	}
 	if len(groups) != 2 {
-		t.Fatalf("expected rules + minigames groups, got %d", len(groups))
+		t.Fatalf("allLeaderboardGroups() returned %d groups, want 2 (rules, Minigames)", len(groups))
 	}
 	if !groups[0].RulesOnly || groups[0].Name != pb.SubmissionRulesGroupName {
-		t.Fatalf("expected submission rules first, got %#v", groups[0])
+		t.Errorf("allLeaderboardGroups()[0] = %+v, want the submission rules group", groups[0])
 	}
-	if groups[1].Name != "Minigames" {
-		t.Fatalf("expected minigames second, got %s", groups[1].Name)
+	if got, want := groups[1].Name, "Minigames"; got != want {
+		t.Errorf("allLeaderboardGroups()[1].Name = %q, want %q", got, want)
 	}
 }
 
@@ -217,20 +220,20 @@ func TestGroupActiveCategories_OrdersByGroupAndDisplay(t *testing.T) {
 			{Slug: "c1", GroupName: "A", GroupOrder: 1, DisplayOrder: 1},
 		},
 	}
-	service := &pbBoard{store: store}
+	board := &pbBoard{store: store}
 
-	groups, err := service.groupActiveCategories(context.Background())
+	groups, err := board.groupActiveCategories(t.Context())
 	if err != nil {
-		t.Fatalf("groupActiveCategories returned error: %v", err)
+		t.Fatalf("groupActiveCategories() error = %v", err)
 	}
-	if len(groups) != 2 {
-		t.Fatalf("expected 2 groups, got %d", len(groups))
+	var got []string
+	for _, g := range groups {
+		for _, c := range g.Categories {
+			got = append(got, g.Name+"/"+c.Slug)
+		}
 	}
-	if groups[0].Name != "A" || groups[1].Name != "B" {
-		t.Fatalf("group order mismatch: got %s then %s", groups[0].Name, groups[1].Name)
-	}
-	if got := groups[0].Categories[0].Slug; got != "c1" {
-		t.Fatalf("expected first category in group A to be c1, got %s", got)
+	if diff := cmp.Diff([]string{"A/c1", "A/c2", "B/c3"}, got); diff != "" {
+		t.Errorf("groupActiveCategories() mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -243,7 +246,7 @@ func TestBuildGroupEmbeds_IncludesEmptyCategoriesAndDynamicCount(t *testing.T) {
 			"fight_caves": {},
 		},
 	}
-	service := &pbBoard{store: store}
+	board := &pbBoard{store: store}
 
 	categories := []*database.PBCategory{
 		{Slug: "inferno", DisplayName: "The Inferno", EmbedImageURL: "https://img1"},
@@ -251,28 +254,28 @@ func TestBuildGroupEmbeds_IncludesEmptyCategoriesAndDynamicCount(t *testing.T) {
 		{Slug: "new_mode", DisplayName: "New Mode", EmbedImageURL: "https://img3"},
 	}
 
-	embeds, err := service.buildGroupEmbeds(context.Background(), "g1", categories)
+	embeds, err := board.buildGroupEmbeds(t.Context(), "g1", categories)
 	if err != nil {
-		t.Fatalf("buildGroupEmbeds returned error: %v", err)
+		t.Fatalf("buildGroupEmbeds() error = %v", err)
 	}
 	if len(embeds) != 3 {
-		t.Fatalf("expected 3 embeds for dynamic category count, got %d", len(embeds))
+		t.Fatalf("buildGroupEmbeds() returned %d embeds, want 3 (one per category)", len(embeds))
 	}
 	if !strings.Contains(embeds[1].Description, "No approved PBs yet.") {
-		t.Fatalf("expected empty category description for fight_caves, got %q", embeds[1].Description)
+		t.Errorf("buildGroupEmbeds()[1] (fight_caves).Description = %q, want the empty-board message", embeds[1].Description)
 	}
 	if !strings.Contains(embeds[2].Description, "No approved PBs yet.") {
-		t.Fatalf("expected empty category description for new_mode, got %q", embeds[2].Description)
+		t.Errorf("buildGroupEmbeds()[2] (new_mode).Description = %q, want the empty-board message", embeds[2].Description)
 	}
 }
 
 func TestBuildGroupBundleContent_UsesGroupNameHeader(t *testing.T) {
-	service := &pbBoard{}
-	if got := service.buildGroupBundleContent("Minigames"); got != "# Minigames" {
-		t.Fatalf("expected markdown group header, got %q", got)
+	board := &pbBoard{}
+	if got := board.buildGroupBundleContent("Minigames"); got != "# Minigames" {
+		t.Errorf("buildGroupBundleContent(%q) = %q, want %q", "Minigames", got, "# Minigames")
 	}
-	if got := service.buildGroupBundleContent("# Bosses"); got != "# Bosses" {
-		t.Fatalf("expected existing markdown prefix preserved, got %q", got)
+	if got := board.buildGroupBundleContent("# Bosses"); got != "# Bosses" {
+		t.Errorf("buildGroupBundleContent(%q) = %q, want %q", "# Bosses", got, "# Bosses")
 	}
 }
 

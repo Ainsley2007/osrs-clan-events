@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestGuildWorkDebouncer_CoalescesBurstWork(t *testing.T) {
@@ -27,11 +29,8 @@ func TestGuildWorkDebouncer_CoalescesBurstWork(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(calls) != 1 {
-		t.Fatalf("expected 1 debounced call, got %d (%v)", len(calls), calls)
-	}
-	if calls[0] != "g1" {
-		t.Fatalf("unexpected guild id: %q", calls[0])
+	if diff := cmp.Diff([]string{"g1"}, calls); diff != "" {
+		t.Errorf("debounced calls mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -56,7 +55,7 @@ func TestGuildWorkDebouncer_RefreshesAgainAfterQuietPeriod(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if calls != 2 {
-		t.Fatalf("expected 2 debounced calls after quiet periods, got %d", calls)
+		t.Errorf("work ran %d times after two quiet periods, want 2", calls)
 	}
 }
 

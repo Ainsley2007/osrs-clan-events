@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -56,7 +55,7 @@ func TestSchemaUnchanged(t *testing.T) {
 // table, in a stable order.
 func dumpSchema(t *testing.T, store *SQLiteStore) string {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	var b strings.Builder
 
 	rows, err := store.db.QueryContext(ctx, `

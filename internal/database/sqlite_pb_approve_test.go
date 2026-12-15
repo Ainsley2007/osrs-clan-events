@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -11,7 +10,7 @@ import (
 // with the given time, reachable through proof message msgID.
 func newPendingPBSubmission(t *testing.T, store *SQLiteStore, msgID string, timeCS int64) *PBSubmission {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	now := time.Now().UTC()
 	timeText := "time"
 	sub := &PBSubmission{
@@ -40,7 +39,7 @@ func recordFor(sub *PBSubmission) *PBRecord {
 }
 
 func TestApprovePBSubmissionWithRecord(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)

@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 )
@@ -13,17 +12,17 @@ func TestSQLiteDSN(t *testing.T) {
 		want string
 	}{
 		{
-			name: "plain path",
+			name: "plain_path",
 			path: "osrs_events.db",
 			want: "file:osrs_events.db?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate",
 		},
 		{
-			name: "file URI with existing query",
+			name: "file_URI_with_existing_query",
 			path: "file:test.db?mode=rwc",
 			want: "file:test.db?mode=rwc&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate",
 		},
 		{
-			name: "caller overrides are kept",
+			name: "caller_overrides_are_kept",
 			path: "file:test.db?_pragma=busy_timeout(100)&_txlock=deferred",
 			want: "file:test.db?_pragma=busy_timeout(100)&_txlock=deferred&_pragma=foreign_keys(1)",
 		},
@@ -40,7 +39,7 @@ func TestSQLiteDSN(t *testing.T) {
 // TestBusyTimeoutAppliesToEveryPooledConnection guards against setting
 // connection-scoped PRAGMAs with db.Exec, which only reaches one connection.
 func TestBusyTimeoutAppliesToEveryPooledConnection(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)

@@ -1,17 +1,16 @@
 package database
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
 )
 
 func TestGetTotalGainedByParticipant(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 
@@ -101,10 +100,10 @@ func TestGetTotalGainedByParticipant(t *testing.T) {
 }
 
 func TestEnsureParticipantKeepsExistingPoints(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 
@@ -144,10 +143,10 @@ func TestEnsureParticipantKeepsExistingPoints(t *testing.T) {
 }
 
 func TestGetParticipantNotFound(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := NewSQLiteStore(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create store: %v", err)
+		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	defer store.Close()
 

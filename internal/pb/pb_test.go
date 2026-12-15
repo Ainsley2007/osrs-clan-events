@@ -21,24 +21,24 @@ func TestParsePBTimeStrict(t *testing.T) {
 		wantErr    bool
 	}{
 		{
-			name:       "minutes format",
+			name:       "minutes_format",
 			input:      "59:12.34",
 			wantCS:     355234,
 			wantOutput: "59:12.34",
 		},
 		{
-			name:       "hours format",
+			name:       "hours_format",
 			input:      "1:05:07.08",
 			wantCS:     390708,
 			wantOutput: "1:05:07.08",
 		},
 		{
-			name:    "invalid no hundredths",
+			name:    "invalid_no_hundredths",
 			input:   "12:34",
 			wantErr: true,
 		},
 		{
-			name:    "invalid range",
+			name:    "invalid_range",
 			input:   "61:99.99",
 			wantErr: true,
 		},
@@ -47,20 +47,14 @@ func TestParsePBTimeStrict(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotCS, gotOutput, err := ParseTimeStrict(tt.input)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseTimeStrict(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
+			}
 			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if gotCS != tt.wantCS {
-				t.Fatalf("centiseconds mismatch: got %d, want %d", gotCS, tt.wantCS)
-			}
-			if gotOutput != tt.wantOutput {
-				t.Fatalf("normalized output mismatch: got %q, want %q", gotOutput, tt.wantOutput)
+			if gotCS != tt.wantCS || gotOutput != tt.wantOutput {
+				t.Errorf("ParseTimeStrict(%q) = %d, %q; want %d, %q", tt.input, gotCS, gotOutput, tt.wantCS, tt.wantOutput)
 			}
 		})
 	}
@@ -151,33 +145,33 @@ func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *te
 	pending := &database.PBSubmission{ID: 1, GuildID: "g1"}
 	proofsChannel := "proofs-ch"
 
-	t.Run("wrong channel", func(t *testing.T) {
+	t.Run("wrong_channel", func(t *testing.T) {
 		service := &Service{store: &mockModerationGateStore{
 			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 			pending: pending,
 		}}
-		if _, ok := service.PendingProofSubmissionForReaction(context.Background(), "g1", "other-ch", "msg-1"); ok {
-			t.Fatal("expected false for non-proof-queue channel")
+		if _, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", "other-ch", "msg-1"); ok {
+			t.Error("PendingProofSubmissionForReaction(other channel) ok = true, want false")
 		}
 	})
 
-	t.Run("no pending submission", func(t *testing.T) {
+	t.Run("no_pending_submission", func(t *testing.T) {
 		service := &Service{store: &mockModerationGateStore{
 			guild: &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 		}}
-		if _, ok := service.PendingProofSubmissionForReaction(context.Background(), "g1", proofsChannel, "msg-1"); ok {
-			t.Fatal("expected false when no pending submission")
+		if _, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", proofsChannel, "msg-1"); ok {
+			t.Error("PendingProofSubmissionForReaction(no pending submission) ok = true, want false")
 		}
 	})
 
-	t.Run("proof queue pending submission", func(t *testing.T) {
+	t.Run("proof_queue_pending_submission", func(t *testing.T) {
 		service := &Service{store: &mockModerationGateStore{
 			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 			pending: pending,
 		}}
-		got, ok := service.PendingProofSubmissionForReaction(context.Background(), "g1", proofsChannel, "msg-1")
+		got, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", proofsChannel, "msg-1")
 		if !ok || got == nil || got.ID != 1 {
-			t.Fatalf("expected pending submission, got ok=%v submission=%v", ok, got)
+			t.Errorf("PendingProofSubmissionForReaction() = %v, %v; want submission 1, true", got, ok)
 		}
 	})
 }
@@ -218,17 +212,17 @@ func TestSubmitPB_InvalidTimeReturnsCanonicalMessage(t *testing.T) {
 	service := &Service{store: store}
 
 	invalidTime := "12:34"
-	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
+	_, _, err := service.SubmitPB(t.Context(), &SubmissionInput{
 		GuildID:      "g1",
 		CategorySlug: "inferno",
 		ProofURL:     "https://example.com/proof.png",
 		TimeText:     &invalidTime,
 	})
 	if err == nil || err.Error() != pbTimeFormatUserMessage {
-		t.Fatalf("expected canonical user message, got %v", err)
+		t.Errorf("SubmitPB(invalid time) error = %v, want %q", err, pbTimeFormatUserMessage)
 	}
 	if store.created {
-		t.Fatalf("expected submission not to be created for invalid time")
+		t.Error("SubmitPB(invalid time) stored a submission, want none")
 	}
 }
 
@@ -239,16 +233,16 @@ func TestSubmitPB_RequiresDeclaredTime(t *testing.T) {
 	}
 	service := &Service{store: store}
 
-	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
+	_, _, err := service.SubmitPB(t.Context(), &SubmissionInput{
 		GuildID:      "g1",
 		CategorySlug: "inferno",
 		ProofURL:     "https://example.com/proof.png",
 	})
 	if err == nil || !strings.Contains(err.Error(), "time is required") {
-		t.Fatalf("expected time required error, got %v", err)
+		t.Errorf("SubmitPB(no time) error = %v, want a \"time is required\" error", err)
 	}
 	if store.created {
-		t.Fatalf("expected submission not to be created without time")
+		t.Error("SubmitPB(no time) stored a submission, want none")
 	}
 }
 
@@ -266,7 +260,7 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 	service := &Service{store: store}
 
 	slower := "01:01.00"
-	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
+	_, _, err := service.SubmitPB(t.Context(), &SubmissionInput{
 		GuildID:       "g1",
 		CategorySlug:  "inferno",
 		DiscordUserID: "user-1",
@@ -274,10 +268,10 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 		TimeText:      &slower,
 	})
 	if !IsSubmissionNotImproving(err) {
-		t.Fatalf("expected non-improving error, got %v", err)
+		t.Errorf("SubmitPB(slower time) error = %v, want ErrSubmissionNotImproving", err)
 	}
 	if store.created {
-		t.Fatalf("expected submission not to be created for non-improving time")
+		t.Error("SubmitPB(slower time) stored a submission, want none")
 	}
 }
 
@@ -396,21 +390,21 @@ func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
 	proofStore := &mockProofStore{persistURL: "https://proof.example/42.png"}
 	service := &Service{store: store, proofStore: proofStore}
 
-	result, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
+	result, err := service.HandleApproval(t.Context(), "g1", "msg-1", "mod-1")
 	if err != nil {
-		t.Fatalf("HandleApproval: %v", err)
+		t.Fatalf("HandleApproval() error = %v", err)
 	}
 	if !store.approved || !store.upsertCalled {
-		t.Fatal("expected approval and record upsert")
+		t.Fatalf("HandleApproval() approved = %v, upserted record = %v; want both true", store.approved, store.upsertCalled)
 	}
 	if store.upsertRecord.ProofURL != "https://proof.example/42.png" {
-		t.Fatalf("expected durable proof url on record, got %q", store.upsertRecord.ProofURL)
+		t.Errorf("HandleApproval() record ProofURL = %q, want the durable URL %q", store.upsertRecord.ProofURL, "https://proof.example/42.png")
 	}
 	if result.Submission.ProofURL != "https://proof.example/42.png" {
-		t.Fatalf("expected durable proof url on submission result, got %q", result.Submission.ProofURL)
+		t.Errorf("HandleApproval().Submission.ProofURL = %q, want the durable URL %q", result.Submission.ProofURL, "https://proof.example/42.png")
 	}
 	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != 7 {
-		t.Fatalf("expected superseded proof deletion for submission 7, got %v", proofStore.deleted)
+		t.Errorf("HandleApproval() deleted proofs %v, want [7] (the superseded record)", proofStore.deleted)
 	}
 }
 
@@ -431,12 +425,12 @@ func TestHandleApproval_BlocksUnavailableProof(t *testing.T) {
 	proofStore := &mockProofStore{persistErr: proofstorage.ErrUnavailableProof}
 	service := &Service{store: store, proofStore: proofStore}
 
-	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
+	_, err := service.HandleApproval(t.Context(), "g1", "msg-1", "mod-1")
 	if !IsUnavailableSubmissionProof(err) {
-		t.Fatalf("expected unavailable proof error, got %v", err)
+		t.Errorf("HandleApproval() error = %v, want an unavailable-proof error", err)
 	}
 	if store.approved {
-		t.Fatal("expected approval to be blocked")
+		t.Error("HandleApproval() approved the submission, want it blocked")
 	}
 }
 
@@ -459,12 +453,12 @@ func TestHandleApproval_BlocksNonImprovingSubmission(t *testing.T) {
 	}
 	service := &Service{store: store, proofStore: &mockProofStore{}}
 
-	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
+	_, err := service.HandleApproval(t.Context(), "g1", "msg-1", "mod-1")
 	if !IsSubmissionNotImproving(err) {
-		t.Fatalf("expected non-improving error, got %v", err)
+		t.Errorf("HandleApproval() error = %v, want ErrSubmissionNotImproving", err)
 	}
 	if store.approved {
-		t.Fatal("expected approval to be blocked")
+		t.Error("HandleApproval() approved the submission, want it blocked")
 	}
 }
 
@@ -484,17 +478,17 @@ func TestHandleApproval_RequiresProofStorage(t *testing.T) {
 	}
 	service := &Service{store: store}
 
-	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
+	_, err := service.HandleApproval(t.Context(), "g1", "msg-1", "mod-1")
 	if err == nil || !strings.Contains(err.Error(), "proof storage is not configured") {
-		t.Fatalf("expected proof storage configuration error, got %v", err)
+		t.Errorf("HandleApproval() error = %v, want \"proof storage is not configured\"", err)
 	}
 }
 
 func TestIsSubmissionNotImproving(t *testing.T) {
 	if !IsSubmissionNotImproving(fmt.Errorf("wrapped: %w", ErrSubmissionNotImproving)) {
-		t.Fatal("expected wrapped error to match")
+		t.Error("IsSubmissionNotImproving(wrapped ErrSubmissionNotImproving) = false, want true")
 	}
 	if IsSubmissionNotImproving(errors.New("other")) {
-		t.Fatal("expected unrelated error not to match")
+		t.Error("IsSubmissionNotImproving(other error) = true, want false")
 	}
 }

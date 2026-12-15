@@ -13,7 +13,7 @@ import (
 // used to treat any Participant error as "not found" and upsert a zero-point
 // row, wiping a member's season points on a transient database error.
 func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store, err := database.NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)
@@ -82,7 +82,7 @@ func TestAddAccountLookupErrorWritesNothing(t *testing.T) {
 	store := &failingAccountStore{}
 	svc := NewAccountService(store, nil, nil, log.Default())
 
-	_, err := svc.AddAccount(context.Background(), "user1", "guild1", "Someone")
+	_, err := svc.AddAccount(t.Context(), "user1", "guild1", "Someone")
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("AddAccount err = %v, want %v", err, errBoom)
 	}

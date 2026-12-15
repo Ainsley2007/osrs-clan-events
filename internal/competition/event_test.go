@@ -9,40 +9,42 @@ import (
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestIsEventRunning(t *testing.T) {
 	// This table verifies the event running status based on end time
-	// and the expected behavior when no active event is found.
+	// and what happens when no active event is found.
 	tests := []struct {
-		name           string
-		getEvent       func() (*database.Event, error)
-		expectedActive bool
-		expectErr      bool
+		name     string
+		getEvent func() (*database.Event, error)
+		want     bool
+		wantErr  bool
 	}{
 		{
-			name: "no active event returns false without error",
+			name: "no_active_event_returns_false_without_error",
 			getEvent: func() (*database.Event, error) {
 				return nil, errNoActiveEvent()
 			},
-			expectedActive: false,
-			expectErr:      false,
+			want:    false,
+			wantErr: false,
 		},
 		{
-			name: "future end time returns true",
+			name: "future_end_time_returns_true",
 			getEvent: func() (*database.Event, error) {
 				return &database.Event{EndTime: utcNowPlus(10)}, nil
 			},
-			expectedActive: true,
-			expectErr:      false,
+			want:    true,
+			wantErr: false,
 		},
 		{
-			name: "past end time returns false",
+			name: "past_end_time_returns_false",
 			getEvent: func() (*database.Event, error) {
 				return &database.Event{EndTime: utcNowPlus(-10)}, nil
 			},
-			expectedActive: false,
-			expectErr:      false,
+			want:    false,
+			wantErr: false,
 		},
 	}
 
@@ -55,15 +57,12 @@ func TestIsEventRunning(t *testing.T) {
 			}
 			service := NewEventService(store, nil, nil, nil)
 
-			active, err := service.IsEventRunning(context.Background(), "guild", "botw")
-			if test.expectErr && err == nil {
-				t.Fatalf("expected error, got nil")
+			active, err := service.IsEventRunning(t.Context(), "guild", "botw")
+			if (err != nil) != test.wantErr {
+				t.Fatalf("IsEventRunning() error = %v, wantErr %v", err, test.wantErr)
 			}
-			if !test.expectErr && err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if active != test.expectedActive {
-				t.Fatalf("expected active=%v, got %v", test.expectedActive, active)
+			if active != test.want {
+				t.Errorf("IsEventRunning() = %v, want %v", active, test.want)
 			}
 		})
 	}
@@ -73,7 +72,7 @@ func TestCreateEvent(t *testing.T) {
 	// This test verifies that CreateEvent sets the end time to exactly 7 days after start time
 	// and marks the event as active, ensuring each week is exactly 7 days.
 	startTime := time.Date(2026, 1, 23, 10, 0, 0, 0, time.UTC)
-	expectedEndTime := startTime.Add(7 * 24 * time.Hour)
+	wantEndTime := startTime.Add(7 * 24 * time.Hour)
 
 	var createdEvent *database.Event
 	store := &fakeEventStore{
@@ -92,28 +91,27 @@ func TestCreateEvent(t *testing.T) {
 		StartTime:    startTime,
 	}
 
-	err := service.CreateEvent(context.Background(), event)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err := service.CreateEvent(t.Context(), event); err != nil {
+		t.Fatalf("CreateEvent() error = %v", err)
 	}
 
 	if createdEvent == nil {
-		t.Fatalf("expected event to be created")
+		t.Fatal("CreateEvent() did not store the event")
 	}
 
 	if !createdEvent.IsActive {
-		t.Fatalf("expected event to be active")
+		t.Error("CreateEvent() stored IsActive = false, want true")
 	}
 
-	if !createdEvent.EndTime.Equal(expectedEndTime) {
-		t.Fatalf("expected end time %v, got %v", expectedEndTime, createdEvent.EndTime)
+	if !createdEvent.EndTime.Equal(wantEndTime) {
+		t.Errorf("CreateEvent() stored EndTime = %v, want %v", createdEvent.EndTime, wantEndTime)
 	}
 
 	// Verify the duration is exactly 7 days (within 1 second tolerance for processing)
 	duration := createdEvent.EndTime.Sub(createdEvent.StartTime)
-	expectedDuration := 7 * 24 * time.Hour
-	if duration < expectedDuration-time.Second || duration > expectedDuration+time.Second {
-		t.Fatalf("expected duration of 7 days, got %v", duration)
+	wantDuration := 7 * 24 * time.Hour
+	if duration < wantDuration-time.Second || duration > wantDuration+time.Second {
+		t.Errorf("CreateEvent() stored a duration of %v, want %v", duration, wantDuration)
 	}
 }
 
@@ -131,12 +129,12 @@ func TestAbortStartedEvent_DeactivatesEvent(t *testing.T) {
 	}
 	svc := NewEventService(store, nil, nil, nil)
 
-	err := svc.AbortStartedEvent(context.Background(), &database.Event{ID: 42})
+	err := svc.AbortStartedEvent(t.Context(), &database.Event{ID: 42})
 	if err != nil {
-		t.Fatalf("AbortStartedEvent: %v", err)
+		t.Fatalf("AbortStartedEvent() error = %v", err)
 	}
 	if deactivatedID != 42 {
-		t.Fatalf("expected event 42 deactivated, got %d", deactivatedID)
+		t.Errorf("AbortStartedEvent(event 42) deactivated event %d, want 42", deactivatedID)
 	}
 }
 
@@ -147,13 +145,13 @@ func TestAbortActiveEventIfPresent_NoActiveEvent(t *testing.T) {
 		},
 	}
 	svc := NewEventService(store, nil, nil, nil)
-	if err := svc.AbortActiveEventIfPresent(context.Background(), "guild1", "botw"); err != nil {
-		t.Fatalf("AbortActiveEventIfPresent: %v", err)
+	if err := svc.AbortActiveEventIfPresent(t.Context(), "guild1", "botw"); err != nil {
+		t.Fatalf("AbortActiveEventIfPresent() error = %v", err)
 	}
 }
 
 func TestPrepareAndCommitRolloverEvent(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	startTime := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
 
 	var createdEvent *database.Event
@@ -182,58 +180,54 @@ func TestPrepareAndCommitRolloverEvent(t *testing.T) {
 
 	prepared, err := svc.PrepareRolloverEvent(ctx, "guild1", "botw", startTime)
 	if err != nil {
-		t.Fatalf("PrepareRolloverEvent: unexpected error: %v", err)
+		t.Fatalf("PrepareRolloverEvent() error = %v", err)
 	}
 	if prepared == nil {
-		t.Fatal("expected non-nil PreparedRolloverEvent")
+		t.Fatal("PrepareRolloverEvent() = nil, want a prepared event")
 	}
 	if prepared.MetricName != "Vorkath" {
-		t.Fatalf("expected MetricName Vorkath, got %q", prepared.MetricName)
+		t.Errorf("PrepareRolloverEvent().MetricName = %q, want %q", prepared.MetricName, "Vorkath")
 	}
 	if fakeSnapshot.callCount != 0 {
-		t.Fatalf("PrepareRolloverEvent must not write snapshots, got %d calls", fakeSnapshot.callCount)
+		t.Errorf("PrepareRolloverEvent() wrote snapshots %d times, want 0", fakeSnapshot.callCount)
 	}
 	if createdEvent != nil {
-		t.Fatal("PrepareRolloverEvent must not persist the event")
+		t.Error("PrepareRolloverEvent() stored the event, want nothing stored before commit")
 	}
 
 	if err := svc.CommitRolloverEvent(ctx, prepared, statsByAccountID); err != nil {
-		t.Fatalf("CommitRolloverEvent: unexpected error: %v", err)
+		t.Fatalf("CommitRolloverEvent() error = %v", err)
 	}
 	if createdEvent == nil {
-		t.Fatal("expected event to be created after CommitRolloverEvent")
+		t.Fatal("CommitRolloverEvent() did not store the event")
 	}
 	if fakeSnapshot.callCount != 1 {
-		t.Fatalf("expected CreateInitialSnapshotsForEventsFromStats to be called once, got %d", fakeSnapshot.callCount)
+		t.Errorf("CommitRolloverEvent() called CreateInitialSnapshotsForEventsFromStats %d times, want 1", fakeSnapshot.callCount)
 	}
 	if len(fakeSnapshot.lastEvents) != 1 || fakeSnapshot.lastEvents[0].ID != 99 {
-		t.Fatalf("expected one event with ID 99, got %+v", fakeSnapshot.lastEvents)
+		t.Errorf("CommitRolloverEvent() created snapshots for events %+v, want only event 99", fakeSnapshot.lastEvents)
 	}
-	if fakeSnapshot.lastStatsByAccountID == nil || len(fakeSnapshot.lastStatsByAccountID) != 1 {
-		t.Fatalf("expected stats map with one entry, got %+v", fakeSnapshot.lastStatsByAccountID)
+	if len(fakeSnapshot.lastStatsByAccountID) != 1 {
+		t.Errorf("CommitRolloverEvent() passed stats %+v, want the one prefetched account", fakeSnapshot.lastStatsByAccountID)
 	}
 }
 
 func TestCountOccurrences(t *testing.T) {
-	got := countOccurrences([]string{"Vorkath", "zulrah", "Vorkath", ""})
-	if got["vorkath"] != 2 {
-		t.Errorf("expected vorkath count 2, got %d", got["vorkath"])
-	}
-	if got["zulrah"] != 1 {
-		t.Errorf("expected zulrah count 1, got %d", got["zulrah"])
-	}
-	if _, ok := got[""]; ok {
-		t.Error("empty name should not be in map")
+	in := []string{"Vorkath", "zulrah", "Vorkath", ""}
+	got := countOccurrences(in)
+	want := map[string]int{"vorkath": 2, "zulrah": 1}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("countOccurrences(%q) mismatch (-want +got):\n%s", in, diff)
 	}
 }
 
 func TestWeightedPickFromWeights_EmptyItems(t *testing.T) {
 	picked, roll := weightedPickFromWeights([]firebase.BossConfig{}, nil, 0)
 	if picked != nil {
-		t.Fatalf("expected nil pick for empty items, got %v", picked)
+		t.Errorf("weightedPickFromWeights(no items) picked %v, want nil", picked)
 	}
 	if roll != (metricPickRoll{}) {
-		t.Fatalf("expected zero roll for empty items, got %+v", roll)
+		t.Errorf("weightedPickFromWeights(no items) roll = %+v, want zero", roll)
 	}
 }
 
@@ -244,17 +238,17 @@ func TestWeightedPickBoss(t *testing.T) {
 		{Name: "Nightmare"},
 	}
 
-	t.Run("no recent history gives uniform chance", func(t *testing.T) {
+	t.Run("no_recent_history_gives_uniform_chance", func(t *testing.T) {
 		got, _ := weightedPickBoss(bosses, nil)
 		if got == nil {
-			t.Fatal("expected non-nil")
+			t.Fatal("weightedPickBoss() = nil, want a boss")
 		}
 		if got.Name != "Vorkath" && got.Name != "Zulrah" && got.Name != "Nightmare" {
-			t.Errorf("unexpected name %s", got.Name)
+			t.Errorf("weightedPickBoss() = %q, want one of the configured bosses", got.Name)
 		}
 	})
 
-	t.Run("recent names down-weight those options", func(t *testing.T) {
+	t.Run("recent_names_down-weight_those_options", func(t *testing.T) {
 		recent := []string{"Vorkath", "Vorkath", "Zulrah"}
 		seen := make(map[string]int)
 		for i := 0; i < 200; i++ {
@@ -262,18 +256,18 @@ func TestWeightedPickBoss(t *testing.T) {
 			seen[b.Name]++
 		}
 		if seen["Nightmare"] < 50 {
-			t.Errorf("Nightmare (never in recent) should be picked often, got %d/200", seen["Nightmare"])
+			t.Errorf("weightedPickBoss() picked Nightmare (not recent) %d/200 times, want at least 50", seen["Nightmare"])
 		}
 		if seen["Vorkath"]+seen["Zulrah"]+seen["Nightmare"] != 200 {
-			t.Error("expected 200 picks total")
+			t.Errorf("weightedPickBoss() picks = %v, want 200 picks of configured bosses", seen)
 		}
 	})
 
-	t.Run("single item returns it", func(t *testing.T) {
+	t.Run("single_item_returns_it", func(t *testing.T) {
 		one := []firebase.BossConfig{{Name: "Only"}}
 		got, _ := weightedPickBoss(one, []string{"Only", "Only"})
 		if got == nil || got.Name != "Only" {
-			t.Errorf("expected Only, got %v", got)
+			t.Errorf("weightedPickBoss(one boss) = %v, want Only", got)
 		}
 	})
 }
@@ -300,7 +294,7 @@ func TestFormatMetricSelectionLog(t *testing.T) {
 		"  roll: 0.250000 in [0.000000, 0.500000) -> \"Crafting\" (week 23)",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("formatMetricSelectionLog() missing %q\n\ngot:\n%s", want, got)
+			t.Errorf("formatMetricSelectionLog() is missing %q; got:\n%s", want, got)
 		}
 	}
 }
@@ -315,18 +309,18 @@ func TestFormatMetricRoll(t *testing.T) {
 	got := formatMetricRoll(metricPickRoll{Value: 0.25, UniformIdx: -1, PickedIdx: 0}, 2.5, weights, "Crafting")
 	want := `0.250000 in [0.000000, 0.500000) -> "Crafting"`
 	if got != want {
-		t.Fatalf("formatMetricRoll() = %q, want %q", got, want)
+		t.Errorf("formatMetricRoll() = %q, want %q", got, want)
 	}
 
 	got = formatMetricRoll(metricPickRoll{Value: 1.75, UniformIdx: -1, PickedIdx: 2}, 2.5, weights, "Mining")
 	want = `1.750000 in [1.500000, 2.500000) -> "Mining"`
 	if got != want {
-		t.Fatalf("formatMetricRoll() = %q, want %q", got, want)
+		t.Errorf("formatMetricRoll() = %q, want %q", got, want)
 	}
 
 	got = formatMetricRoll(metricPickRoll{UniformIdx: 1, PickedIdx: 1}, 0, weights, "Smithing")
 	if !strings.Contains(got, `uniform index 1`) || !strings.Contains(got, `"Smithing"`) {
-		t.Fatalf("formatMetricRoll() uniform = %q", got)
+		t.Errorf("formatMetricRoll(uniform index 1) = %q, want it to name the index and \"Smithing\"", got)
 	}
 }
 
@@ -340,10 +334,10 @@ func TestWeightedPickFromWeightsSetsPickedIdx(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		picked, roll := weightedPickFromWeights(bosses, weights, 3)
 		if roll.PickedIdx < 0 || roll.PickedIdx >= len(bosses) {
-			t.Fatalf("picked idx out of range: %d", roll.PickedIdx)
+			t.Fatalf("weightedPickFromWeights() PickedIdx = %d, want in [0, %d)", roll.PickedIdx, len(bosses))
 		}
 		if picked.Name != bosses[roll.PickedIdx].Name {
-			t.Fatalf("picked name %q does not match idx %d", picked.Name, roll.PickedIdx)
+			t.Fatalf("weightedPickFromWeights() picked %q, want bosses[PickedIdx=%d] = %q", picked.Name, roll.PickedIdx, bosses[roll.PickedIdx].Name)
 		}
 	}
 }

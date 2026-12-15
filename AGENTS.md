@@ -49,7 +49,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 ## Working Agreement
 
 - **Language:** Go. Match existing package layout and naming.
-- **Tests:** `go test` on packages you change. PB category seeds need `sqlite_pb_test.go` count and slice index updates.
+- **Tests:** `go test` on packages you change. New PB category seeds go in the `groups` table of `TestActivePBCategoriesGroupedOrder` (`sqlite_pb_test.go`).
 - **PB categories:** seed in `sqlite_seed_pb.go` (`seedPBCategories`); no migration for new slugs (`ON CONFLICT DO UPDATE`). Then regenerate the schema guard file (see below).
 - **Production database:** the bot runs on a live SQLite database. `TestSchemaUnchanged` compares a fresh schema and seed data with `internal/database/testdata/schema.golden`. Never change tables, columns or stored values (e.g. `"botw"`, `"pending"`) in a refactor; a real schema change must be an additive migration that works on the existing database. Regenerate with `go test ./internal/database -run TestSchemaUnchanged -update-schema` only for intended changes.
 - **Metrics:** BOTW/SOTW pools = Firebase Remote Config; PB categories = SQLite seeds.

@@ -118,11 +118,11 @@ func TestProcessMissingAccountNotifications_SendsDMOnlyOncePerUnresolvedState(t 
 		},
 	}
 
-	s.processMissingAccountNotifications(context.Background(), now, result)
-	s.processMissingAccountNotifications(context.Background(), now.Add(time.Hour), result)
+	s.processMissingAccountNotifications(t.Context(), now, result)
+	s.processMissingAccountNotifications(t.Context(), now.Add(time.Hour), result)
 
 	if store.markDMSentCount != 1 {
-		t.Fatalf("expected one DM sent mark, got %d", store.markDMSentCount)
+		t.Errorf("processMissingAccountNotifications() twice marked a DM sent %d times, want 1", store.markDMSentCount)
 	}
 }
 
@@ -131,7 +131,7 @@ func TestProcessMissingAccountNotifications_ResolvesAfterSuccessfulFetch(t *test
 	s := &Scheduler{store: store, notifier: noopNotifier{}}
 	now := time.Now().UTC()
 
-	s.processMissingAccountNotifications(context.Background(), now, &competition.UpdateSnapshotsForEventsResult{
+	s.processMissingAccountNotifications(t.Context(), now, &competition.UpdateSnapshotsForEventsResult{
 		FailedUpdates: []competition.FailedAccountUpdate{
 			{
 				AccountID:     2,
@@ -143,17 +143,17 @@ func TestProcessMissingAccountNotifications_ResolvesAfterSuccessfulFetch(t *test
 		},
 	})
 
-	s.processMissingAccountNotifications(context.Background(), now.Add(time.Hour), &competition.UpdateSnapshotsForEventsResult{
+	s.processMissingAccountNotifications(t.Context(), now.Add(time.Hour), &competition.UpdateSnapshotsForEventsResult{
 		SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 			{AccountID: 2, GuildID: "g1"},
 		},
 	})
 
-	unresolved, err := store.UnresolvedMissingAccountNotificationsByGuild(context.Background(), "g1")
+	unresolved, err := store.UnresolvedMissingAccountNotificationsByGuild(t.Context(), "g1")
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("UnresolvedMissingAccountNotificationsByGuild() error = %v", err)
 	}
 	if len(unresolved) != 0 {
-		t.Fatalf("expected no unresolved notifications, got %d", len(unresolved))
+		t.Errorf("UnresolvedMissingAccountNotificationsByGuild() after a successful update returned %d, want 0", len(unresolved))
 	}
 }
