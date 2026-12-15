@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"osrs-events/internal/database"
+
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -65,6 +67,10 @@ func (b *Bot) handleAddDonation(s *discordgo.Session, i *discordgo.InteractionCr
 
 	// Check if donation channel is set (hidden error if not)
 	guild, err := b.guildService.Guild(ctx, i.GuildID)
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
+		respondError(s, i.Interaction, fmt.Errorf("load guild settings: %w", err))
+		return
+	}
 	if err != nil || guild.DonationChannelID == "" {
 		respondError(s, i.Interaction, errors.New("donation channel not configured. Use /setup-donation-channel first"))
 		return
@@ -82,6 +88,7 @@ func (b *Bot) handleAddDonation(s *discordgo.Session, i *discordgo.InteractionCr
 		return
 	}
 
+	b.logger.Printf("[Guild %s] Donation added: %d gp from %s by %s", i.GuildID, amountGP, targetUserID, actor.ID)
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added `%s` to clan fund from <@%s>.", formatAmountM(amountGP), targetUserID))
 
 	if err := b.donationBoard.UpdateLeaderboard(ctx, i.GuildID); err != nil {

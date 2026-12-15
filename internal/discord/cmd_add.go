@@ -61,7 +61,7 @@ func (b *Bot) addAccountCommand() Command {
 				defer cancel()
 				result, err := b.accountService.AddAccount(ctx, targetUser, i.GuildID, rsn)
 				if err != nil {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("❌ Failed to add account: %v", err))
+					editDeferredFailure(s, i.Interaction, "Failed to add account", err)
 					return
 				}
 

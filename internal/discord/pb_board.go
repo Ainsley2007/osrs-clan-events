@@ -230,7 +230,9 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 		if state == nil || state.MessageID == "" {
 			continue
 		}
-		_ = b.session.ChannelMessageDelete(state.ChannelID, state.MessageID)
+		if err := b.session.ChannelMessageDelete(state.ChannelID, state.MessageID); err != nil && b.logger != nil {
+			b.logger.Printf("[Guild %s] Failed to delete old PB leaderboard message %s: %v", guildID, state.MessageID, err)
+		}
 	}
 
 	if err := b.store.DeletePBGroupBundleMessagesByGuild(ctx, guildID); err != nil {

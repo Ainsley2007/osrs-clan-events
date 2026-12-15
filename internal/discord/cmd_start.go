@@ -111,11 +111,3 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		log.Printf("Failed to edit deferred start response: %v", err)
 	}
 }
-
-func editDeferredWithError(s *discordgo.Session, i *discordgo.Interaction, err error) {
-	log.Printf("Error handling start interaction: %v", err)
-	content := fmt.Sprintf("❌ An error occurred: %v", err)
-	if _, e := s.InteractionResponseEdit(i, &discordgo.WebhookEdit{Content: &content}); e != nil {
-		log.Printf("Failed to edit deferred start error response: %v", e)
-	}
-}

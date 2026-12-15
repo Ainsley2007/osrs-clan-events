@@ -60,7 +60,18 @@ func (b *Bot) runPBApprovalFollowUp(guildID, channelID, messageID, userID string
 		return
 	}
 
+	if sub := result.Submission; sub != nil {
+		log.Printf("[Guild %s] PB submission %d approved by %s: %s %s by %s", guildID, sub.ID, userID, sub.CategorySlug, derefString(sub.TimeText), sub.DisplayName)
+	}
 	b.pbBoard.RunApprovalFollowUp(channelID, result, userID, time.Now().UTC())
+}
+
+// derefString returns *p, or "" when p is nil.
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 func (b *Bot) runPBRejectionFollowUp(s *discordgo.Session, guildID, channelID, messageID, userID string) {
@@ -76,9 +87,10 @@ func (b *Bot) runPBRejectionFollowUp(s *discordgo.Session, guildID, channelID, m
 		if pb.IsAlreadyReviewed(err) {
 			return
 		}
-		log.Printf("pb rejection failed for message %s in guild %s: %v", messageID, guildID, err)
+		log.Printf("pb rejection by %s failed for message %s in guild %s: %v", userID, messageID, guildID, err)
 		return
 	}
+	log.Printf("[Guild %s] PB submission %d rejected by %s: %s %s by %s", guildID, submission.ID, userID, submission.CategorySlug, derefString(submission.TimeText), submission.DisplayName)
 
 	if submission.ProofMessageID != nil {
 		if err := s.ChannelMessageDelete(channelID, *submission.ProofMessageID); err != nil {
