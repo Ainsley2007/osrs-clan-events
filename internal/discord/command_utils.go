@@ -44,19 +44,6 @@ func interactionActorID(i *discordgo.InteractionCreate) (string, bool) {
 
 func ptr[T any](v T) *T { return &v }
 
-func parseUserMention(mention string) (string, error) {
-	mention = strings.TrimSpace(mention)
-
-	if strings.HasPrefix(mention, "<@") && strings.HasSuffix(mention, ">") {
-		mention = strings.TrimPrefix(mention, "<@")
-		mention = strings.TrimPrefix(mention, "!")
-		mention = strings.TrimSuffix(mention, ">")
-		return mention, nil
-	}
-
-	return "", fmt.Errorf("invalid user mention format")
-}
-
 func getTargetUser(s *discordgo.Session, i *discordgo.InteractionCreate, optionName string) (string, bool, error) {
 	data := i.ApplicationCommandData()
 	commandUser, ok := interactionActorID(i)

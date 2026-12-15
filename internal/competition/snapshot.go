@@ -3,6 +3,7 @@ package competition
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -282,6 +283,26 @@ type FailedAccountUpdate struct {
 	Error         error
 }
 
+// Reason summarizes why the update failed, for logs: "not on hiscores",
+// "rate limited", "hiscores HTTP 503", or the error text.
+func (f FailedAccountUpdate) Reason() string {
+	var notFound *osrs.PlayerNotFoundError
+	var rateLimited *osrs.RateLimitError
+	var apiErr *osrs.APIError
+	switch {
+	case f.Error == nil:
+		return "unknown"
+	case errors.As(f.Error, &notFound):
+		return "not on hiscores"
+	case errors.As(f.Error, &rateLimited):
+		return "rate limited"
+	case errors.As(f.Error, &apiErr):
+		return fmt.Sprintf("hiscores HTTP %d", apiErr.StatusCode)
+	default:
+		return f.Error.Error()
+	}
+}
+
 // SuccessfulAccountUpdate is an account whose snapshot was refreshed.
 type SuccessfulAccountUpdate struct {
 	AccountID     int64
@@ -527,17 +548,12 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 
 	if s.logger != nil {
 		total := len(accountSnapshotsMap)
-		failedRSNSet := make(map[string]struct{})
+		failedAccounts := make(map[int64]struct{})
 		for _, f := range failedUpdates {
-			failedRSNSet[f.RSN] = struct{}{}
+			failedAccounts[f.AccountID] = struct{}{}
 		}
-		failedCount := len(failedRSNSet)
-		okCount := total - failedCount
-		failedRSNs := make([]string, 0, failedCount)
-		for rsn := range failedRSNSet {
-			failedRSNs = append(failedRSNs, rsn)
-		}
-		s.logger.Printf("OSRS API: %d fetches OK, %d failed (%s)", okCount, failedCount, strings.Join(failedRSNs, ", "))
+		// Names and reasons are logged per guild by the scheduler.
+		s.logger.Printf("OSRS API: %d fetches OK, %d failed", total-len(failedAccounts), len(failedAccounts))
 	}
 
 	return &UpdateSnapshotsForEventsResult{

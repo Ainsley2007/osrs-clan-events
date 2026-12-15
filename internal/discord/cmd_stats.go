@@ -60,9 +60,7 @@ func (b *Bot) runStatsAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		return
 	}
 
-	var embeds []*discordgo.MessageEmbed
-
-	embeds = buildStatsEmbeds(botwStats, sotwStats)
+	embeds := buildStatsEmbeds(botwStats, sotwStats)
 
 	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
 		Embeds: &embeds,

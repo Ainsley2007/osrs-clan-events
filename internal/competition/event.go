@@ -63,17 +63,20 @@ func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime 
 }
 
 // prepareBOTWEvent builds a BOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
+// ErrEventAlreadyRunning is returned when starting an event while one of
+// the same type is still active in the guild.
+var ErrEventAlreadyRunning = errors.New("event already running")
+
 func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
 	isRunning, err := s.IsEventRunning(ctx, guildID, database.EventTypeBOTW)
 	if err != nil {
 		return nil, "", fmt.Errorf("check event status: %w", err)
 	}
 	if isRunning {
-		activeEvent, _ := s.ActiveEvent(ctx, guildID, database.EventTypeBOTW)
-		if activeEvent != nil {
-			return nil, "", fmt.Errorf("⏰ A BOTW competition is already running! Ends: %s", activeEvent.EndTime.Format("2006-01-02 15:04"))
+		if activeEvent, _ := s.ActiveEvent(ctx, guildID, database.EventTypeBOTW); activeEvent != nil {
+			return nil, "", fmt.Errorf("botw ends %s: %w", activeEvent.EndTime.Format("2006-01-02 15:04"), ErrEventAlreadyRunning)
 		}
-		return nil, "", fmt.Errorf("⏰ A BOTW competition is already running!")
+		return nil, "", fmt.Errorf("botw: %w", ErrEventAlreadyRunning)
 	}
 	config, err := s.configProvider.FetchOSRSConfig(ctx)
 	if err != nil {
@@ -137,11 +140,10 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 		return nil, "", fmt.Errorf("check event status: %w", err)
 	}
 	if isRunning {
-		activeEvent, _ := s.ActiveEvent(ctx, guildID, database.EventTypeSOTW)
-		if activeEvent != nil {
-			return nil, "", fmt.Errorf("⏰ A SOTW competition is already running! Ends: %s", activeEvent.EndTime.Format("2006-01-02 15:04"))
+		if activeEvent, _ := s.ActiveEvent(ctx, guildID, database.EventTypeSOTW); activeEvent != nil {
+			return nil, "", fmt.Errorf("sotw ends %s: %w", activeEvent.EndTime.Format("2006-01-02 15:04"), ErrEventAlreadyRunning)
 		}
-		return nil, "", fmt.Errorf("⏰ A SOTW competition is already running!")
+		return nil, "", fmt.Errorf("sotw: %w", ErrEventAlreadyRunning)
 	}
 	config, err := s.configProvider.FetchOSRSConfig(ctx)
 	if err != nil {
@@ -369,11 +371,6 @@ func weightedPickBoss(bosses []firebase.BossConfig, recentNames []string) (*fire
 	return weightedPickFromWeights(bosses, weights, totalWeight)
 }
 
-func weightedPickSkill(skills []firebase.SkillConfig, recentNames []string) (*firebase.SkillConfig, metricPickRoll) {
-	weights, totalWeight := metricPickWeights(skills, recentNames, func(s firebase.SkillConfig) string { return s.Name })
-	return weightedPickFromWeights(skills, weights, totalWeight)
-}
-
 func metricPickWeights[T any](items []T, recentNames []string, nameOf func(T) string) ([]metricPickWeight, float64) {
 	counts := countOccurrences(recentNames)
 	weights := make([]metricPickWeight, len(items))
@@ -478,11 +475,4 @@ func formatMetricRoll(roll metricPickRoll, totalWeight float64, weights []metric
 		low = high
 	}
 	return fmt.Sprintf("%.6f of %.6f -> %q", roll.Value, totalWeight, selected)
-}
-
-func formatOccurrenceCounts(counts map[string]int) string {
-	if len(counts) == 0 {
-		return "none"
-	}
-	return strings.Join(formatSortedOccurrenceLines(counts), ", ")
 }
