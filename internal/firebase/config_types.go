@@ -41,3 +41,6 @@ type ConfigParseError struct {
 func (e *ConfigParseError) Error() string {
 	return fmt.Sprintf("failed to parse config parameter %s: %v", e.ParameterName, e.Err)
 }
+
+// Unwrap returns the JSON error.
+func (e *ConfigParseError) Unwrap() error { return e.Err }
