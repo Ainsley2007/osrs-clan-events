@@ -131,22 +131,6 @@ func TestGroupMessageIDsFromStates(t *testing.T) {
 	}
 }
 
-func TestMarkStatsTruncated(t *testing.T) {
-	const note = "…more history not shown (embed limit)"
-	bare := &discordgo.MessageEmbed{}
-	markStatsTruncated(bare)
-	withFooter := &discordgo.MessageEmbed{Footer: &discordgo.MessageEmbedFooter{Text: "Stats"}}
-	markStatsTruncated(withFooter)
-	markStatsTruncated(nil) // must not panic
-
-	if bare.Footer == nil || bare.Footer.Text != note {
-		t.Errorf("footer without one before = %+v, want %q", bare.Footer, note)
-	}
-	if want := "Stats · " + note; withFooter.Footer.Text != want {
-		t.Errorf("footer = %q, want %q", withFooter.Footer.Text, want)
-	}
-}
-
 func TestGuildMemberDisplayName(t *testing.T) {
 	tests := []struct {
 		member *discordgo.Member
@@ -233,8 +217,8 @@ func TestCommandDefinitions(t *testing.T) {
 	b := &Bot{}
 	b.setupCommands()
 
-	if got := len(b.handlers); got != 14 {
-		t.Errorf("registered %d commands, want 14", got)
+	if got := len(b.handlers); got != 13 {
+		t.Errorf("registered %d commands, want 13", got)
 	}
 	for name, cmd := range b.handlers {
 		def := cmd.Definition

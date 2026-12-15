@@ -138,18 +138,6 @@ func TestAbortStartedEvent_DeactivatesEvent(t *testing.T) {
 	}
 }
 
-func TestAbortActiveEventIfPresent_NoActiveEvent(t *testing.T) {
-	store := &fakeEventStore{
-		getActiveEventFn: func(context.Context, string, database.EventType) (*database.Event, error) {
-			return nil, database.ErrNoActiveEvent
-		},
-	}
-	svc := NewEventService(store, nil, nil)
-	if err := svc.AbortActiveEventIfPresent(t.Context(), "guild1", "botw"); err != nil {
-		t.Fatalf("AbortActiveEventIfPresent() error = %v", err)
-	}
-}
-
 func TestPrepareAndCommitRolloverEvent(t *testing.T) {
 	ctx := t.Context()
 	startTime := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)

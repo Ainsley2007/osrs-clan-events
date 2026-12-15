@@ -65,7 +65,6 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 | `/rename` `current-rsn` `new-rsn` | Update a tracked RSN (e.g. after a name change). |
 | `/exit` | Leave all competitions and remove your tracked accounts. |
 | `/tracked` | List tracked accounts (your own, or another user if admin). |
-| `/stats` | View your progress across past and current BOTW/SOTW weeks. |
 | `/submit-pb` `category` `attachment` `time` `teammates?` | Submit a PB proof. Time format: `MM:SS.xx` or `H:MM:SS.xx`. |
 
 ### Administrators

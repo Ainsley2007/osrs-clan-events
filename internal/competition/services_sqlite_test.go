@@ -306,73 +306,6 @@ func TestParticipantAddPoints(t *testing.T) {
 	}
 }
 
-func TestUserEventStats(t *testing.T) {
-	ctx := t.Context()
-	store := newSQLiteStore(t, "g1")
-	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	newEvent := func(e *database.Event) *database.Event {
-		t.Helper()
-		e.GuildID = "g1"
-		e.StartTime = start
-		e.EndTime = start.Add(7 * 24 * time.Hour)
-		if err := store.CreateEvent(ctx, e); err != nil {
-			t.Fatalf("CreateEvent: %v", err)
-		}
-		return e
-	}
-	scored := newEvent(&database.Event{Type: database.EventTypeBOTW, WeekNumber: 2, MetricJSONID: "Vorkath", PointsPerKC: 1.5, ThresholdKC: 50})
-	belowThreshold := newEvent(&database.Event{Type: database.EventTypeBOTW, WeekNumber: 1, MetricJSONID: "Zulrah", PointsPerKC: 1, ThresholdKC: 50})
-	noGain := newEvent(&database.Event{Type: database.EventTypeBOTW, WeekNumber: 3, MetricJSONID: "Jad", PointsPerKC: 1})
-	sotw := newEvent(&database.Event{Type: database.EventTypeSOTW, WeekNumber: 1, MetricJSONID: "Attack", PointsPerXP: 0.001, XPThreshold: 1000})
-
-	main := &database.Account{RSN: "Main", DiscordUserID: "u1", IsActive: true}
-	alt := &database.Account{RSN: "Alt", DiscordUserID: "u1", IsActive: true}
-	for _, a := range []*database.Account{main, alt} {
-		if err := store.SaveAccount(ctx, a); err != nil {
-			t.Fatalf("SaveAccount: %v", err)
-		}
-	}
-	snap := func(e *database.Event, a *database.Account, start, current int64) {
-		t.Helper()
-		if err := store.CreateSnapshot(ctx, &database.Snapshot{EventID: e.ID, AccountID: a.ID, StartValue: start, CurrentValue: current}); err != nil {
-			t.Fatalf("CreateSnapshot: %v", err)
-		}
-	}
-	snap(scored, main, 100, 120)
-	snap(scored, alt, 0, 40)
-	snap(belowThreshold, main, 0, 10)
-	snap(noGain, main, 5, 5)
-	snap(sotw, alt, 1000, 21000)
-
-	svc := NewStatsService(store)
-	botw, sotwStats, err := svc.UserEventStats(ctx, "u1", "g1")
-	if err != nil {
-		t.Fatalf("UserEventStats: %v", err)
-	}
-	wantBOTW := []EventStats{
-		{EventID: scored.ID, EventType: database.EventTypeBOTW, WeekNumber: 2, MetricName: "Vorkath",
-			AccountStats: []AccountStat{{RSN: "Alt", Gain: 40}, {RSN: "Main", Gain: 20}}, TotalGain: 60, Points: 90},
-		{EventID: belowThreshold.ID, EventType: database.EventTypeBOTW, WeekNumber: 1, MetricName: "Zulrah",
-			AccountStats: []AccountStat{{RSN: "Main", Gain: 10}}, TotalGain: 10, Points: 0},
-	}
-	// Events are listed newest start first; both start together, so sort by week.
-	opt := cmpopts.SortSlices(func(a, b EventStats) bool { return a.WeekNumber > b.WeekNumber })
-	if diff := cmp.Diff(wantBOTW, botw, opt); diff != "" {
-		t.Errorf("UserEventStats() BOTW mismatch (-want +got):\n%s", diff)
-	}
-	wantSOTW := []EventStats{
-		{EventID: sotw.ID, EventType: database.EventTypeSOTW, WeekNumber: 1, MetricName: "Attack",
-			AccountStats: []AccountStat{{RSN: "Alt", Gain: 20000}}, TotalGain: 20000, Points: 20},
-	}
-	if diff := cmp.Diff(wantSOTW, sotwStats); diff != "" {
-		t.Errorf("UserEventStats() SOTW mismatch (-want +got):\n%s", diff)
-	}
-
-	if _, _, err := svc.UserEventStats(ctx, "nobody", "g1"); err == nil {
-		t.Error("UserEventStats(user without accounts) error = nil, want an error")
-	}
-}
-
 func TestStartAndCompleteBOTW(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
@@ -526,5 +459,30 @@ func TestCreateSnapshotsForAccountLoadError(t *testing.T) {
 	}
 	if got := store.values(1); len(got) != 0 {
 		t.Errorf("snapshots created = %v, want none", got)
+	}
+}
+
+// TestFailedStartLeavesNoActiveEvent is a regression test: when the initial
+// snapshots failed (here: nobody has joined yet), StartBOTW returned an error
+// but left the new event active, so the next /start said "already running".
+func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteStore(t, "g1")
+	svc := NewEventService(store, NewSnapshotService(store, &fakeHiscores{}), &fakeOSRSConfigProvider{})
+
+	for _, start := range []func(context.Context, string, time.Time) (*StartEventResult, error){svc.StartBOTW, svc.StartSOTW} {
+		if _, err := start(ctx, "g1", time.Now().UTC()); err == nil {
+			t.Fatal("start with no participants error = nil, want an error")
+		}
+	}
+	for _, typ := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+		if _, err := svc.ActiveEvent(ctx, "g1", typ); !errors.Is(err, database.ErrNoActiveEvent) {
+			t.Errorf("ActiveEvent(%s) after failed start error = %v, want ErrNoActiveEvent", typ, err)
+		}
+	}
+
+	// Retrying fails for the same reason, not because an event is running.
+	if _, err := svc.StartBOTW(ctx, "g1", time.Now().UTC()); errors.Is(err, ErrEventAlreadyRunning) {
+		t.Errorf("retried StartBOTW() error = %v, want the original error", err)
 	}
 }

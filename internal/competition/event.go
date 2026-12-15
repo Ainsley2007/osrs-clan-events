@@ -47,11 +47,21 @@ func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime 
 	if err != nil {
 		return nil, err
 	}
+	return s.start(ctx, event, metricName, startTime)
+}
+
+// start saves a prepared event and takes its initial snapshots. If the
+// snapshots fail, the event is deactivated again, so a failed start does not
+// leave a running event behind.
+func (s *EventService) start(ctx context.Context, event *database.Event, metricName string, startTime time.Time) (*StartEventResult, error) {
 	if err := s.CreateEvent(ctx, event); err != nil {
 		return nil, fmt.Errorf("create event: %w", err)
 	}
 	snapshotResult, err := s.createSnapshotsIfStarted(ctx, event, startTime, metricName)
 	if err != nil {
+		if abortErr := s.store.DeactivateEvent(ctx, event.ID); abortErr != nil {
+			return nil, fmt.Errorf("%w (deactivating the new event also failed: %v)", err, abortErr)
+		}
 		return nil, err
 	}
 	return &StartEventResult{
@@ -118,18 +128,7 @@ func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.CreateEvent(ctx, event); err != nil {
-		return nil, fmt.Errorf("create event: %w", err)
-	}
-	snapshotResult, err := s.createSnapshotsIfStarted(ctx, event, startTime, metricName)
-	if err != nil {
-		return nil, err
-	}
-	return &StartEventResult{
-		Event:          event,
-		MetricName:     metricName,
-		SnapshotResult: snapshotResult,
-	}, nil
+	return s.start(ctx, event, metricName, startTime)
 }
 
 // prepareSOTWEvent builds a SOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
@@ -266,18 +265,6 @@ func (s *EventService) AbortStartedEvent(ctx context.Context, event *database.Ev
 		return nil
 	}
 	return s.store.DeactivateEvent(ctx, event.ID)
-}
-
-// AbortActiveEventIfPresent deactivates the guild's active event of the given type when present.
-func (s *EventService) AbortActiveEventIfPresent(ctx context.Context, guildID string, eventType database.EventType) error {
-	event, err := s.ActiveEvent(ctx, guildID, eventType)
-	if err != nil {
-		if errors.Is(err, database.ErrNoActiveEvent) {
-			return nil
-		}
-		return err
-	}
-	return s.AbortStartedEvent(ctx, event)
 }
 
 // PreparedRolloverEvent holds a validated but not-yet-persisted next-week event.

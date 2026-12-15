@@ -33,7 +33,6 @@ type Bot struct {
 	donationBoard      *donationBoard
 	pbService          *pb.Service
 	pbBoard            *pbBoard
-	statsService       *competition.StatsService
 	handlers           map[string]Command
 	notifier           scheduler.Notifier
 
@@ -60,7 +59,6 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	pbBoard := newPBBoard(store, dg)
 	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
-	statsService := competition.NewStatsService(store)
 
 	bot := &Bot{
 		session:            dg,
@@ -75,7 +73,6 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		donationBoard:      newDonationBoard(donationService, store, dg),
 		pbService:          pbService,
 		pbBoard:            pbBoard,
-		statsService:       statsService,
 		notifier:           NewSessionNotifier(dg),
 		initInProgress:     make(map[string]bool),
 	}
