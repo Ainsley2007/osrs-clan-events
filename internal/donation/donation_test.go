@@ -60,23 +60,13 @@ func (m *memStore) TotalSpent(_ context.Context, guildID string) (int64, error) 
 	return total, nil
 }
 
-// names maps Discord IDs to names; unknown IDs fail to resolve.
-type names map[string]string
-
-func (n names) UserName(id string) (string, error) {
-	if name, ok := n[id]; ok {
-		return name, nil
-	}
-	return "", errors.New("unknown user")
-}
-
 func donated(guildID, userID string, amount int64) *database.Donation {
 	return &database.Donation{GuildID: guildID, DiscordUserID: userID, Amount: amount}
 }
 
 func TestAddDonation(t *testing.T) {
 	store := &memStore{}
-	svc := NewService(store, names{})
+	svc := NewService(store)
 
 	if err := svc.AddDonation(t.Context(), "g1", "u1", 5_000_000, "admin"); err != nil {
 		t.Fatalf("AddDonation() error = %v", err)
@@ -118,7 +108,7 @@ func TestUseFunds(t *testing.T) {
 				donations: []*database.Donation{donated("g1", "u1", 5_000_000), donated("g2", "u2", 100_000_000)},
 				spending:  []*database.DonationSpending{{GuildID: "g1", Amount: 1_000_000}},
 			}
-			svc := NewService(store, names{})
+			svc := NewService(store)
 
 			err := svc.UseFunds(t.Context(), "g1", tt.amount, "event prizes", "admin")
 
@@ -140,7 +130,7 @@ func TestFundsSummary(t *testing.T) {
 		donations: []*database.Donation{donated("g1", "u1", 2_000_000), donated("g1", "u2", 3_000_000)},
 		spending:  []*database.DonationSpending{{GuildID: "g1", Amount: 1_500_000}},
 	}
-	svc := NewService(store, names{})
+	svc := NewService(store)
 
 	got, err := svc.FundsSummary(t.Context(), "g1")
 	if err != nil {
@@ -162,18 +152,18 @@ func TestDonationLeaderboard(t *testing.T) {
 		donated("g1", "zero", 0),       // never shown
 		donated("g2", "dave", 9_000_000),
 	}}
-	svc := NewService(store, names{"alice": "Alice", "bob": "Bob", "carol": "Carol"})
+	svc := NewService(store)
 
 	got, err := svc.DonationLeaderboard(t.Context(), "g1")
 	if err != nil {
 		t.Fatalf("DonationLeaderboard() error = %v", err)
 	}
-	// Ties share a rank and are ordered by name; the next rank skips ahead.
+	// Ties share a rank and are ordered by Discord ID; the next rank skips ahead.
 	want := []LeaderboardEntry{
-		{DiscordID: "alice", DiscordName: "Alice", TotalAmount: 3_000_000, CurrentRank: 1},
-		{DiscordID: "bob", DiscordName: "Bob", TotalAmount: 3_000_000, CurrentRank: 1},
-		{DiscordID: "gone", DiscordName: "Unknown User", TotalAmount: 700_000, CurrentRank: 3},
-		{DiscordID: "carol", DiscordName: "Carol", TotalAmount: 500_000, CurrentRank: 4},
+		{DiscordID: "alice", TotalAmount: 3_000_000, CurrentRank: 1},
+		{DiscordID: "bob", TotalAmount: 3_000_000, CurrentRank: 1},
+		{DiscordID: "gone", TotalAmount: 700_000, CurrentRank: 3},
+		{DiscordID: "carol", TotalAmount: 500_000, CurrentRank: 4},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("DonationLeaderboard() mismatch (-want +got):\n%s", diff)
@@ -182,7 +172,7 @@ func TestDonationLeaderboard(t *testing.T) {
 
 func TestStoreErrors(t *testing.T) {
 	storeErr := errors.New("database is locked")
-	svc := NewService(&memStore{err: storeErr}, names{})
+	svc := NewService(&memStore{err: storeErr})
 	ctx := t.Context()
 
 	if _, err := svc.FundsSummary(ctx, "g1"); !errors.Is(err, storeErr) {

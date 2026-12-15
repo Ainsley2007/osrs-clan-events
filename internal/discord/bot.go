@@ -55,7 +55,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	guildService := competition.NewGuildService(store)
 	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
 	participantService := competition.NewParticipantService(store)
-	donationService := donation.NewService(store, sessionUserNames{session: dg})
+	donationService := donation.NewService(store)
 	pbBoard := newPBBoard(store, dg)
 	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)

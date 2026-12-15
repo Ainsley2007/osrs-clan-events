@@ -25,18 +25,6 @@ type donationBoard struct {
 	session   *discordgo.Session
 }
 
-// sessionUserNames looks up Discord usernames through the session. It
-// implements donation.UserNamer.
-type sessionUserNames struct{ session *discordgo.Session }
-
-func (n sessionUserNames) UserName(discordUserID string) (string, error) {
-	user, err := n.session.User(discordUserID)
-	if err != nil {
-		return "", err
-	}
-	return user.Username, nil
-}
-
 func newDonationBoard(donations *donation.Service, store donationBoardStore, session *discordgo.Session) *donationBoard {
 	return &donationBoard{donations: donations, store: store, session: session}
 }
