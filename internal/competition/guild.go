@@ -2,6 +2,7 @@ package competition
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"osrs-events/internal/database"
@@ -41,16 +42,20 @@ func (s *GuildService) PurgeOrphanedEvents(ctx context.Context) (int, error) {
 // if the guild has none.
 func (s *GuildService) EnsureGuild(ctx context.Context, guildID string) (*database.Guild, error) {
 	guild, err := s.store.Guild(ctx, guildID)
-	if err != nil {
-		guild = &database.Guild{
-			GuildID:      guildID,
-			IntervalDay:  "Sunday",
-			IntervalTime: "22:00",
-		}
-		if err := s.store.SaveGuild(ctx, guild); err != nil {
-			return nil, fmt.Errorf("create guild: %w", err)
-		}
+	if err == nil {
 		return guild, nil
+	}
+	if !errors.Is(err, database.ErrNotFound) {
+		// Saving a fresh guild here would wipe its channel settings.
+		return nil, fmt.Errorf("load guild %s: %w", guildID, err)
+	}
+	guild = &database.Guild{
+		GuildID:      guildID,
+		IntervalDay:  "Sunday",
+		IntervalTime: "22:00",
+	}
+	if err := s.store.SaveGuild(ctx, guild); err != nil {
+		return nil, fmt.Errorf("create guild: %w", err)
 	}
 	return guild, nil
 }

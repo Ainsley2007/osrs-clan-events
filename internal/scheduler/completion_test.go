@@ -72,12 +72,6 @@ func (m *mockCompletionSnapshots) UpdateSnapshotsForEventsWithResult(_ context.C
 	}
 	return m.updateResult, nil
 }
-func (m *mockCompletionSnapshots) UpdateSnapshotsForEvent(context.Context, *database.Event) ([]competition.FailedAccountUpdate, error) {
-	return nil, nil
-}
-func (m *mockCompletionSnapshots) UpdateSnapshotsForEvents(context.Context, []*database.Event) ([]competition.FailedAccountUpdate, error) {
-	return nil, nil
-}
 func (m *mockCompletionSnapshots) CreateInitialSnapshots(context.Context, int64, string, string) (int, error) {
 	return 0, nil
 }
@@ -101,9 +95,6 @@ func (m *mockCompletionEvents) CompleteEvent(context.Context, *database.Event) e
 }
 func (m *mockCompletionEvents) CompleteEventWithoutSnapshotUpdate(context.Context, *database.Event) error {
 	return nil
-}
-func (m *mockCompletionEvents) StartNewEvent(context.Context, string, database.EventType, time.Time) (*competition.StartEventResult, error) {
-	return nil, nil
 }
 func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error) {
 	if m.prepareRolloverFn != nil {

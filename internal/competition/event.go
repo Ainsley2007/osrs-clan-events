@@ -280,15 +280,6 @@ func (s *EventService) AbortActiveEventIfPresent(ctx context.Context, guildID st
 	return s.AbortStartedEvent(ctx, event)
 }
 
-// StartNewEvent creates a new event after the old one has been completed (e.g. manual /start).
-// Uses the API to create initial snapshots.
-func (s *EventService) StartNewEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*StartEventResult, error) {
-	if eventType == database.EventTypeBOTW {
-		return s.StartBOTW(ctx, guildID, startTime)
-	}
-	return s.StartSOTW(ctx, guildID, startTime)
-}
-
 // PreparedRolloverEvent holds a validated but not-yet-persisted next-week event.
 // Produced by PrepareRolloverEvent and consumed by CommitRolloverEvent.
 type PreparedRolloverEvent struct {

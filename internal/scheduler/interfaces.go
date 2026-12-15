@@ -28,15 +28,12 @@ type Store interface {
 type Events interface {
 	CompleteEvent(ctx context.Context, event *database.Event) error
 	CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error
-	StartNewEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.StartEventResult, error)
 	PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
 	CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
 }
 
 // Snapshots is the part of competition.SnapshotService the scheduler uses.
 type Snapshots interface {
-	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]competition.FailedAccountUpdate, error)
-	UpdateSnapshotsForEvents(ctx context.Context, events []*database.Event) ([]competition.FailedAccountUpdate, error)
 	UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*competition.UpdateSnapshotsForEventsResult, error)
 	CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName string) (int, error)
 	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
