@@ -18,14 +18,30 @@ import (
 type eventBoard struct {
 	store   eventBoardStore
 	session *discordgo.Session
+	names   userNamer // breaks ties in the rankings
 }
 
-// newEventBoard returns a eventBoard.
+// userNamer looks up a Discord user's username.
+type userNamer interface {
+	UserName(discordUserID string) (string, error)
+}
+
+// newEventBoard returns an eventBoard.
 func newEventBoard(store eventBoardStore, session *discordgo.Session) *eventBoard {
 	return &eventBoard{
 		store:   store,
 		session: session,
+		names:   sessionUserNames{session},
 	}
+}
+
+// userName returns the user's username, or "Unknown User".
+func (b *eventBoard) userName(discordUserID string) string {
+	name, err := b.names.UserName(discordUserID)
+	if err != nil {
+		return "Unknown User"
+	}
+	return name
 }
 
 // leaderboardEntry is one participant's row on a leaderboard.
@@ -181,12 +197,7 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 			entry.TotalPoints = int(float64(entry.TotalGain) * event.PointsPerXP)
 		}
 
-		user, err := b.session.User(entry.DiscordID)
-		if err != nil {
-			entry.DiscordName = "Unknown User"
-		} else {
-			entry.DiscordName = user.Username
-		}
+		entry.DiscordName = b.userName(entry.DiscordID)
 
 		entries = append(entries, *entry)
 	}
@@ -389,15 +400,9 @@ func (b *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID s
 		accountCount, _ := b.store.CountActiveAccountsByDiscordID(ctx, p.DiscordUserID)
 		gained := totalGained[p.DiscordUserID]
 
-		user, err := b.session.User(p.DiscordUserID)
-		discordName := "Unknown User"
-		if err == nil {
-			discordName = user.Username
-		}
-
 		entries = append(entries, leaderboardEntry{
 			DiscordID:    p.DiscordUserID,
-			DiscordName:  discordName,
+			DiscordName:  b.userName(p.DiscordUserID),
 			TotalPoints:  totalPoints,
 			TotalGain:    gained,
 			AccountCount: accountCount,

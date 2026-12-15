@@ -83,7 +83,14 @@ func sendRolloverCompleteLog(s *discordgo.Session, channelID string, completedEv
 	if s == nil || channelID == "" {
 		return
 	}
+	embed := rolloverCompleteEmbed(completedEvents, newEvents, unresolvedRSNs)
+	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
+		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
+	}
+}
 
+// rolloverCompleteEmbed builds the Rollover Log message.
+func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent, unresolvedRSNs []string) *discordgo.MessageEmbed {
 	var description strings.Builder
 
 	if len(completedEvents) > 0 {
@@ -109,15 +116,11 @@ func sendRolloverCompleteLog(s *discordgo.Session, channelID string, completedEv
 		description.WriteString(formatUnresolvedMissingAccounts(unresolvedRSNs))
 	}
 
-	embed := &discordgo.MessageEmbed{
+	return &discordgo.MessageEmbed{
 		Title:       "🔄 Weekly Rollover Complete",
 		Description: description.String(),
 		Color:       0x00AA00,
 		Timestamp:   time.Now().UTC().Format(time.RFC3339),
-	}
-
-	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
-		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
 	}
 }
 
