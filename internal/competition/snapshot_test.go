@@ -104,6 +104,8 @@ func TestCreateInitialSnapshotsForEventsFromStats_skipsAccountWithoutStats(t *te
 type fakeSnapshotStoreForFromStats struct {
 	getAccountsByGuildFn func(ctx context.Context, guildID string) ([]*database.Account, error)
 	createSnapshotFn     func(ctx context.Context, snap *database.Snapshot) error
+	unresolved           map[string][]*database.MissingAccountNotification // by guild
+	unresolvedErr        error
 }
 
 func (f *fakeSnapshotStoreForFromStats) AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error) {
@@ -140,4 +142,8 @@ func (f *fakeSnapshotStoreForFromStats) SnapshotsWithAccounts(context.Context, i
 }
 func (f *fakeSnapshotStoreForFromStats) UpdateParticipantPoints(context.Context, []*database.ParticipantPointUpdate) error {
 	return nil
+}
+
+func (f *fakeSnapshotStoreForFromStats) UnresolvedMissingAccountNotificationsByGuild(_ context.Context, guildID string) ([]*database.MissingAccountNotification, error) {
+	return f.unresolved[guildID], f.unresolvedErr
 }

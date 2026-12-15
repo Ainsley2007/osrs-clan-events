@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -123,6 +124,50 @@ func TestProcessMissingAccountNotifications_SendsDMOnlyOncePerUnresolvedState(t 
 
 	if store.markDMSentCount != 1 {
 		t.Errorf("processMissingAccountNotifications() twice marked a DM sent %d times, want 1", store.markDMSentCount)
+	}
+}
+
+// dmNotifier is a Notifier whose DMs fail with err and are counted.
+type dmNotifier struct {
+	noopNotifier
+	err   error
+	calls int
+}
+
+func (n *dmNotifier) SendAccountNotFoundDM(string, string, string) error {
+	n.calls++
+	return n.err
+}
+
+func TestProcessMissingAccountNotifications_DMFailures(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		wantCalls int // DM attempts over two hourly runs
+	}{
+		{"unreachable_user_is_not_retried", fmt.Errorf("%w: no mutual guilds", ErrDMUnreachable), 1},
+		{"other_errors_are_retried", errors.New("discord 500"), 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMockHourlyStore()
+			notifier := &dmNotifier{err: tt.err}
+			s := &Scheduler{store: store, notifier: notifier}
+			now := time.Now().UTC()
+			result := &competition.UpdateSnapshotsForEventsResult{
+				FailedUpdates: []competition.FailedAccountUpdate{{
+					AccountID: 1, DiscordUserID: "u1", RSN: "MissingRSN", GuildID: "g1",
+					Error: &osrs.PlayerNotFoundError{RSN: "MissingRSN"},
+				}},
+			}
+
+			s.processMissingAccountNotifications(t.Context(), now, result)
+			s.processMissingAccountNotifications(t.Context(), now.Add(time.Hour), result)
+
+			if notifier.calls != tt.wantCalls {
+				t.Errorf("SendAccountNotFoundDM called %d times over two runs, want %d", notifier.calls, tt.wantCalls)
+			}
+		})
 	}
 }
 

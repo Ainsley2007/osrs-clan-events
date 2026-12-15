@@ -36,6 +36,7 @@ type SnapshotStore interface {
 	Account(ctx context.Context, id int64) (*database.Account, error)
 	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
 	UpdateParticipantPoints(ctx context.Context, updates []*database.ParticipantPointUpdate) error
+	UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*database.MissingAccountNotification, error)
 }
 
 // EventStore is the minimal persistence interface for event workflows.

@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -43,7 +44,7 @@ func sendAccountNotFoundDM(s *discordgo.Session, discordUserID, guildID, rsn str
 
 	dmChannel, err := s.UserChannelCreate(discordUserID)
 	if err != nil {
-		return err
+		return classifyDMError(err)
 	}
 
 	embed := &discordgo.MessageEmbed{
@@ -58,6 +59,23 @@ func sendAccountNotFoundDM(s *discordgo.Session, discordUserID, guildID, rsn str
 	}
 
 	_, err = s.ChannelMessageSendEmbed(dmChannel.ID, embed)
+	return classifyDMError(err)
+}
+
+// errCodeNoMutualGuilds is Discord's "Cannot send messages to this user due
+// to having no mutual guilds"; discordgo has no constant for it.
+const errCodeNoMutualGuilds = 50278
+
+// classifyDMError wraps errors that mean the user can never be DMed with
+// scheduler.ErrDMUnreachable.
+func classifyDMError(err error) error {
+	var restErr *discordgo.RESTError
+	if errors.As(err, &restErr) && restErr.Message != nil {
+		switch restErr.Message.Code {
+		case discordgo.ErrCodeCannotSendMessagesToThisUser, errCodeNoMutualGuilds:
+			return fmt.Errorf("%w: %w", scheduler.ErrDMUnreachable, err)
+		}
+	}
 	return err
 }
 

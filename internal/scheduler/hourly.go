@@ -87,6 +87,7 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	// Per-guild only when there are failures
 	for guildID := range guildsMap {
 		logFailedUpdates(guildID, result.FailedUpdates)
+		logParkedAccounts(guildID, result.ParkedAccounts)
 	}
 
 	now := time.Now().UTC()
@@ -132,6 +133,22 @@ func logFailedUpdates(guildID string, failed []competition.FailedAccountUpdate) 
 	log.Printf("[Guild %s] %d accounts failed: %s", guildID, count, strings.Join(parts, "; "))
 }
 
+// logParkedAccounts logs the accounts the update left out because they have
+// been missing from the hiscores for days.
+func logParkedAccounts(guildID string, parked []competition.ParkedAccount) {
+	var rsns []string
+	for _, p := range parked {
+		if p.GuildID == guildID {
+			rsns = append(rsns, p.RSN)
+		}
+	}
+	if len(rsns) == 0 {
+		return
+	}
+	sort.Strings(rsns)
+	log.Printf("[Guild %s] %d accounts parked (not on hiscores for 2+ days, rechecked daily): %s", guildID, len(rsns), strings.Join(rsns, ", "))
+}
+
 func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now time.Time, result *competition.UpdateSnapshotsForEventsResult) {
 	s.missingAccountMu.Lock()
 	defer s.missingAccountMu.Unlock()
@@ -163,8 +180,13 @@ func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now 
 	} else {
 		for _, pending := range pendingDMs {
 			if err := s.notifier.SendAccountNotFoundDM(pending.DiscordUserID, pending.GuildID, pending.RSN); err != nil {
-				log.Printf("Failed to send missing account DM for account %d (%s): %v", pending.AccountID, pending.RSN, err)
-				continue
+				if !errors.Is(err, ErrDMUnreachable) {
+					log.Printf("Failed to send missing account DM for account %d (%s): %v", pending.AccountID, pending.RSN, err)
+					continue
+				}
+				// Retrying every hour can't help; the weekly admin summary
+				// still lists the account.
+				log.Printf("Cannot DM user %s about account %d (%s): %v; not retrying", pending.DiscordUserID, pending.AccountID, pending.RSN, err)
 			}
 			if err := s.store.MarkMissingAccountNotificationDMSent(ctx, pending.ID, now); err != nil {
 				log.Printf("Failed to mark missing account DM as sent for notification %d: %v", pending.ID, err)

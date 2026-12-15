@@ -1,6 +1,10 @@
 package scheduler
 
-import "osrs-events/internal/database"
+import (
+	"errors"
+
+	"osrs-events/internal/database"
+)
 
 // RolloverEvent summarizes a competition that completed or started during rollover.
 type RolloverEvent struct {
@@ -8,6 +12,11 @@ type RolloverEvent struct {
 	MetricName string
 	WeekNumber int
 }
+
+// ErrDMUnreachable is wrapped by Notifier.SendAccountNotFoundDM when the user
+// can't be messaged at all (no shared server, or DMs closed), so retrying is
+// pointless.
+var ErrDMUnreachable = errors.New("user can't receive DMs from the bot")
 
 // Notifier sends user-facing Discord messages triggered by background jobs.
 type Notifier interface {

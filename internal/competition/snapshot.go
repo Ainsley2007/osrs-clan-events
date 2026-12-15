@@ -18,6 +18,7 @@ type SnapshotService struct {
 	store      SnapshotStore
 	osrsClient *osrs.Client
 	logger     Logger
+	now        func() time.Time
 }
 
 // NewSnapshotService returns a SnapshotService.
@@ -26,6 +27,7 @@ func NewSnapshotService(store SnapshotStore, osrsClient *osrs.Client, logger Log
 		store:      store,
 		osrsClient: osrsClient,
 		logger:     logger,
+		now:        time.Now,
 	}
 }
 
@@ -370,9 +372,10 @@ type snapData struct {
 type UpdateSnapshotsForEventsResult struct {
 	FailedUpdates   []FailedAccountUpdate
 	SuccessfulPairs []SuccessfulAccountUpdate
-	TotalAccounts   int
+	TotalAccounts   int // accounts fetched, not counting parked ones
 	Duration        time.Duration
 	FetchedStats    map[int64]*osrs.PlayerStats // key = account ID
+	ParkedAccounts  []ParkedAccount             // left out, see parkAccounts
 }
 
 // UpdateSnapshotsForEvents updates snapshots for multiple events efficiently by fetching player stats once per account.
@@ -400,12 +403,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 		}, nil
 	}
 
-	type accountSnapshot struct {
-		account   *database.Account
-		snapshots []snapData
-	}
-
-	accountSnapshotsMap := make(map[int64]*accountSnapshot)
+	accountSnapshotsMap := make(map[int64]*accountWork)
 	var failedUpdates []FailedAccountUpdate
 
 	// Set of (eventID, accountID) that already have a snapshot (from existing rows).
@@ -433,7 +431,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 					}
 					continue
 				}
-				accountSnapshotsMap[snapshot.AccountID] = &accountSnapshot{
+				accountSnapshotsMap[snapshot.AccountID] = &accountWork{
 					account:   account,
 					snapshots: nil,
 				}
@@ -457,7 +455,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 				continue
 			}
 			if accountSnapshotsMap[account.ID] == nil {
-				accountSnapshotsMap[account.ID] = &accountSnapshot{
+				accountSnapshotsMap[account.ID] = &accountWork{
 					account:   account,
 					snapshots: nil,
 				}
@@ -466,7 +464,10 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 		}
 	}
 
-	// 3) Fetch stats once per account; update existing snapshots or create new ones; collect stats for rollover reuse
+	// 3) Leave out accounts that have been missing from the hiscores for days.
+	parkedAccounts := s.parkAccounts(ctx, accountSnapshotsMap, s.now().UTC())
+
+	// 4) Fetch stats once per account; update existing snapshots or create new ones; collect stats for rollover reuse
 	fetchedStats := make(map[int64]*osrs.PlayerStats, len(accountSnapshotsMap))
 	successfulPairs := make([]SuccessfulAccountUpdate, 0, len(accountSnapshotsMap))
 	for accountID, accSnap := range accountSnapshotsMap {
@@ -553,7 +554,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 			failedAccounts[f.AccountID] = struct{}{}
 		}
 		// Names and reasons are logged per guild by the scheduler.
-		s.logger.Printf("OSRS API: %d fetches OK, %d failed", total-len(failedAccounts), len(failedAccounts))
+		s.logger.Printf("OSRS API: %d fetches OK, %d failed, %d parked", total-len(failedAccounts), len(failedAccounts), countAccounts(parkedAccounts))
 	}
 
 	return &UpdateSnapshotsForEventsResult{
@@ -562,7 +563,16 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 		TotalAccounts:   len(accountSnapshotsMap),
 		Duration:        time.Since(startTime),
 		FetchedStats:    fetchedStats,
+		ParkedAccounts:  parkedAccounts,
 	}, nil
+}
+
+func countAccounts(parked []ParkedAccount) int {
+	ids := make(map[int64]struct{})
+	for _, p := range parked {
+		ids[p.AccountID] = struct{}{}
+	}
+	return len(ids)
 }
 
 // ValidateRolloverCommitReadiness checks that snapshot and account data needed for Rollover Commit
