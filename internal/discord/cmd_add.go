@@ -56,7 +56,7 @@ func (b *Bot) addAccountCommand() Command {
 				return
 			}
 
-			goSafe("add-account", func() {
+			b.wg.Go(func() {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				result, err := b.accountService.AddAccount(ctx, targetUser, i.GuildID, rsn)

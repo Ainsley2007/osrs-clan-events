@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"log"
 	"strings"
-
-	_ "modernc.org/sqlite"
 )
 
 // SQLiteStore is the bot's persistence layer, backed by a SQLite database.

@@ -57,7 +57,7 @@ func (b *Bot) removeCommand() Command {
 				return
 			}
 
-			goSafe("remove-account", func() {
+			b.wg.Go(func() {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.RemoveAccount(ctx, targetUser, i.GuildID, rsn); err != nil {

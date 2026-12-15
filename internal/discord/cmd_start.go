@@ -39,7 +39,7 @@ func (b *Bot) handleStart(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		return
 	}
 
-	goSafe("start", func() { b.runStartAndEditReply(s, i) })
+	b.wg.Go(func() { b.runStartAndEditReply(s, i) })
 }
 
 func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.InteractionCreate) {

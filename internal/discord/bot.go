@@ -39,6 +39,7 @@ type Bot struct {
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
+	wg             sync.WaitGroup // handler work started with b.wg.Go
 	logger         services.Logger
 }
 
@@ -117,15 +118,20 @@ func (b *Bot) Start() error {
 	return b.session.Open()
 }
 
-// Stop closes the Discord gateway connection.
+// Stop closes the Discord gateway connection, so no new events arrive, then
+// waits for in-flight handler work and PB follow-ups to finish. Each
+// handler is bounded by its own context timeout.
 func (b *Bot) Stop() error {
-	return b.session.Close()
+	err := b.session.Close()
+	b.wg.Wait()
+	b.pbBoard.stop()
+	return err
 }
 
 func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	log.Printf("Logged in as: %v#%v", s.State.User.Username, s.State.User.Discriminator)
-	goSafe("guild-cleanup", func() { b.cleanupRemovedGuilds(event) })
-	goSafe("initialize-all-guilds", b.initializeAllGuilds)
+	b.wg.Go(func() { b.cleanupRemovedGuilds(event) })
+	b.wg.Go(b.initializeAllGuilds)
 }
 
 func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
@@ -224,7 +230,7 @@ func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.Interacti
 
 func (b *Bot) guildCreate(s *discordgo.Session, event *discordgo.GuildCreate) {
 	log.Printf("Guild event received: %s (%s)", event.Guild.Name, event.Guild.ID)
-	goSafe("guild-init", func() { b.initializeGuildAsync(event.Guild.ID) })
+	b.wg.Go(func() { b.initializeGuildAsync(event.Guild.ID) })
 }
 
 func (b *Bot) initializeGuildAsync(guildID string) {
@@ -253,6 +259,6 @@ func (b *Bot) initializeGuildAsync(guildID string) {
 func (b *Bot) initializeAllGuilds() {
 	log.Println("Initializing all guilds...")
 	for _, guild := range b.session.State.Guilds {
-		goSafe("guild-init", func() { b.initializeGuildAsync(guild.ID) })
+		b.wg.Go(func() { b.initializeGuildAsync(guild.ID) })
 	}
 }

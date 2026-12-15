@@ -30,7 +30,7 @@ func (b *Bot) handleStats(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		return
 	}
 
-	goSafe("stats", func() { b.runStatsAndEditReply(s, i) })
+	b.wg.Go(func() { b.runStatsAndEditReply(s, i) })
 }
 
 func (b *Bot) runStatsAndEditReply(s *discordgo.Session, i *discordgo.InteractionCreate) {
