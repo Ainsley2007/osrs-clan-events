@@ -31,9 +31,12 @@ func (s *SQLiteStore) Snapshot(ctx context.Context, eventID, accountID int64) (*
 		&snap.ID, &snap.EventID, &snap.AccountID, &snap.StartValue, &snap.CurrentValue,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("snapshot not found")
+		return nil, fmt.Errorf("snapshot: %w", ErrNotFound)
 	}
-	return &snap, err
+	if err != nil {
+		return nil, err
+	}
+	return &snap, nil
 }
 
 // SnapshotsByEvent returns an event's snapshots.

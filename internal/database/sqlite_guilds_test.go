@@ -1,8 +1,12 @@
 package database
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 func TestDeleteGuildRemovesEvents(t *testing.T) {
@@ -89,5 +93,40 @@ func TestPurgeOrphanedEvents(t *testing.T) {
 	}
 	if len(events) != 0 {
 		t.Errorf("AllActiveEvents() after purge returned %d events, want 0", len(events))
+	}
+}
+
+func TestGuildRoundTripAndList(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t, "g2")
+	want := &Guild{
+		GuildID: "g1", LogChannelID: "log",
+		BOTWCategoryID: "bc", BOTWChannelID: "bch", BOTWOverallChannelID: "bo", BOTWMsgID: "bm", BOTWOverallMsgID: "bom",
+		SOTWCategoryID: "sc", SOTWChannelID: "sch", SOTWOverallChannelID: "so", SOTWMsgID: "sm", SOTWOverallMsgID: "som",
+		PBCategoryID: "pc", PBLeaderboardChannelID: "pl", PBProofsChannelID: "pp",
+		DonationChannelID: "dc", DonationMsgID: "dm", IntervalDay: "monday", IntervalTime: "12:00",
+	}
+	if err := store.SaveGuild(ctx, want); err != nil {
+		t.Fatalf("SaveGuild: %v", err)
+	}
+
+	got, err := store.Guild(ctx, "g1")
+	if err != nil {
+		t.Fatalf("Guild: %v", err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Guild() mismatch (-want +got):\n%s", diff)
+	}
+
+	if _, err := store.Guild(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Guild(missing) error = %v, want ErrNotFound", err)
+	}
+
+	ids, err := store.ListGuildIDs(ctx)
+	if err != nil {
+		t.Fatalf("ListGuildIDs: %v", err)
+	}
+	if diff := cmp.Diff([]string{"g1", "g2"}, ids, cmpopts.SortSlices(func(a, b string) bool { return a < b })); diff != "" {
+		t.Errorf("ListGuildIDs() mismatch (-want +got):\n%s", diff)
 	}
 }
