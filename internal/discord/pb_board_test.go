@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 )
 
 func TestRankPBLeaderboardPlaceRows_TiedFirstPlaceShowsFourPlayers(t *testing.T) {
@@ -201,7 +201,7 @@ func TestAllLeaderboardGroups_SubmissionRulesFirst(t *testing.T) {
 	if len(groups) != 2 {
 		t.Fatalf("expected rules + minigames groups, got %d", len(groups))
 	}
-	if !groups[0].RulesOnly || groups[0].Name != services.SubmissionRulesGroupName {
+	if !groups[0].RulesOnly || groups[0].Name != pb.SubmissionRulesGroupName {
 		t.Fatalf("expected submission rules first, got %#v", groups[0])
 	}
 	if groups[1].Name != "Minigames" {

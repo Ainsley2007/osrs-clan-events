@@ -1,4 +1,4 @@
-package services
+package pb
 
 import (
 	"context"
@@ -29,7 +29,7 @@ func pendingSubmission(proofURL string) *database.PBSubmission {
 func TestHandleApproval_RefusesSelfApproval(t *testing.T) {
 	store := &approvalMockStore{pending: pendingSubmission(mockProofBaseURL + "42.png")}
 	proofStore := &mockProofStore{}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "user-1")
 	if !errors.Is(err, ErrSelfApproval) {
@@ -49,7 +49,7 @@ func TestHandleApproval_NotImprovingAtCommitKeepsSubmissionPending(t *testing.T)
 		approveErr: fmt.Errorf("pb submission 42: %w", database.ErrPBRecordNotImproved),
 	}
 	proofStore := &mockProofStore{}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
 	if !IsSubmissionNotImproving(err) {
@@ -67,7 +67,7 @@ func TestHandleApproval_UsesStoredProofWithoutReupload(t *testing.T) {
 	stored := mockProofBaseURL + "42.png"
 	store := &approvalMockStore{pending: pendingSubmission(stored)}
 	proofStore := &mockProofStore{}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	if _, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1"); err != nil {
 		t.Fatalf("HandleApproval: %v", err)
@@ -88,7 +88,7 @@ func TestHandleApproval_LegacyDiscordProofIsSavedEvenIfApprovalFails(t *testing.
 		approveErr: fmt.Errorf("pb submission 42: %w", database.ErrPBRecordNotImproved),
 	}
 	proofStore := &mockProofStore{}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	_, _ = service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
 
@@ -106,7 +106,7 @@ func TestHandleApproval_LegacyDiscordProofIsSavedEvenIfApprovalFails(t *testing.
 func TestHandleRejection_DeletesStoredProof(t *testing.T) {
 	store := &approvalMockStore{pending: pendingSubmission(mockProofBaseURL + "42.png")}
 	proofStore := &mockProofStore{}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	if _, err := service.HandleRejection(context.Background(), "g1", "msg-1", "mod-1"); err != nil {
 		t.Fatalf("HandleRejection: %v", err)
@@ -142,10 +142,10 @@ func TestSubmitPB_AbandonsSubmissionWhenProofUploadFails(t *testing.T) {
 		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}}
 	proofStore := &mockProofStore{persistErr: proofstorage.ErrUnavailableProof}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	timeText := "00:59.00"
-	_, _, err := service.SubmitPB(context.Background(), &PBSubmissionInput{
+	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
 		GuildID:       "g1",
 		CategorySlug:  "inferno",
 		DiscordUserID: "user-1",
@@ -165,10 +165,10 @@ func TestSubmitPB_RequiresProofStorage(t *testing.T) {
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
 		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}
-	service := &PBService{store: store}
+	service := &Service{store: store}
 
 	timeText := "00:59.00"
-	_, _, err := service.SubmitPB(context.Background(), &PBSubmissionInput{
+	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
 		GuildID:      "g1",
 		CategorySlug: "inferno",
 		ProofURL:     "https://cdn.discordapp.com/proof.png",

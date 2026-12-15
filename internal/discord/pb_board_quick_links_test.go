@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 )
 
 func TestBuildQuickLinksEmbed_ClickableGroupTitlesAndBullets(t *testing.T) {
@@ -21,8 +21,8 @@ func TestBuildQuickLinksEmbed_ClickableGroupTitlesAndBullets(t *testing.T) {
 		},
 	}
 	messageIDs := map[string]string{
-		services.SubmissionRulesGroupName: "msg-rules",
-		"Minigames":                       "msg-minigames",
+		pb.SubmissionRulesGroupName: "msg-rules",
+		"Minigames":                 "msg-minigames",
 	}
 
 	embed := buildQuickLinksEmbed("g1", "ch1", groups, messageIDs)

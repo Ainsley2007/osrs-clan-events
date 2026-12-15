@@ -1,4 +1,4 @@
-package services
+package pb
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func TestParsePBTimeStrict(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotCS, gotOutput, err := ParsePBTimeStrict(tt.input)
+			gotCS, gotOutput, err := ParseTimeStrict(tt.input)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("expected error, got nil")
@@ -152,7 +152,7 @@ func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *te
 	proofsChannel := "proofs-ch"
 
 	t.Run("wrong channel", func(t *testing.T) {
-		service := &PBService{store: &mockModerationGateStore{
+		service := &Service{store: &mockModerationGateStore{
 			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 			pending: pending,
 		}}
@@ -162,7 +162,7 @@ func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *te
 	})
 
 	t.Run("no pending submission", func(t *testing.T) {
-		service := &PBService{store: &mockModerationGateStore{
+		service := &Service{store: &mockModerationGateStore{
 			guild: &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 		}}
 		if _, ok := service.PendingProofSubmissionForReaction(context.Background(), "g1", proofsChannel, "msg-1"); ok {
@@ -171,7 +171,7 @@ func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *te
 	})
 
 	t.Run("proof queue pending submission", func(t *testing.T) {
-		service := &PBService{store: &mockModerationGateStore{
+		service := &Service{store: &mockModerationGateStore{
 			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
 			pending: pending,
 		}}
@@ -215,10 +215,10 @@ func TestSubmitPB_InvalidTimeReturnsCanonicalMessage(t *testing.T) {
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
 		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}
-	service := &PBService{store: store}
+	service := &Service{store: store}
 
 	invalidTime := "12:34"
-	_, _, err := service.SubmitPB(context.Background(), &PBSubmissionInput{
+	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
 		GuildID:      "g1",
 		CategorySlug: "inferno",
 		ProofURL:     "https://example.com/proof.png",
@@ -237,9 +237,9 @@ func TestSubmitPB_RequiresDeclaredTime(t *testing.T) {
 		category: &database.PBCategory{Slug: "inferno", IsActive: true},
 		guild:    &database.Guild{GuildID: "g1", PBProofsChannelID: "proofs"},
 	}
-	service := &PBService{store: store}
+	service := &Service{store: store}
 
-	_, _, err := service.SubmitPB(context.Background(), &PBSubmissionInput{
+	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
 		GuildID:      "g1",
 		CategorySlug: "inferno",
 		ProofURL:     "https://example.com/proof.png",
@@ -263,10 +263,10 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 			TimeCentiseconds: 6000,
 		},
 	}
-	service := &PBService{store: store}
+	service := &Service{store: store}
 
 	slower := "01:01.00"
-	_, _, err := service.SubmitPB(context.Background(), &PBSubmissionInput{
+	_, _, err := service.SubmitPB(context.Background(), &SubmissionInput{
 		GuildID:       "g1",
 		CategorySlug:  "inferno",
 		DiscordUserID: "user-1",
@@ -394,7 +394,7 @@ func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
 		},
 	}
 	proofStore := &mockProofStore{persistURL: "https://proof.example/42.png"}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	result, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
 	if err != nil {
@@ -429,7 +429,7 @@ func TestHandleApproval_BlocksUnavailableProof(t *testing.T) {
 		},
 	}
 	proofStore := &mockProofStore{persistErr: proofstorage.ErrUnavailableProof}
-	service := &PBService{store: store, proofStore: proofStore}
+	service := &Service{store: store, proofStore: proofStore}
 
 	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
 	if !IsUnavailableSubmissionProof(err) {
@@ -457,7 +457,7 @@ func TestHandleApproval_BlocksNonImprovingSubmission(t *testing.T) {
 			TimeCentiseconds: 6000,
 		},
 	}
-	service := &PBService{store: store, proofStore: &mockProofStore{}}
+	service := &Service{store: store, proofStore: &mockProofStore{}}
 
 	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
 	if !IsSubmissionNotImproving(err) {
@@ -482,7 +482,7 @@ func TestHandleApproval_RequiresProofStorage(t *testing.T) {
 			TimeCentiseconds: &timeCS,
 		},
 	}
-	service := &PBService{store: store}
+	service := &Service{store: store}
 
 	_, err := service.HandleApproval(context.Background(), "g1", "msg-1", "mod-1")
 	if err == nil || !strings.Contains(err.Error(), "proof storage is not configured") {

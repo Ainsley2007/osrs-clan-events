@@ -23,7 +23,9 @@ cmd/osrs-events/       Bot entrypoint
 cmd/r2-check/          R2 connectivity check
 internal/
   database/            SQLite store (schema, migrations, PB seeds); guarded by TestSchemaUnchanged
-  services/            Business logic shared by discord and scheduler (no Discord imports)
+  services/            Competition logic (accounts, events, snapshots, points); no Discord imports
+  pb/                  PB submissions and review; no Discord imports
+  donation/            Clan bank donations and spending
   discord/             Slash commands, reactions, and everything posted to Discord
   scheduler/           Hourly updates and weekly rollover
   config/ firebase/ logging/ osrs/ proofstorage/   Config, Remote Config, logs, hiscores API, R2
@@ -67,7 +69,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 
 | Feature | Path |
 |---------|------|
-| PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `internal/services/pb.go` (rules, approval) |
+| PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `internal/pb/pb.go` (rules, approval) |
 | PB proof queue / leaderboards | `internal/discord/pb_board.go` (Discord publishing) |
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |

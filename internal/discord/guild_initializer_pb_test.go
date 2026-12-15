@@ -50,10 +50,10 @@ func TestEnsurePBLeaderboardMessages_GlobalRebuildWhenGroupStateMissing(t *testi
 			{Slug: "inferno", GroupName: "Minigames"},
 		},
 	}
-	pb := &mockPBBundleRefresher{}
+	refresher := &mockPBBundleRefresher{}
 	initializer := &guildInitializer{
 		store:     store,
-		pbService: pb,
+		pbService: refresher,
 	}
 
 	modified, err := initializer.ensurePBLeaderboardMessages(context.Background(), &database.Guild{
@@ -66,10 +66,10 @@ func TestEnsurePBLeaderboardMessages_GlobalRebuildWhenGroupStateMissing(t *testi
 	if !modified {
 		t.Fatalf("expected modified=true when a required group state is missing")
 	}
-	if pb.globalRebuildCalls != 1 {
-		t.Fatalf("expected one global rebuild call, got %d", pb.globalRebuildCalls)
+	if refresher.globalRebuildCalls != 1 {
+		t.Fatalf("expected one global rebuild call, got %d", refresher.globalRebuildCalls)
 	}
-	if pb.refreshAllCalls != 0 {
+	if refresher.refreshAllCalls != 0 {
 		t.Fatalf("expected refresh-all not to run during rebuild path")
 	}
 }

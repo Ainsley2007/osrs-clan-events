@@ -1,4 +1,4 @@
-package services
+package pb
 
 import (
 	"testing"
@@ -7,7 +7,7 @@ import (
 )
 
 func TestIsPBSubmissionAlreadyReviewed(t *testing.T) {
-	if !IsPBSubmissionAlreadyReviewed(database.ErrPBSubmissionNotPending) {
+	if !IsAlreadyReviewed(database.ErrPBSubmissionNotPending) {
 		t.Fatal("expected ErrPBSubmissionNotPending to match already reviewed helper")
 	}
 }

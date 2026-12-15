@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -73,7 +73,7 @@ func (s *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string,
 	}
 
 	now := time.Now().UTC()
-	state, err := s.store.PBGroupBundleMessage(ctx, guildID, services.QuickLinksStateGroupName)
+	state, err := s.store.PBGroupBundleMessage(ctx, guildID, pb.QuickLinksStateGroupName)
 	if err != nil || state == nil || state.MessageID == "" {
 		msg, err := s.session.ChannelMessageSendEmbed(channelID, embed)
 		if err != nil {
@@ -81,7 +81,7 @@ func (s *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string,
 		}
 		return s.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
 			GuildID:   guildID,
-			GroupName: services.QuickLinksStateGroupName,
+			GroupName: pb.QuickLinksStateGroupName,
 			ChannelID: channelID,
 			MessageID: msg.ID,
 			UpdatedAt: now,
@@ -108,7 +108,7 @@ func (s *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string,
 func groupMessageIDsFromStates(states []*database.PBLeaderboardMessage) map[string]string {
 	ids := make(map[string]string)
 	for _, state := range states {
-		if state == nil || state.GroupName == services.QuickLinksStateGroupName || state.MessageID == "" {
+		if state == nil || state.GroupName == pb.QuickLinksStateGroupName || state.MessageID == "" {
 			continue
 		}
 		ids[state.GroupName] = state.MessageID

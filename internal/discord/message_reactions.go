@@ -4,7 +4,7 @@ import (
 	"log"
 	"time"
 
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -18,7 +18,7 @@ func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageR
 	}
 
 	emoji := event.Emoji.Name
-	if emoji != services.PBApproveEmoji && emoji != services.PBRejectEmoji {
+	if emoji != pb.ApproveEmoji && emoji != pb.RejectEmoji {
 		return
 	}
 	if !hasAdminPermission(s, event.GuildID, event.UserID) {
@@ -30,7 +30,7 @@ func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageR
 	messageID := event.MessageID
 	userID := event.UserID
 
-	if emoji == services.PBRejectEmoji {
+	if emoji == pb.RejectEmoji {
 		goSafe("pb-reject", func() { b.runPBRejectionFollowUp(s, guildID, channelID, messageID, userID) })
 		return
 	}
@@ -48,13 +48,13 @@ func (b *Bot) runPBApprovalFollowUp(guildID, channelID, messageID, userID string
 
 	result, err := b.pbService.HandleApproval(ctx, guildID, messageID, userID)
 	if err != nil {
-		if services.IsPBSubmissionAlreadyReviewed(err) {
+		if pb.IsAlreadyReviewed(err) {
 			return
 		}
 		log.Printf("pb approval by %s failed for message %s in guild %s: %v", userID, messageID, guildID, err)
 		// Take the ✅ back off so the queue shows the submission is still
 		// pending (e.g. self-approval, or a time that no longer improves).
-		if rmErr := b.session.MessageReactionRemove(channelID, messageID, services.PBApproveEmoji, userID); rmErr != nil {
+		if rmErr := b.session.MessageReactionRemove(channelID, messageID, pb.ApproveEmoji, userID); rmErr != nil {
 			log.Printf("failed to remove approve reaction after failed pb approval on message %s: %v", messageID, rmErr)
 		}
 		return
@@ -73,7 +73,7 @@ func (b *Bot) runPBRejectionFollowUp(s *discordgo.Session, guildID, channelID, m
 
 	submission, err := b.pbService.HandleRejection(ctx, guildID, messageID, userID)
 	if err != nil {
-		if services.IsPBSubmissionAlreadyReviewed(err) {
+		if pb.IsAlreadyReviewed(err) {
 			return
 		}
 		log.Printf("pb rejection failed for message %s in guild %s: %v", messageID, guildID, err)

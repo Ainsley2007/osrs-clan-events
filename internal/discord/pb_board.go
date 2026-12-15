@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/pb"
 	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
@@ -27,7 +28,7 @@ type pbBoardStore interface {
 
 // pbBoard publishes PBs to Discord: the proof queue messages moderators
 // react to, and the leaderboard group messages. It implements
-// services.PBProofQueue.
+// pb.ProofQueue.
 type pbBoard struct {
 	store   pbBoardStore
 	session *discordgo.Session
@@ -57,10 +58,10 @@ func (s *pbBoard) PostForReview(channelID string, submission *database.PBSubmiss
 	if err != nil {
 		return "", err
 	}
-	if err := s.session.MessageReactionAdd(channelID, msg.ID, services.PBApproveEmoji); err != nil && s.logger != nil {
+	if err := s.session.MessageReactionAdd(channelID, msg.ID, pb.ApproveEmoji); err != nil && s.logger != nil {
 		s.logger.Printf("failed to add approve reaction for pb submission %d: %v", submission.ID, err)
 	}
-	if err := s.session.MessageReactionAdd(channelID, msg.ID, services.PBRejectEmoji); err != nil && s.logger != nil {
+	if err := s.session.MessageReactionAdd(channelID, msg.ID, pb.RejectEmoji); err != nil && s.logger != nil {
 		s.logger.Printf("failed to add reject reaction for pb submission %d: %v", submission.ID, err)
 	}
 	return msg.ID, nil
@@ -362,11 +363,11 @@ func (s *pbBoard) buildSubmissionProofEmbed(submission *database.PBSubmission, c
 		Description: fmt.Sprintf(
 			"**Category:** %s\n**Players:** %s\n**Time:** %s\n**Submission ID:** `%d`\n\nReact with %s to accept or %s to reject.",
 			category.DisplayName,
-			services.SubmissionLeaderboardDisplayName(submission),
+			pb.SubmissionLeaderboardDisplayName(submission),
 			timeDisplay,
 			submission.ID,
-			services.PBApproveEmoji,
-			services.PBRejectEmoji,
+			pb.ApproveEmoji,
+			pb.RejectEmoji,
 		),
 		Color:     0xF97316,
 		Timestamp: submission.CreatedAt.Format(time.RFC3339),
@@ -490,7 +491,7 @@ func (s *pbBoard) buildLeaderboardEmbed(category *database.PBCategory, records [
 
 // MarkProofSubmissionAccepted clears the reactions on an approved
 // submission's proof-queue message and edits it to show the approval.
-func (s *pbBoard) MarkProofSubmissionAccepted(channelID string, result *services.PBModerationResult, reviewerDiscordID string, reviewedAt time.Time) error {
+func (s *pbBoard) MarkProofSubmissionAccepted(channelID string, result *pb.ModerationResult, reviewerDiscordID string, reviewedAt time.Time) error {
 	if result == nil || result.Submission == nil || result.Category == nil {
 		return nil
 	}
@@ -521,7 +522,7 @@ func (s *pbBoard) MarkProofSubmissionAccepted(channelID string, result *services
 			"**Status:** Reviewed (Accepted)\n**Result:** %s\n\n**Category:** %s\n**Players:** %s\n**Time:** %s\n**Submission ID:** `%d`\n**Reviewed by:** %s",
 			improvementText,
 			result.Category.DisplayName,
-			services.SubmissionLeaderboardDisplayName(result.Submission),
+			pb.SubmissionLeaderboardDisplayName(result.Submission),
 			timeDisplay,
 			result.Submission.ID,
 			reviewerName,

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/services"
+	"osrs-events/internal/donation"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -20,13 +20,13 @@ type donationBoardStore interface {
 
 // donationBoard keeps the donation leaderboard message up to date.
 type donationBoard struct {
-	donations *services.DonationService
+	donations *donation.Service
 	store     donationBoardStore
 	session   *discordgo.Session
 }
 
 // sessionUserNames looks up Discord usernames through the session. It
-// implements services.UserNamer.
+// implements donation.UserNamer.
 type sessionUserNames struct{ session *discordgo.Session }
 
 func (n sessionUserNames) UserName(discordUserID string) (string, error) {
@@ -37,7 +37,7 @@ func (n sessionUserNames) UserName(discordUserID string) (string, error) {
 	return user.Username, nil
 }
 
-func newDonationBoard(donations *services.DonationService, store donationBoardStore, session *discordgo.Session) *donationBoard {
+func newDonationBoard(donations *donation.Service, store donationBoardStore, session *discordgo.Session) *donationBoard {
 	return &donationBoard{donations: donations, store: store, session: session}
 }
 

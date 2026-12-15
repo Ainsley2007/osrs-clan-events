@@ -1,15 +1,15 @@
 package discord
 
 import (
-	"osrs-events/internal/services"
+	"osrs-events/internal/pb"
 
 	"github.com/bwmarrin/discordgo"
 )
 
 func submissionRulesGroup() *pbCategoryGroup {
 	return &pbCategoryGroup{
-		Name:      services.SubmissionRulesGroupName,
-		Order:     services.SubmissionRulesGroupOrder,
+		Name:      pb.SubmissionRulesGroupName,
+		Order:     pb.SubmissionRulesGroupOrder,
 		RulesOnly: true,
 	}
 }
