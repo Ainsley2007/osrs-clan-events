@@ -31,27 +31,23 @@ func NewRemoteConfigClient(ctx context.Context, app *firebase.App) (*RemoteConfi
 func (rc *RemoteConfigClient) FetchOSRSConfig(ctx context.Context) (*OSRSConfig, error) {
 	template, err := rc.client.GetServerTemplate(ctx, nil)
 	if err != nil {
-		log.Printf("Firebase Remote Config: fetch failed: %v", err)
 		return nil, fmt.Errorf("fetch remote config template: %w", err)
 	}
 
 	config, err := template.Evaluate(nil)
 	if err != nil {
-		log.Printf("Firebase Remote Config: fetch failed: %v", err)
 		return nil, fmt.Errorf("evaluate remote config template: %w", err)
 	}
 
 	bossesJSON := config.GetString("osrs_bosses")
 	if bossesJSON == "" {
 		err := &ConfigNotFoundError{ParameterName: "osrs_bosses"}
-		log.Printf("Firebase Remote Config: fetch failed: %v", err)
 		return nil, err
 	}
 
 	skillsJSON := config.GetString("osrs_skills")
 	if skillsJSON == "" {
 		err := &ConfigNotFoundError{ParameterName: "osrs_skills"}
-		log.Printf("Firebase Remote Config: fetch failed: %v", err)
 		return nil, err
 	}
 
@@ -61,7 +57,6 @@ func (rc *RemoteConfigClient) FetchOSRSConfig(ctx context.Context) (*OSRSConfig,
 			ParameterName: "osrs_bosses",
 			Err:           err,
 		}
-		log.Printf("Firebase Remote Config: fetch failed: %v", cfgErr)
 		return nil, cfgErr
 	}
 
@@ -71,7 +66,6 @@ func (rc *RemoteConfigClient) FetchOSRSConfig(ctx context.Context) (*OSRSConfig,
 			ParameterName: "osrs_skills",
 			Err:           err,
 		}
-		log.Printf("Firebase Remote Config: fetch failed: %v", cfgErr)
 		return nil, cfgErr
 	}
 
