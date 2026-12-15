@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
 	"slices"
 	"strings"
@@ -20,16 +21,14 @@ type EventService struct {
 	store           EventStore
 	snapshotService SnapshotManager
 	configProvider  OSRSConfigProvider
-	logger          Logger
 }
 
 // NewEventService returns an EventService.
-func NewEventService(store EventStore, snapshotService SnapshotManager, configProvider OSRSConfigProvider, logger Logger) *EventService {
+func NewEventService(store EventStore, snapshotService SnapshotManager, configProvider OSRSConfigProvider) *EventService {
 	return &EventService{
 		store:           store,
 		snapshotService: snapshotService,
 		configProvider:  configProvider,
-		logger:          logger,
 	}
 }
 
@@ -406,10 +405,7 @@ func weightedPickFromWeights[T any](items []T, weights []metricPickWeight, total
 }
 
 func (s *EventService) logMetricSelection(guildID string, eventType database.EventType, selected string, weekNumber, candidateCount int, weights []metricPickWeight, totalWeight float64, recentNames []string, roll metricPickRoll) {
-	if s.logger == nil {
-		return
-	}
-	s.logger.Printf("%s", formatMetricSelectionLog(guildID, eventType, selected, weekNumber, candidateCount, weights, totalWeight, recentNames, roll))
+	log.Printf("%s", formatMetricSelectionLog(guildID, eventType, selected, weekNumber, candidateCount, weights, totalWeight, recentNames, roll))
 }
 
 func formatMetricSelectionLog(guildID string, eventType database.EventType, selected string, weekNumber, candidateCount int, weights []metricPickWeight, totalWeight float64, recentNames []string, roll metricPickRoll) string {

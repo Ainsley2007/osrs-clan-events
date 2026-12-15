@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strconv"
 	"strings"
@@ -64,11 +65,6 @@ type Store interface {
 	PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
 }
 
-// Logger is the logging Service needs.
-type Logger interface {
-	Printf(format string, v ...any)
-}
-
 // ProofQueue posts submissions where moderators review them. Package
 // discord implements it.
 type ProofQueue interface {
@@ -85,16 +81,14 @@ type Service struct {
 	store      Store
 	proofStore proofstorage.Store
 	proofQueue ProofQueue
-	logger     Logger
 }
 
 // NewService returns a Service.
-func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue, logger Logger) *Service {
+func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue) *Service {
 	return &Service{
 		store:      store,
 		proofStore: proofStore,
 		proofQueue: proofQueue,
-		logger:     logger,
 	}
 }
 
@@ -220,9 +214,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 	}
 	timeCS, normalized, parseErr := ParseTimeStrict(*input.TimeText)
 	if parseErr != nil {
-		if s.logger != nil {
-			s.logger.Printf("submit-pb time parse failed: raw=%q err=%v", *input.TimeText, parseErr)
-		}
+		log.Printf("submit-pb time parse failed: raw=%q err=%v", *input.TimeText, parseErr)
 		return nil, nil, fmt.Errorf("%s", pbTimeFormatUserMessage)
 	}
 	submission.TimeText = &normalized
@@ -261,8 +253,8 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 
 	if err := s.store.UpdatePBSubmissionProofMessageID(ctx, submission.ID, messageID, now); err != nil {
 		s.abandonSubmission(ctx, submission.ID)
-		if delErr := s.proofQueue.RemoveReview(guild.PBProofsChannelID, messageID); delErr != nil && s.logger != nil {
-			s.logger.Printf("failed to delete orphaned pb proof message %s: %v", messageID, delErr)
+		if delErr := s.proofQueue.RemoveReview(guild.PBProofsChannelID, messageID); delErr != nil {
+			log.Printf("failed to delete orphaned pb proof message %s: %v", messageID, delErr)
 		}
 		return nil, nil, fmt.Errorf("save proof message id: %w", err)
 	}
@@ -350,8 +342,8 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	}
 
 	if existing != nil {
-		if err := s.proofStore.DeleteBySubmissionID(ctx, existing.ProofSubmissionID); err != nil && s.logger != nil {
-			s.logger.Printf("failed to delete superseded pb proof for submission %d: %v", existing.ProofSubmissionID, err)
+		if err := s.proofStore.DeleteBySubmissionID(ctx, existing.ProofSubmissionID); err != nil {
+			log.Printf("failed to delete superseded pb proof for submission %d: %v", existing.ProofSubmissionID, err)
 		}
 	}
 
@@ -389,8 +381,8 @@ func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, cate
 // abandonSubmission closes a submission that could not be fully set up, so
 // it never lingers as pending, and removes any proof already uploaded for it.
 func (s *Service) abandonSubmission(ctx context.Context, submissionID int64) {
-	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, time.Now().UTC()); err != nil && s.logger != nil {
-		s.logger.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
+	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, time.Now().UTC()); err != nil {
+		log.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
 	}
 	s.rollbackUploadedProof(ctx, submissionID)
 }
@@ -399,8 +391,8 @@ func (s *Service) rollbackUploadedProof(ctx context.Context, submissionID int64)
 	if s.proofStore == nil {
 		return
 	}
-	if err := s.proofStore.DeleteBySubmissionID(ctx, submissionID); err != nil && s.logger != nil {
-		s.logger.Printf("failed to roll back uploaded pb proof for submission %d: %v", submissionID, err)
+	if err := s.proofStore.DeleteBySubmissionID(ctx, submissionID); err != nil {
+		log.Printf("failed to roll back uploaded pb proof for submission %d: %v", submissionID, err)
 	}
 }
 

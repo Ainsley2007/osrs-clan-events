@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
 
-	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 
 	"github.com/bwmarrin/discordgo"
@@ -18,15 +18,13 @@ import (
 type eventBoard struct {
 	store   eventBoardStore
 	session *discordgo.Session
-	logger  competition.Logger
 }
 
 // newEventBoard returns a eventBoard.
-func newEventBoard(store eventBoardStore, session *discordgo.Session, logger competition.Logger) *eventBoard {
+func newEventBoard(store eventBoardStore, session *discordgo.Session) *eventBoard {
 	return &eventBoard{
 		store:   store,
 		session: session,
-		logger:  logger,
 	}
 }
 
@@ -89,16 +87,16 @@ func (b *eventBoard) UpdateWeeklyLeaderboard(ctx context.Context, guildID string
 // RefreshLeaderboards redraws all four leaderboards, logging any failures.
 func (b *eventBoard) RefreshLeaderboards(ctx context.Context, guildID string) {
 	if err := b.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
-		b.logger.Printf("Failed to update BOTW weekly leaderboard: %v", err)
+		log.Printf("Failed to update BOTW weekly leaderboard: %v", err)
 	}
 	if err := b.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
-		b.logger.Printf("Failed to update SOTW weekly leaderboard: %v", err)
+		log.Printf("Failed to update SOTW weekly leaderboard: %v", err)
 	}
 	if err := b.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
-		b.logger.Printf("Failed to update BOTW overall leaderboard: %v", err)
+		log.Printf("Failed to update BOTW overall leaderboard: %v", err)
 	}
 	if err := b.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
-		b.logger.Printf("Failed to update SOTW overall leaderboard: %v", err)
+		log.Printf("Failed to update SOTW overall leaderboard: %v", err)
 	}
 }
 

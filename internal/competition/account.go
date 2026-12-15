@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -22,16 +23,14 @@ type AccountService struct {
 	store              AccountStore
 	snapshotService    *SnapshotService
 	leaderboardService LeaderboardRefresher
-	logger             Logger
 }
 
 // NewAccountService returns an AccountService.
-func NewAccountService(store AccountStore, snapshotService *SnapshotService, leaderboardService LeaderboardRefresher, logger Logger) *AccountService {
+func NewAccountService(store AccountStore, snapshotService *SnapshotService, leaderboardService LeaderboardRefresher) *AccountService {
 	return &AccountService{
 		store:              store,
 		snapshotService:    snapshotService,
 		leaderboardService: leaderboardService,
-		logger:             logger,
 	}
 }
 
@@ -61,7 +60,7 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 
 	if existing != nil {
 		if err := s.createSnapshotsForActiveEvents(ctx, existing, guildID); err != nil {
-			s.logger.Printf("Warning: failed to create snapshots for existing account %s in guild: %v", rsn, err)
+			log.Printf("Warning: failed to create snapshots for existing account %s in guild: %v", rsn, err)
 		}
 		return &AddAccountResult{JoinedGuild: true}, nil
 	}
@@ -78,7 +77,7 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 	}
 
 	if err := s.createSnapshotsForActiveEvents(ctx, account, guildID); err != nil {
-		s.logger.Printf("Warning: failed to create snapshots for new account %s: %v", rsn, err)
+		log.Printf("Warning: failed to create snapshots for new account %s: %v", rsn, err)
 	}
 
 	return &AddAccountResult{JoinedGuild: false}, nil
@@ -130,7 +129,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 			parts = append(parts, fmt.Sprintf("SOTW week %d", e.WeekNumber))
 		}
 	}
-	s.logger.Printf("Account %s: creating snapshots for %s", account.RSN, strings.Join(parts, ", "))
+	log.Printf("Account %s: creating snapshots for %s", account.RSN, strings.Join(parts, ", "))
 
 	if err := s.snapshotService.CreateSnapshotsForAccount(ctx, eventsToCreate, account); err != nil {
 		return fmt.Errorf("create snapshots: %w", err)
@@ -187,7 +186,7 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	account.RSN = newRSN
 
 	if err := s.createSnapshotsForActiveEvents(ctx, account, guildID); err != nil {
-		s.logger.Printf("Warning: failed to create snapshots after rename: %v", err)
+		log.Printf("Warning: failed to create snapshots after rename: %v", err)
 	}
 
 	s.leaderboardService.RefreshLeaderboards(ctx, guildID)

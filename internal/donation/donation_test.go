@@ -76,7 +76,7 @@ func donated(guildID, userID string, amount int64) *database.Donation {
 
 func TestAddDonation(t *testing.T) {
 	store := &memStore{}
-	svc := NewService(store, names{}, nil)
+	svc := NewService(store, names{})
 
 	if err := svc.AddDonation(t.Context(), "g1", "u1", 5_000_000, "admin"); err != nil {
 		t.Fatalf("AddDonation() error = %v", err)
@@ -118,7 +118,7 @@ func TestUseFunds(t *testing.T) {
 				donations: []*database.Donation{donated("g1", "u1", 5_000_000), donated("g2", "u2", 100_000_000)},
 				spending:  []*database.DonationSpending{{GuildID: "g1", Amount: 1_000_000}},
 			}
-			svc := NewService(store, names{}, nil)
+			svc := NewService(store, names{})
 
 			err := svc.UseFunds(t.Context(), "g1", tt.amount, "event prizes", "admin")
 
@@ -140,7 +140,7 @@ func TestFundsSummary(t *testing.T) {
 		donations: []*database.Donation{donated("g1", "u1", 2_000_000), donated("g1", "u2", 3_000_000)},
 		spending:  []*database.DonationSpending{{GuildID: "g1", Amount: 1_500_000}},
 	}
-	svc := NewService(store, names{}, nil)
+	svc := NewService(store, names{})
 
 	got, err := svc.FundsSummary(t.Context(), "g1")
 	if err != nil {
@@ -162,7 +162,7 @@ func TestDonationLeaderboard(t *testing.T) {
 		donated("g1", "zero", 0),       // never shown
 		donated("g2", "dave", 9_000_000),
 	}}
-	svc := NewService(store, names{"alice": "Alice", "bob": "Bob", "carol": "Carol"}, nil)
+	svc := NewService(store, names{"alice": "Alice", "bob": "Bob", "carol": "Carol"})
 
 	got, err := svc.DonationLeaderboard(t.Context(), "g1")
 	if err != nil {
@@ -182,7 +182,7 @@ func TestDonationLeaderboard(t *testing.T) {
 
 func TestStoreErrors(t *testing.T) {
 	storeErr := errors.New("database is locked")
-	svc := NewService(&memStore{err: storeErr}, names{}, nil)
+	svc := NewService(&memStore{err: storeErr}, names{})
 	ctx := t.Context()
 
 	if _, err := svc.FundsSummary(ctx, "g1"); !errors.Is(err, storeErr) {

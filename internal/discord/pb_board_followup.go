@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
@@ -84,8 +85,8 @@ func (b *pbBoard) RunApprovalFollowUp(channelID string, result *pb.ModerationRes
 	guildID := result.Submission.GuildID
 
 	b.wg.Go(func() {
-		if err := b.MarkProofSubmissionAccepted(channelID, result, reviewerDiscordID, reviewedAt); err != nil && b.logger != nil {
-			b.logger.Printf("failed to mark accepted pb proof message for submission %d: %v", result.Submission.ID, err)
+		if err := b.MarkProofSubmissionAccepted(channelID, result, reviewerDiscordID, reviewedAt); err != nil {
+			log.Printf("failed to mark accepted pb proof message for submission %d: %v", result.Submission.ID, err)
 		}
 		b.leaderboardRefreshDebouncer.schedule(guildID)
 	})
@@ -120,7 +121,7 @@ func (b *pbBoard) runDebouncedGuildLeaderboardRefresh(guildID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), pbModerationFollowUpTimeout)
 	defer cancel()
 
-	if err := b.RefreshAllGroupBundles(ctx, guildID); err != nil && b.logger != nil {
-		b.logger.Printf("debounced pb leaderboard refresh failed for guild %s: %v", guildID, err)
+	if err := b.RefreshAllGroupBundles(ctx, guildID); err != nil {
+		log.Printf("debounced pb leaderboard refresh failed for guild %s: %v", guildID, err)
 	}
 }

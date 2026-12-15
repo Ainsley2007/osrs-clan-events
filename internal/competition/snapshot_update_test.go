@@ -169,7 +169,7 @@ func TestUpdateSnapshotsForEventsWithResult(t *testing.T) {
 		"alice": vorkathKC(130),
 		"bob":   vorkathKC(40),
 	}}
-	svc := NewSnapshotService(store, hiscores, nil)
+	svc := NewSnapshotService(store, hiscores)
 
 	result, err := svc.UpdateSnapshotsForEventsWithResult(t.Context(), []*database.Event{vorkathEvent})
 	if err != nil {
@@ -200,7 +200,7 @@ func TestUpdateSnapshotsForEventsWithResultFetchesOncePerAccount(t *testing.T) {
 	stats := vorkathKC(10)
 	stats.Skills = []osrs.Skill{{Name: "Mining", XP: 5000}}
 	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"alice": stats}}
-	svc := NewSnapshotService(store, hiscores, nil)
+	svc := NewSnapshotService(store, hiscores)
 
 	if _, err := svc.UpdateSnapshotsForEventsWithResult(t.Context(), []*database.Event{vorkathEvent, sotw}); err != nil {
 		t.Fatalf("UpdateSnapshotsForEventsWithResult() error = %v", err)
@@ -226,7 +226,7 @@ func TestUpdateSnapshotsForEventsWithResultSkipsParked(t *testing.T) {
 		"g1": {missing(3, "c", 72*time.Hour, time.Hour)},
 	}
 	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"a": vorkathKC(1), "b": vorkathKC(2)}}
-	svc := NewSnapshotService(store, hiscores, nil)
+	svc := NewSnapshotService(store, hiscores)
 	svc.now = func() time.Time { return parkNow }
 
 	result, err := svc.UpdateSnapshotsForEventsWithResult(t.Context(), []*database.Event{vorkathEvent})
@@ -248,7 +248,7 @@ func TestUpdateSnapshotsForEventsWithResultSnapshotLoadError(t *testing.T) {
 	store.addAccount("g1", 1, "alice", "u1")
 	store.snapshotsErr = errors.New("database is locked")
 	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"alice": vorkathKC(5)}}
-	svc := NewSnapshotService(store, hiscores, nil)
+	svc := NewSnapshotService(store, hiscores)
 
 	if _, err := svc.UpdateSnapshotsForEventsWithResult(t.Context(), []*database.Event{vorkathEvent}); err != nil {
 		t.Fatalf("UpdateSnapshotsForEventsWithResult() error = %v", err)
@@ -266,7 +266,7 @@ func TestUpdateSnapshotsForEventsWithResultStoreError(t *testing.T) {
 	store.addAccount("g1", 1, "alice", "u1")
 	store.createErr = errors.New("disk full")
 	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"alice": vorkathKC(5)}}
-	svc := NewSnapshotService(store, hiscores, nil)
+	svc := NewSnapshotService(store, hiscores)
 
 	_, err := svc.UpdateSnapshotsForEventsWithResult(t.Context(), []*database.Event{vorkathEvent})
 	if !errors.Is(err, store.createErr) {
@@ -322,7 +322,7 @@ func TestCalculateAndAwardPoints(t *testing.T) {
 			for accountID, v := range tt.snapshots {
 				store.addSnapshot(tt.event.ID, accountID, v[0], v[1])
 			}
-			svc := NewSnapshotService(store, nil, nil)
+			svc := NewSnapshotService(store, nil)
 
 			if err := svc.CalculateAndAwardPoints(t.Context(), tt.event); err != nil {
 				t.Fatalf("CalculateAndAwardPoints() error = %v", err)

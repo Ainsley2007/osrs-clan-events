@@ -3,7 +3,6 @@ package competition
 import (
 	"context"
 	"errors"
-	"log"
 	"testing"
 
 	"osrs-events/internal/database"
@@ -36,7 +35,7 @@ func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
 		t.Fatalf("SaveAccount: %v", err)
 	}
 
-	svc := NewAccountService(store, nil, nil, log.Default())
+	svc := NewAccountService(store, nil, nil)
 
 	for _, rsn := range []string{"Existing", "Brand New"} {
 		if _, err := svc.AddAccount(ctx, userID, guildID, rsn); err != nil {
@@ -80,7 +79,7 @@ func (f *failingAccountStore) SaveAccount(context.Context, *database.Account) er
 // creating a duplicate account.
 func TestAddAccountLookupErrorWritesNothing(t *testing.T) {
 	store := &failingAccountStore{}
-	svc := NewAccountService(store, nil, nil, log.Default())
+	svc := NewAccountService(store, nil, nil)
 
 	_, err := svc.AddAccount(t.Context(), "user1", "guild1", "Someone")
 	if !errors.Is(err, errBoom) {

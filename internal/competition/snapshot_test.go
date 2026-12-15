@@ -43,7 +43,7 @@ func TestCreateInitialSnapshotsForEventsFromStats(t *testing.T) {
 			return nil
 		},
 	}
-	svc := NewSnapshotService(store, nil, nil)
+	svc := NewSnapshotService(store, nil)
 
 	err := svc.CreateInitialSnapshotsForEventsFromStats(ctx, []*database.Event{event}, statsByAccountID)
 	if err != nil {
@@ -89,7 +89,7 @@ func TestCreateInitialSnapshotsForEventsFromStats_skipsAccountWithoutStats(t *te
 			return nil
 		},
 	}
-	svc := NewSnapshotService(store, nil, nil)
+	svc := NewSnapshotService(store, nil)
 
 	err := svc.CreateInitialSnapshotsForEventsFromStats(ctx, []*database.Event{event}, statsByAccountID)
 	if err != nil {

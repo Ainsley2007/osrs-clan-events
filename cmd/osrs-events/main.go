@@ -91,7 +91,7 @@ func run() error {
 	log.Println("R2 proof storage initialized successfully")
 
 	// ─── Discord bot ──────────────────────────────────────────────
-	bot, err := discord.New(cfg.DiscordToken, db, osrsClient, remoteConfigClient, r2Store, appLog)
+	bot, err := discord.New(cfg.DiscordToken, db, osrsClient, remoteConfigClient, r2Store)
 	if err != nil {
 		return fmt.Errorf("create Discord bot: %w", err)
 	}

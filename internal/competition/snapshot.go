@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -22,16 +23,14 @@ type Hiscores interface {
 type SnapshotService struct {
 	store    SnapshotStore
 	hiscores Hiscores
-	logger   Logger
 	now      func() time.Time
 }
 
 // NewSnapshotService returns a SnapshotService.
-func NewSnapshotService(store SnapshotStore, hiscores Hiscores, logger Logger) *SnapshotService {
+func NewSnapshotService(store SnapshotStore, hiscores Hiscores) *SnapshotService {
 	return &SnapshotService{
 		store:    store,
 		hiscores: hiscores,
-		logger:   logger,
 		now:      time.Now,
 	}
 }
@@ -102,9 +101,7 @@ func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, 
 		successCount++
 	}
 
-	if s.logger != nil {
-		s.logger.Printf("OSRS API initial snapshots: %d ok, %d failed (%s)", successCount, len(failedRSNs), strings.Join(failedRSNs, ", "))
-	}
+	log.Printf("OSRS API initial snapshots: %d ok, %d failed (%s)", successCount, len(failedRSNs), strings.Join(failedRSNs, ", "))
 
 	return &InitialSnapshotResult{
 		SuccessCount: successCount,
@@ -340,9 +337,7 @@ func (s *SnapshotService) UpdateSnapshotsForEvent(ctx context.Context, event *da
 	for _, snapshot := range snapshots {
 		account, err := s.store.Account(ctx, snapshot.AccountID)
 		if err != nil {
-			if s.logger != nil {
-				s.logger.Printf("Skipping snapshot update for account %d in event %d: load account: %v", snapshot.AccountID, event.ID, err)
-			}
+			log.Printf("Skipping snapshot update for account %d in event %d: load account: %v", snapshot.AccountID, event.ID, err)
 			continue
 		}
 
@@ -447,7 +442,7 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 	for _, event := range events {
 		snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
 		if err != nil {
-			s.logf("Failed to get snapshots for event %d: %v", event.ID, err)
+			log.Printf("Failed to get snapshots for event %d: %v", event.ID, err)
 			continue
 		}
 		hasSnapshot := make(map[int64]struct{}, len(snapshots))
@@ -455,7 +450,7 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 			hasSnapshot[snapshot.AccountID] = struct{}{}
 			account := s.accountFor(ctx, work, snapshot.AccountID)
 			if account == nil {
-				s.logf("Skipping snapshot update for account %d in event %d: account failed to load", snapshot.AccountID, event.ID)
+				log.Printf("Skipping snapshot update for account %d in event %d: account failed to load", snapshot.AccountID, event.ID)
 				continue
 			}
 			add(account, snapData{snapshot: snapshot, event: event})
@@ -463,7 +458,7 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 
 		accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
 		if err != nil {
-			s.logf("Failed to get accounts for guild %s (event %d): %v", event.GuildID, event.ID, err)
+			log.Printf("Failed to get accounts for guild %s (event %d): %v", event.GuildID, event.ID, err)
 			continue
 		}
 		for _, account := range accounts {
@@ -483,7 +478,7 @@ func (s *SnapshotService) accountFor(ctx context.Context, work map[int64]*accoun
 	}
 	account, err := s.store.Account(ctx, id)
 	if err != nil {
-		s.logf("Load account %d: %v", id, err)
+		log.Printf("Load account %d: %v", id, err)
 		return nil
 	}
 	return account
@@ -562,7 +557,7 @@ func (s *SnapshotService) logFetchSummary(result *UpdateSnapshotsForEventsResult
 	for _, f := range result.FailedUpdates {
 		failedAccounts[f.AccountID] = struct{}{}
 	}
-	s.logf("OSRS API: %d fetches OK, %d failed, %d parked", result.TotalAccounts-len(failedAccounts), len(failedAccounts), countAccounts(result.ParkedAccounts))
+	log.Printf("OSRS API: %d fetches OK, %d failed, %d parked", result.TotalAccounts-len(failedAccounts), len(failedAccounts), countAccounts(result.ParkedAccounts))
 }
 
 func countAccounts(parked []ParkedAccount) int {
@@ -620,14 +615,12 @@ func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.C
 			}
 			created++
 		}
-		if s.logger != nil {
-			s.logger.Printf("[Guild %s] Initial snapshots for %s event %d (%s): %d created", event.GuildID, event.Type, event.ID, event.MetricJSONID, created)
-			if len(noStats) > 0 {
-				s.logger.Printf("[Guild %s] No initial snapshot for %d accounts without fetched stats: %s", event.GuildID, len(noStats), strings.Join(noStats, ", "))
-			}
-			if len(noMetric) > 0 {
-				s.logger.Printf("[Guild %s] No initial snapshot for %d accounts missing the metric: %s", event.GuildID, len(noMetric), strings.Join(noMetric, ", "))
-			}
+		log.Printf("[Guild %s] Initial snapshots for %s event %d (%s): %d created", event.GuildID, event.Type, event.ID, event.MetricJSONID, created)
+		if len(noStats) > 0 {
+			log.Printf("[Guild %s] No initial snapshot for %d accounts without fetched stats: %s", event.GuildID, len(noStats), strings.Join(noStats, ", "))
+		}
+		if len(noMetric) > 0 {
+			log.Printf("[Guild %s] No initial snapshot for %d accounts missing the metric: %s", event.GuildID, len(noMetric), strings.Join(noMetric, ", "))
 		}
 	}
 	return nil

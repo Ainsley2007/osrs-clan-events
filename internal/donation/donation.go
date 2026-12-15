@@ -19,17 +19,11 @@ type Store interface {
 	TotalSpent(ctx context.Context, guildID string) (int64, error)
 }
 
-// Logger is the logging Service needs.
-type Logger interface {
-	Printf(format string, v ...any)
-}
-
 // Service records clan bank donations and spending and computes
 // the balance and donor ranking.
 type Service struct {
-	store  Store
-	names  UserNamer
-	logger Logger
+	store Store
+	names UserNamer
 }
 
 // UserNamer looks up a Discord user's name. Package discord implements it.
@@ -38,11 +32,10 @@ type UserNamer interface {
 }
 
 // NewService returns a Service.
-func NewService(store Store, names UserNamer, logger Logger) *Service {
+func NewService(store Store, names UserNamer) *Service {
 	return &Service{
-		store:  store,
-		names:  names,
-		logger: logger,
+		store: store,
+		names: names,
 	}
 }
 
