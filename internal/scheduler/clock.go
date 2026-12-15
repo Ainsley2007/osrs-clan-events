@@ -2,9 +2,8 @@ package scheduler
 
 import "time"
 
-// Clock is the scheduler's source of time, replaceable in tests.
+// Clock makes the scheduler's tickers, replaceable in tests.
 type Clock interface {
-	Now() time.Time
 	NewTicker(d time.Duration) Ticker
 }
 
@@ -15,10 +14,6 @@ type Ticker interface {
 }
 
 type realClock struct{}
-
-func (realClock) Now() time.Time {
-	return time.Now()
-}
 
 func (realClock) NewTicker(d time.Duration) Ticker {
 	return &realTicker{ticker: time.NewTicker(d)}

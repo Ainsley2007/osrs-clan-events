@@ -26,8 +26,6 @@ type Store interface {
 
 // Events is the part of competition.EventService the scheduler uses.
 type Events interface {
-	CompleteEvent(ctx context.Context, event *database.Event) error
-	CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error
 	PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
 	CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
 }
