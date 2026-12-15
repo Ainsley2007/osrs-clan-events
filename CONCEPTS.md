@@ -174,6 +174,10 @@ _Avoid_: Per-competition completion message, separate weekly missing-accounts me
 A persisted record that a participant's RSN could not be found on Hiscores; the affected player is notified by DM to use `/rename`.
 _Avoid_: Account Not Found log embed, per-account log warning, hourly log spam
 
+**Parked Account**:
+An account whose unresolved Missing Account Notification is at least 48 hours old (for its current RSN). The hourly snapshot update leaves it out and only rechecks it once a day; `/rename` or a successful recheck brings it back. A guild never has more than half its accounts parked, so a hiscores outage still blocks Rollover.
+_Avoid_: Disabled account, removed account
+
 ## Example Dialogue
 
 Dev: "A user posted a run in `pb-proofs`; is that already their PB?"  
