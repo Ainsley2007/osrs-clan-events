@@ -3,7 +3,10 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"sort"
+	"strings"
 	"time"
 
 	"osrs-events/internal/competition"
@@ -83,15 +86,7 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 
 	// Per-guild only when there are failures
 	for guildID := range guildsMap {
-		var failedRSNs []string
-		for _, failed := range result.FailedUpdates {
-			if failed.GuildID == guildID {
-				failedRSNs = append(failedRSNs, failed.RSN)
-			}
-		}
-		if len(failedRSNs) > 0 {
-			log.Printf("[Guild %s] %d accounts failed: %v", guildID, len(failedRSNs), failedRSNs)
-		}
+		logFailedUpdates(guildID, result.FailedUpdates)
 	}
 
 	now := time.Now().UTC()
@@ -105,6 +100,36 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 			log.Printf("[Guild %s] Failed to update SOTW weekly leaderboard: %v", guildID, err)
 		}
 	}
+}
+
+// logFailedUpdates logs a guild's failed accounts grouped by reason, e.g.
+// "[Guild 1] 10 accounts failed: not on hiscores (9): a, b, ...; rate limited (1): c".
+func logFailedUpdates(guildID string, failed []competition.FailedAccountUpdate) {
+	byReason := make(map[string][]string)
+	count := 0
+	for _, f := range failed {
+		if f.GuildID != guildID {
+			continue
+		}
+		reason := f.Reason()
+		byReason[reason] = append(byReason[reason], f.RSN)
+		count++
+	}
+	if count == 0 {
+		return
+	}
+	reasons := make([]string, 0, len(byReason))
+	for reason := range byReason {
+		reasons = append(reasons, reason)
+	}
+	sort.Strings(reasons)
+	parts := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		rsns := byReason[reason]
+		sort.Strings(rsns)
+		parts = append(parts, fmt.Sprintf("%s (%d): %s", reason, len(rsns), strings.Join(rsns, ", ")))
+	}
+	log.Printf("[Guild %s] %d accounts failed: %s", guildID, count, strings.Join(parts, "; "))
 }
 
 func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now time.Time, result *competition.UpdateSnapshotsForEventsResult) {
