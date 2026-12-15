@@ -358,3 +358,49 @@ func TestLogFailedUpdatesGroupsByReason(t *testing.T) {
 		t.Errorf("log output missing %q:\n%s", want, got)
 	}
 }
+
+func TestHourlyUpdateDeactivatesLongMissingAccounts(t *testing.T) {
+	ctx := t.Context()
+	e, acc := newE2E(t, fakeHiscores{"Active": 170}, "Active", "Renamed")
+	now := time.Now().UTC()
+	ev := e.createEvent(t, now.Add(-24*time.Hour), now.Add(6*24*time.Hour))
+	e.snapshot(t, ev.ID, acc["Active"].ID, 100, 100)
+	e.snapshot(t, ev.ID, acc["Renamed"].ID, 5, 5)
+	// Renamed has been missing for 30 days and was parked (rechecked an hour ago).
+	if err := e.store.UpsertMissingAccountNotificationFailure(ctx, &database.MissingAccountNotification{
+		AccountID: acc["Renamed"].ID, DiscordUserID: "user-Renamed", GuildID: "g1", RSN: "Renamed",
+		FirstFailedAt: now.Add(-30 * 24 * time.Hour), LastFailedAt: now.Add(-time.Hour),
+	}); err != nil {
+		t.Fatalf("UpsertMissingAccountNotificationFailure: %v", err)
+	}
+	logs := captureLog(t)
+
+	e.s.updateActiveSnapshots(ctx)
+
+	got, err := e.store.Account(ctx, acc["Renamed"].ID)
+	if err != nil {
+		t.Fatalf("Account: %v", err)
+	}
+	if got.IsActive {
+		t.Error("Renamed is still active, want it deactivated")
+	}
+	unresolved, err := e.store.UnresolvedMissingAccountNotificationsByGuild(ctx, "g1")
+	if err != nil {
+		t.Fatalf("UnresolvedMissingAccountNotificationsByGuild: %v", err)
+	}
+	if len(unresolved) != 0 {
+		t.Errorf("unresolved notifications = %+v, want none", unresolved)
+	}
+	if want := "[Guild g1] Deactivated 1 accounts missing from the hiscores for 4+ weeks (/add or /rename reactivates): Renamed"; !strings.Contains(logs.String(), want) {
+		t.Errorf("log output missing %q:\n%s", want, logs.String())
+	}
+
+	// Deactivated accounts are no longer fetched.
+	active, err := e.store.AccountsByGuild(ctx, "g1")
+	if err != nil {
+		t.Fatalf("AccountsByGuild: %v", err)
+	}
+	if len(active) != 1 || active[0].RSN != "Active" {
+		t.Errorf("active accounts = %+v, want only Active", active)
+	}
+}

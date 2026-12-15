@@ -6,6 +6,7 @@ package competition
 
 import (
 	"context"
+	"time"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
@@ -37,6 +38,8 @@ type SnapshotStore interface {
 	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
 	UpdateParticipantPoints(ctx context.Context, updates []*database.ParticipantPointUpdate) error
 	UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*database.MissingAccountNotification, error)
+	SaveAccount(ctx context.Context, acc *database.Account) error
+	ResolveMissingAccountNotification(ctx context.Context, accountID int64, guildID string, resolvedAt time.Time) error
 }
 
 // EventStore is the minimal persistence interface for event workflows.

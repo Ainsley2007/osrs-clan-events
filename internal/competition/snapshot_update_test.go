@@ -106,6 +106,15 @@ func (m *memSnapshotStore) UnresolvedMissingAccountNotificationsByGuild(_ contex
 	return m.unresolvedNotes[guildID], nil
 }
 
+func (m *memSnapshotStore) SaveAccount(_ context.Context, acc *database.Account) error {
+	m.accounts[acc.ID] = acc
+	return nil
+}
+
+func (m *memSnapshotStore) ResolveMissingAccountNotification(context.Context, int64, string, time.Time) error {
+	return nil
+}
+
 func (m *memSnapshotStore) Event(context.Context, int64) (*database.Event, error) {
 	return nil, errors.New("not used")
 }

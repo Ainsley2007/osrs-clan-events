@@ -2,6 +2,7 @@ package competition
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -17,6 +18,10 @@ import (
 //
 // Parking reads the missing_account_notifications rows the scheduler already
 // keeps, so it needs no extra state.
+//
+// An account still missing after deactivateAfter is deactivated: it is no
+// longer fetched at all and its notification is resolved, so the Rollover
+// Log stops listing it. /add or /rename reactivates it.
 const (
 	// parkAfter is how long an account must have been failing.
 	parkAfter = 48 * time.Hour
@@ -26,6 +31,12 @@ const (
 	// usually mean a hiscores outage, which the rollover checks must see
 	// rather than have parked away.
 	maxParkedShare = 0.5
+	// deactivateAfter is how long an account must have been missing to be
+	// deactivated.
+	deactivateAfter = 28 * 24 * time.Hour
+	// deactivateConfirmedWithin requires a recent "not found" as well, so an
+	// old record is not acted on without fresh evidence.
+	deactivateConfirmedWithin = 48 * time.Hour
 )
 
 // ParkedAccount is an account a snapshot update left out because it has not
@@ -111,4 +122,49 @@ func guildsOf(w *accountWork) map[string]struct{} {
 		guilds[sd.event.GuildID] = struct{}{}
 	}
 	return guilds
+}
+
+// DeactivatedAccount is an account deactivated after being missing from the
+// hiscores since Since.
+type DeactivatedAccount struct {
+	AccountID int64
+	RSN       string
+	GuildID   string
+	Since     time.Time
+}
+
+// DeactivateLongMissingAccounts deactivates the guilds' accounts that have
+// been missing from the hiscores for deactivateAfter, and resolves their
+// missing-account notifications.
+func (s *SnapshotService) DeactivateLongMissingAccounts(ctx context.Context, guildIDs []string, now time.Time) ([]DeactivatedAccount, error) {
+	var out []DeactivatedAccount
+	for _, gid := range guildIDs {
+		notifications, err := s.store.UnresolvedMissingAccountNotificationsByGuild(ctx, gid)
+		if err != nil {
+			return out, fmt.Errorf("guild %s: load missing-account records: %w", gid, err)
+		}
+		for _, n := range notifications {
+			if now.Sub(n.FirstFailedAt) < deactivateAfter || now.Sub(n.LastFailedAt) >= deactivateConfirmedWithin {
+				continue
+			}
+			acc, err := s.store.Account(ctx, n.AccountID)
+			if err != nil {
+				return out, fmt.Errorf("guild %s: load account %d: %w", gid, n.AccountID, err)
+			}
+			if !strings.EqualFold(acc.RSN, n.RSN) {
+				continue // renamed since; the record is about the old name
+			}
+			if acc.IsActive {
+				acc.IsActive = false
+				if err := s.store.SaveAccount(ctx, acc); err != nil {
+					return out, fmt.Errorf("deactivate account %d: %w", acc.ID, err)
+				}
+			}
+			if err := s.store.ResolveMissingAccountNotification(ctx, acc.ID, gid, now); err != nil {
+				return out, fmt.Errorf("resolve missing-account record for account %d: %w", acc.ID, err)
+			}
+			out = append(out, DeactivatedAccount{AccountID: acc.ID, RSN: acc.RSN, GuildID: gid, Since: n.FirstFailedAt})
+		}
+	}
+	return out, nil
 }

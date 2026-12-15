@@ -486,3 +486,118 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 		t.Errorf("retried StartBOTW() error = %v, want the original error", err)
 	}
 }
+
+func TestDeactivateLongMissingAccounts(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteStore(t, "g1")
+	now := time.Now().UTC()
+	day := 24 * time.Hour
+	accounts := make(map[string]*database.Account)
+	missing := func(rsn, recordRSN string, firstAgo, lastAgo time.Duration) {
+		t.Helper()
+		user := "user-" + rsn
+		if err := store.EnsureParticipant(ctx, user, "g1"); err != nil {
+			t.Fatalf("EnsureParticipant: %v", err)
+		}
+		acc := &database.Account{RSN: rsn, DiscordUserID: user, IsActive: true}
+		if err := store.SaveAccount(ctx, acc); err != nil {
+			t.Fatalf("SaveAccount: %v", err)
+		}
+		accounts[rsn] = acc
+		if recordRSN == "" {
+			return
+		}
+		if err := store.UpsertMissingAccountNotificationFailure(ctx, &database.MissingAccountNotification{
+			AccountID: acc.ID, DiscordUserID: user, GuildID: "g1", RSN: recordRSN,
+			FirstFailedAt: now.Add(-firstAgo), LastFailedAt: now.Add(-lastAgo),
+		}); err != nil {
+			t.Fatalf("UpsertMissingAccountNotificationFailure: %v", err)
+		}
+	}
+	missing("Gone", "Gone", 30*day, time.Hour)           // deactivated
+	missing("Recent", "Recent", 10*day, time.Hour)       // missing, but not for 4 weeks
+	missing("Unconfirmed", "Unconfirmed", 30*day, 5*day) // no recent "not found"
+	missing("NewName", "OldName", 30*day, time.Hour)     // record is about the old RSN
+	missing("Fine", "", 0, 0)                            // never missing
+
+	svc := NewSnapshotService(store, &fakeHiscores{})
+	got, err := svc.DeactivateLongMissingAccounts(ctx, []string{"g1"}, now)
+	if err != nil {
+		t.Fatalf("DeactivateLongMissingAccounts: %v", err)
+	}
+	want := []DeactivatedAccount{{AccountID: accounts["Gone"].ID, RSN: "Gone", GuildID: "g1", Since: now.Add(-30 * day)}}
+	if diff := cmp.Diff(want, got, cmpopts.EquateApproxTime(time.Millisecond)); diff != "" {
+		t.Errorf("DeactivateLongMissingAccounts() mismatch (-want +got):\n%s", diff)
+	}
+
+	active, err := store.AccountsByGuild(ctx, "g1")
+	if err != nil {
+		t.Fatalf("AccountsByGuild: %v", err)
+	}
+	var rsns []string
+	for _, a := range active {
+		rsns = append(rsns, a.RSN)
+	}
+	if diff := cmp.Diff([]string{"Fine", "NewName", "Recent", "Unconfirmed"}, rsns, cmpopts.SortSlices(func(a, b string) bool { return a < b })); diff != "" {
+		t.Errorf("active accounts after deactivation mismatch (-want +got):\n%s", diff)
+	}
+	unresolved, err := store.UnresolvedMissingAccountNotificationsByGuild(ctx, "g1")
+	if err != nil {
+		t.Fatalf("UnresolvedMissingAccountNotificationsByGuild: %v", err)
+	}
+	for _, n := range unresolved {
+		if n.RSN == "Gone" {
+			t.Error("Gone's missing-account record is still unresolved, want it resolved")
+		}
+	}
+
+	// A second run finds nothing new.
+	if got, err := svc.DeactivateLongMissingAccounts(ctx, []string{"g1"}, now); err != nil || len(got) != 0 {
+		t.Errorf("second DeactivateLongMissingAccounts() = %+v, %v, want nothing", got, err)
+	}
+}
+
+func TestAddOrRenameReactivatesAccount(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteStore(t, "g1")
+	svc := NewAccountService(store, NewSnapshotService(store, &fakeHiscores{}), &fakeRefresher{})
+	deactivated := func(rsn string) *database.Account {
+		t.Helper()
+		if _, err := svc.AddAccount(ctx, "u1", "g1", rsn); err != nil {
+			t.Fatalf("AddAccount(%q): %v", rsn, err)
+		}
+		acc, err := store.AccountByRSN(ctx, rsn, "u1")
+		if err != nil {
+			t.Fatalf("AccountByRSN: %v", err)
+		}
+		acc.IsActive = false
+		if err := store.SaveAccount(ctx, acc); err != nil {
+			t.Fatalf("SaveAccount: %v", err)
+		}
+		return acc
+	}
+	isActive := func(id int64) bool {
+		t.Helper()
+		acc, err := store.Account(ctx, id)
+		if err != nil {
+			t.Fatalf("Account: %v", err)
+		}
+		return acc.IsActive
+	}
+
+	readded := deactivated("Readded")
+	if _, err := svc.AddAccount(ctx, "u1", "g1", "Readded"); err != nil {
+		t.Fatalf("AddAccount(again): %v", err)
+	}
+	if !isActive(readded.ID) {
+		t.Error("account re-added with /add is still inactive")
+	}
+
+	renamed := deactivated("OldName")
+	if err := svc.RenameAccount(ctx, "u1", "g1", "OldName", "NewName"); err != nil {
+		t.Fatalf("RenameAccount: %v", err)
+	}
+	if !isActive(renamed.ID) {
+		t.Error("account renamed with /rename is still inactive")
+	}
+}

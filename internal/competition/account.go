@@ -59,6 +59,9 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 	}
 
 	if existing != nil {
+		if err := s.reactivate(ctx, existing); err != nil {
+			return nil, err
+		}
 		if err := s.createSnapshotsForActiveEvents(ctx, existing, guildID); err != nil {
 			log.Printf("Warning: failed to create snapshots for existing account %s in guild: %v", rsn, err)
 		}
@@ -184,6 +187,9 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	}
 
 	account.RSN = newRSN
+	if err := s.reactivate(ctx, account); err != nil {
+		return err
+	}
 
 	if err := s.createSnapshotsForActiveEvents(ctx, account, guildID); err != nil {
 		log.Printf("Warning: failed to create snapshots after rename: %v", err)
@@ -222,6 +228,20 @@ func (s *AccountService) ExitCompetition(ctx context.Context, discordUserID, gui
 
 	s.leaderboardService.RefreshLeaderboards(ctx, guildID)
 
+	return nil
+}
+
+// reactivate turns a deactivated account (see DeactivateLongMissingAccounts)
+// back on when its owner adds or renames it.
+func (s *AccountService) reactivate(ctx context.Context, account *database.Account) error {
+	if account.IsActive {
+		return nil
+	}
+	account.IsActive = true
+	if err := s.store.SaveAccount(ctx, account); err != nil {
+		return fmt.Errorf("reactivate account %s: %w", account.RSN, err)
+	}
+	log.Printf("Account %s reactivated", account.RSN)
 	return nil
 }
 
