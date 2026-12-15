@@ -312,6 +312,9 @@ func (s *SnapshotService) UpdateSnapshotsForEvent(ctx context.Context, event *da
 	for _, snapshot := range snapshots {
 		account, err := s.store.Account(ctx, snapshot.AccountID)
 		if err != nil {
+			if s.logger != nil {
+				s.logger.Printf("Skipping snapshot update for account %d in event %d: load account: %v", snapshot.AccountID, event.ID, err)
+			}
 			continue
 		}
 
@@ -404,6 +407,9 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 			if accountSnapshotsMap[snapshot.AccountID] == nil {
 				account, err := s.store.Account(ctx, snapshot.AccountID)
 				if err != nil {
+					if s.logger != nil {
+						s.logger.Printf("Skipping snapshot update for account %d in event %d: load account: %v", snapshot.AccountID, event.ID, err)
+					}
 					continue
 				}
 				accountSnapshotsMap[snapshot.AccountID] = &accountSnapshot{
@@ -566,13 +572,17 @@ func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.C
 		if err != nil {
 			return fmt.Errorf("get accounts for guild %s: %w", event.GuildID, err)
 		}
+		created := 0
+		var noStats, noMetric []string
 		for _, account := range accounts {
 			stats, ok := statsByAccountID[account.ID]
 			if !ok {
+				noStats = append(noStats, account.RSN)
 				continue
 			}
 			value, err := s.extractMetricValueFromStats(stats, event)
 			if err != nil {
+				noMetric = append(noMetric, fmt.Sprintf("%s (%v)", account.RSN, err))
 				continue
 			}
 			snapshot := &database.Snapshot{
@@ -583,6 +593,16 @@ func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.C
 			}
 			if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
 				return fmt.Errorf("create snapshot for account %d, event %d: %w", account.ID, event.ID, err)
+			}
+			created++
+		}
+		if s.logger != nil {
+			s.logger.Printf("[Guild %s] Initial snapshots for %s event %d (%s): %d created", event.GuildID, event.Type, event.ID, event.MetricJSONID, created)
+			if len(noStats) > 0 {
+				s.logger.Printf("[Guild %s] No initial snapshot for %d accounts without fetched stats: %s", event.GuildID, len(noStats), strings.Join(noStats, ", "))
+			}
+			if len(noMetric) > 0 {
+				s.logger.Printf("[Guild %s] No initial snapshot for %d accounts missing the metric: %s", event.GuildID, len(noMetric), strings.Join(noMetric, ", "))
 			}
 		}
 	}

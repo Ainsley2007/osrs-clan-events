@@ -61,7 +61,7 @@ func (b *Bot) removeCommand() Command {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.RemoveAccount(ctx, targetUser, i.GuildID, rsn); err != nil {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("❌ Failed to remove account: %v", err))
+					editDeferredFailure(s, i.Interaction, "Failed to remove account", err)
 					return
 				}
 

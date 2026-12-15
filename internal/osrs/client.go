@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -52,6 +53,15 @@ func sleepOrDone(ctx context.Context, d time.Duration) {
 	case <-t.C:
 	case <-ctx.Done():
 	}
+}
+
+// waitBeforeRetry logs a failed hiscores request and waits before the next
+// attempt. Retries are otherwise invisible: the caller only sees the final
+// result, so a slow update caused by 429s or outages would leave no trace.
+func (c *Client) waitBeforeRetry(ctx context.Context, rsn string, attempt int, retryAfter time.Duration, err error) {
+	d := c.backoffFor(attempt, retryAfter)
+	log.Printf("OSRS hiscores request for %q failed (attempt %d/%d): %v; retrying in %v", rsn, attempt+1, maxRetries+1, err, d)
+	sleepOrDone(ctx, d)
 }
 
 // parseRetryAfter reads the Retry-After header and returns the indicated wait duration.
@@ -139,7 +149,7 @@ func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, err
 		if err != nil {
 			lastErr = fmt.Errorf("execute request: %w", err)
 			if attempt < maxRetries {
-				sleepOrDone(ctx, c.backoffFor(attempt, 0))
+				c.waitBeforeRetry(ctx, rsn, attempt, 0, lastErr)
 			}
 			continue
 		}
@@ -175,7 +185,7 @@ func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, err
 			resp.Body.Close()
 			lastErr = &RateLimitError{Message: "too many requests to OSRS API"}
 			if attempt < maxRetries {
-				sleepOrDone(ctx, c.backoffFor(attempt, retryAfter))
+				c.waitBeforeRetry(ctx, rsn, attempt, retryAfter, lastErr)
 				continue
 			}
 			return nil, lastErr
@@ -189,7 +199,7 @@ func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, err
 				Message:    sanitizedMsg,
 			}
 			if retryableStatus(resp.StatusCode) && attempt < maxRetries {
-				sleepOrDone(ctx, c.backoffFor(attempt, 0))
+				c.waitBeforeRetry(ctx, rsn, attempt, 0, lastErr)
 				continue
 			}
 			return nil, lastErr

@@ -44,7 +44,7 @@ func (b *Bot) exitCommand() Command {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.ExitCompetition(ctx, targetUser, i.GuildID); err != nil {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("❌ Failed to leave competitions: %v", err))
+					editDeferredFailure(s, i.Interaction, "Failed to leave competitions", err)
 					return
 				}
 

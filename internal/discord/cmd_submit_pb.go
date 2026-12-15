@@ -111,6 +111,7 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 		return
 	}
 
+	log.Printf("[Guild %s] PB submission %d queued: %s %s by %s (%s)", i.GuildID, submission.ID, category.Slug, timeValue, displayName, userID)
 	content := fmt.Sprintf(
 		"✅ PB submission queued for review.\nCategory: **%s**\nSubmission ID: `%d`",
 		category.DisplayName,

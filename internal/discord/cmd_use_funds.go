@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"osrs-events/internal/database"
+
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -65,6 +67,10 @@ func (b *Bot) handleUseFunds(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 
 	guild, err := b.guildService.Guild(ctx, i.GuildID)
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
+		respondError(s, i.Interaction, fmt.Errorf("load guild settings: %w", err))
+		return
+	}
 	if err != nil || guild.DonationChannelID == "" {
 		respondError(s, i.Interaction, errors.New("donation channel not configured. Use /setup-donation-channel first"))
 		return
@@ -76,6 +82,7 @@ func (b *Bot) handleUseFunds(s *discordgo.Session, i *discordgo.InteractionCreat
 		return
 	}
 
+	b.logger.Printf("[Guild %s] Funds used: %d gp by %s (%q)", i.GuildID, amountGP, actor.ID, description)
 	descText := ""
 	if description != "" {
 		descText = fmt.Sprintf(": %s", description)

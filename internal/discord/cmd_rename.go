@@ -69,7 +69,7 @@ func (b *Bot) renameCommand() Command {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.RenameAccount(ctx, targetUser, i.GuildID, currentRSN, newRSN); err != nil {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("❌ Failed to rename account: %v", err))
+					editDeferredFailure(s, i.Interaction, "Failed to rename account", err)
 					return
 				}
 

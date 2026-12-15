@@ -2,6 +2,7 @@ package discord
 
 import (
 	"errors"
+	"log"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -9,6 +10,7 @@ import (
 func hasAdminPermission(s *discordgo.Session, guildID, userID string) bool {
 	guild, err := s.Guild(guildID)
 	if err != nil {
+		log.Printf("Admin check for user %s in guild %s: load guild: %v; treating as not admin", userID, guildID, err)
 		return false
 	}
 
@@ -18,6 +20,7 @@ func hasAdminPermission(s *discordgo.Session, guildID, userID string) bool {
 
 	member, err := s.GuildMember(guildID, userID)
 	if err != nil {
+		log.Printf("Admin check for user %s in guild %s: load member: %v; treating as not admin", userID, guildID, err)
 		return false
 	}
 
