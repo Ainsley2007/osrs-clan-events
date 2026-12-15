@@ -18,12 +18,6 @@ import (
 type eventBoard struct {
 	store   eventBoardStore
 	session *discordgo.Session
-	names   userNamer // breaks ties in the rankings
-}
-
-// userNamer looks up a Discord user's username.
-type userNamer interface {
-	UserName(discordUserID string) (string, error)
 }
 
 // newEventBoard returns an eventBoard.
@@ -31,23 +25,12 @@ func newEventBoard(store eventBoardStore, session *discordgo.Session) *eventBoar
 	return &eventBoard{
 		store:   store,
 		session: session,
-		names:   sessionUserNames{session},
 	}
-}
-
-// userName returns the user's username, or "Unknown User".
-func (b *eventBoard) userName(discordUserID string) string {
-	name, err := b.names.UserName(discordUserID)
-	if err != nil {
-		return "Unknown User"
-	}
-	return name
 }
 
 // leaderboardEntry is one participant's row on a leaderboard.
 type leaderboardEntry struct {
 	DiscordID    string
-	DiscordName  string
 	Accounts     []accountContribution
 	AccountCount int // used by overall leaderboard (lightweight, no account data)
 	TotalGain    int64
@@ -197,8 +180,6 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 			entry.TotalPoints = int(float64(entry.TotalGain) * event.PointsPerXP)
 		}
 
-		entry.DiscordName = b.userName(entry.DiscordID)
-
 		entries = append(entries, *entry)
 	}
 
@@ -206,8 +187,7 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 		if entries[i].TotalPoints != entries[j].TotalPoints {
 			return entries[i].TotalPoints > entries[j].TotalPoints
 		}
-		// If points are equal, sort by Discord name alphabetically for consistency
-		return entries[i].DiscordName < entries[j].DiscordName
+		return entries[i].DiscordID < entries[j].DiscordID // stable order for ties
 	})
 
 	assignRanks(entries)
@@ -402,7 +382,6 @@ func (b *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID s
 
 		entries = append(entries, leaderboardEntry{
 			DiscordID:    p.DiscordUserID,
-			DiscordName:  b.userName(p.DiscordUserID),
 			TotalPoints:  totalPoints,
 			TotalGain:    gained,
 			AccountCount: accountCount,
@@ -414,8 +393,7 @@ func (b *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID s
 		if entries[i].TotalPoints != entries[j].TotalPoints {
 			return entries[i].TotalPoints > entries[j].TotalPoints
 		}
-		// If points are equal, sort by Discord name alphabetically for consistency
-		return entries[i].DiscordName < entries[j].DiscordName
+		return entries[i].DiscordID < entries[j].DiscordID // stable order for ties
 	})
 
 	assignRanks(entries)

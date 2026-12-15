@@ -23,26 +23,16 @@ type Store interface {
 // the balance and donor ranking.
 type Service struct {
 	store Store
-	names UserNamer
-}
-
-// UserNamer looks up a Discord user's name. Package discord implements it.
-type UserNamer interface {
-	UserName(discordUserID string) (string, error)
 }
 
 // NewService returns a Service.
-func NewService(store Store, names UserNamer) *Service {
-	return &Service{
-		store: store,
-		names: names,
-	}
+func NewService(store Store) *Service {
+	return &Service{store: store}
 }
 
 // LeaderboardEntry is one row of the donation leaderboard.
 type LeaderboardEntry struct {
 	DiscordID   string
-	DiscordName string
 	TotalAmount int64
 	CurrentRank int
 }
@@ -140,14 +130,8 @@ func (s *Service) DonationLeaderboard(ctx context.Context, guildID string) ([]Le
 			continue
 		}
 
-		discordName := "Unknown User"
-		if name, err := s.names.UserName(userID); err == nil {
-			discordName = name
-		}
-
 		entries = append(entries, LeaderboardEntry{
 			DiscordID:   userID,
-			DiscordName: discordName,
 			TotalAmount: total,
 		})
 	}
@@ -156,7 +140,7 @@ func (s *Service) DonationLeaderboard(ctx context.Context, guildID string) ([]Le
 		if entries[i].TotalAmount != entries[j].TotalAmount {
 			return entries[i].TotalAmount > entries[j].TotalAmount
 		}
-		return entries[i].DiscordName < entries[j].DiscordName
+		return entries[i].DiscordID < entries[j].DiscordID // stable order for ties
 	})
 
 	currentRank := 1

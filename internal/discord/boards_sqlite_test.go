@@ -1,7 +1,6 @@
 package discord
 
 import (
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,16 +10,6 @@ import (
 	"osrs-events/internal/database"
 	"osrs-events/internal/donation"
 )
-
-// fakeNames maps Discord user IDs to usernames; other IDs are unknown.
-type fakeNames map[string]string
-
-func (f fakeNames) UserName(id string) (string, error) {
-	if name, ok := f[id]; ok {
-		return name, nil
-	}
-	return "", errors.New("unknown user")
-}
 
 func newBoardStore(t *testing.T) *database.SQLiteStore {
 	t.Helper()
@@ -72,7 +61,7 @@ func TestBuildWeeklyLeaderboardEmbed(t *testing.T) {
 	addMember(t, store, "u-low", event.ID, map[string]int64{"Low": 9})                               // below threshold
 	addMember(t, store, "u-down", event.ID, map[string]int64{"Down": -5})                            // negative counts as 0
 
-	board := &eventBoard{store: store, names: fakeNames{"u-multi": "multi", "u-tie-a": "alice", "u-tie-b": "bob"}}
+	board := &eventBoard{store: store}
 	embed, err := board.buildWeeklyLeaderboardEmbed(ctx, event)
 	if err != nil {
 		t.Fatalf("buildWeeklyLeaderboardEmbed: %v", err)
@@ -86,7 +75,7 @@ func TestBuildWeeklyLeaderboardEmbed(t *testing.T) {
 		"🥇 <@u-multi> - points: `100` (*50 KC*)\n" +
 		"\u2003• *Main: 30 KC*\n" +
 		"\u2003• *Alt: 20 KC*\n\n" +
-		"🥈 <@u-tie-a> - points: `30`\n" + // ties sorted by username
+		"🥈 <@u-tie-a> - points: `30`\n" + // ties sorted by Discord ID
 		"\u2003• *Ay: 15 KC*\n\n" +
 		"🥈 <@u-tie-b> - points: `30`\n" +
 		"\u2003• *Bee: 15 KC*\n"
@@ -110,7 +99,7 @@ func TestBuildWeeklyLeaderboardEmbedSOTWEmpty(t *testing.T) {
 	if err := store.CreateEvent(t.Context(), event); err != nil {
 		t.Fatalf("CreateEvent: %v", err)
 	}
-	embed, err := (&eventBoard{store: store, names: fakeNames{}}).buildWeeklyLeaderboardEmbed(t.Context(), event)
+	embed, err := (&eventBoard{store: store}).buildWeeklyLeaderboardEmbed(t.Context(), event)
 	if err != nil {
 		t.Fatalf("buildWeeklyLeaderboardEmbed: %v", err)
 	}
@@ -132,7 +121,7 @@ func TestBuildOverallLeaderboardEmbed(t *testing.T) {
 		}
 	}
 
-	embed, err := (&eventBoard{store: store, names: fakeNames{}}).buildOverallLeaderboardEmbed(ctx, "g1", database.EventTypeBOTW)
+	embed, err := (&eventBoard{store: store}).buildOverallLeaderboardEmbed(ctx, "g1", database.EventTypeBOTW)
 	if err != nil {
 		t.Fatalf("buildOverallLeaderboardEmbed: %v", err)
 	}
@@ -145,7 +134,7 @@ func TestBuildOverallLeaderboardEmbed(t *testing.T) {
 		t.Errorf("overall leaderboard mismatch (-want +got):\n%s", diff)
 	}
 
-	embed, err = (&eventBoard{store: store, names: fakeNames{}}).buildOverallLeaderboardEmbed(ctx, "g1", database.EventTypeSOTW)
+	embed, err = (&eventBoard{store: store}).buildOverallLeaderboardEmbed(ctx, "g1", database.EventTypeSOTW)
 	if err != nil {
 		t.Fatalf("buildOverallLeaderboardEmbed(SOTW): %v", err)
 	}
@@ -168,7 +157,7 @@ func TestBuildDonationLeaderboardEmbed(t *testing.T) {
 	if err := store.SaveDonationSpending(ctx, &database.DonationSpending{GuildID: "g1", Amount: 4_000_000, Description: "prizes", CreatedAt: time.Now().UTC(), CreatedBy: "admin"}); err != nil {
 		t.Fatalf("SaveDonationSpending: %v", err)
 	}
-	board := &donationBoard{donations: donation.NewService(store, fakeNames{})}
+	board := &donationBoard{donations: donation.NewService(store)}
 
 	embed, err := board.buildDonationLeaderboardEmbed(ctx, "g1")
 	if err != nil {
@@ -185,6 +174,3 @@ func TestBuildDonationLeaderboardEmbed(t *testing.T) {
 		t.Errorf("donation leaderboard mismatch (-want +got):\n%s", diff)
 	}
 }
-
-// Compile-time check: the session-backed namer satisfies userNamer.
-var _ userNamer = sessionUserNames{}
