@@ -415,3 +415,66 @@ func strPtr(value string) *string {
 func int64Ptr(value int64) *int64 {
 	return &value
 }
+
+func TestPBCategoryBySlug(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+
+	got, err := store.PBCategoryBySlug(ctx, "inferno")
+	if err != nil {
+		t.Fatalf("PBCategoryBySlug(inferno): %v", err)
+	}
+	if got.Slug != "inferno" || got.DisplayName == "" || got.GroupName == "" {
+		t.Errorf("PBCategoryBySlug(inferno) = %+v, want the seeded inferno category", got)
+	}
+
+	if _, err := store.PBCategoryBySlug(ctx, "no-such-boss"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("PBCategoryBySlug(unknown) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdatePBSubmissionProofURL(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t, "g1")
+	sub := newPendingPBSubmission(t, store, "msg-1", 12345)
+
+	if err := store.UpdatePBSubmissionProofURL(ctx, sub.ID, "https://r2.example/proof.png", time.Now().UTC()); err != nil {
+		t.Fatalf("UpdatePBSubmissionProofURL: %v", err)
+	}
+
+	got, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1")
+	if err != nil {
+		t.Fatalf("PendingPBSubmissionByProofMessageID: %v", err)
+	}
+	if got.ProofURL != "https://r2.example/proof.png" {
+		t.Errorf("ProofURL = %q, want %q", got.ProofURL, "https://r2.example/proof.png")
+	}
+}
+
+func TestDeletePBGroupBundleMessagesByGuild(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t, "g1", "g2")
+	for _, m := range []*PBLeaderboardMessage{
+		{GuildID: "g1", GroupName: "Raids", ChannelID: "c", MessageID: "m1", UpdatedAt: time.Now().UTC()},
+		{GuildID: "g1", GroupName: "Minigames", ChannelID: "c", MessageID: "m2", UpdatedAt: time.Now().UTC()},
+		{GuildID: "g2", GroupName: "Raids", ChannelID: "c", MessageID: "m3", UpdatedAt: time.Now().UTC()},
+	} {
+		if err := store.UpsertPBGroupBundleMessage(ctx, m); err != nil {
+			t.Fatalf("UpsertPBGroupBundleMessage(%+v): %v", m, err)
+		}
+	}
+
+	if err := store.DeletePBGroupBundleMessagesByGuild(ctx, "g1"); err != nil {
+		t.Fatalf("DeletePBGroupBundleMessagesByGuild: %v", err)
+	}
+
+	for guild, want := range map[string]int{"g1": 0, "g2": 1} {
+		got, err := store.ListPBGroupBundleMessagesByGuild(ctx, guild)
+		if err != nil {
+			t.Fatalf("ListPBGroupBundleMessagesByGuild(%q): %v", guild, err)
+		}
+		if len(got) != want {
+			t.Errorf("ListPBGroupBundleMessagesByGuild(%q) = %d messages, want %d", guild, len(got), want)
+		}
+	}
+}
