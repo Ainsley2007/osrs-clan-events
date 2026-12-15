@@ -178,6 +178,10 @@ _Avoid_: Account Not Found log embed, per-account log warning, hourly log spam
 An account whose unresolved Missing Account Notification is at least 48 hours old (for its current RSN). The hourly snapshot update leaves it out and only rechecks it once a day; `/rename` or a successful recheck brings it back. A guild never has more than half its accounts parked, so a hiscores outage still blocks Rollover.
 _Avoid_: Disabled account, removed account
 
+**Deactivated Account**:
+A Parked Account still missing four weeks after its first failure (and confirmed missing in the last 48 hours). It is no longer fetched or snapshotted, its Missing Account Notification is resolved so the Rollover Log stops listing it, and `/tracked` shows it with ❌. `/add` or `/rename` reactivates it.
+_Avoid_: Removed account, deleted account
+
 ## Example Dialogue
 
 Dev: "A user posted a run in `pb-proofs`; is that already their PB?"  

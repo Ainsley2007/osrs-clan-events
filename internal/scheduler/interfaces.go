@@ -36,6 +36,7 @@ type Snapshots interface {
 	CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName string) (int, error)
 	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
 	ValidateRolloverCommitReadiness(ctx context.Context, expiringEvents []*database.Event, guildID string) error
+	DeactivateLongMissingAccounts(ctx context.Context, guildIDs []string, now time.Time) ([]competition.DeactivatedAccount, error)
 }
 
 // LeaderboardUpdater redraws the BOTW and SOTW leaderboards; package discord

@@ -82,6 +82,9 @@ func (m *mockCompletionSnapshots) CalculateAndAwardPoints(context.Context, *data
 func (m *mockCompletionSnapshots) ValidateRolloverCommitReadiness(context.Context, []*database.Event, string) error {
 	return nil
 }
+func (m *mockCompletionSnapshots) DeactivateLongMissingAccounts(context.Context, []string, time.Time) ([]competition.DeactivatedAccount, error) {
+	return nil, nil
+}
 
 // mockCompletionEvents supports configurable PrepareRolloverEvent and records CommitRolloverEvent calls.
 type mockCompletionEvents struct {

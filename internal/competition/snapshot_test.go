@@ -3,6 +3,7 @@ package competition
 import (
 	"context"
 	"testing"
+	"time"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
@@ -146,4 +147,11 @@ func (f *fakeSnapshotStoreForFromStats) UpdateParticipantPoints(context.Context,
 
 func (f *fakeSnapshotStoreForFromStats) UnresolvedMissingAccountNotificationsByGuild(_ context.Context, guildID string) ([]*database.MissingAccountNotification, error) {
 	return f.unresolved[guildID], f.unresolvedErr
+}
+
+func (f *fakeSnapshotStoreForFromStats) SaveAccount(context.Context, *database.Account) error {
+	return nil
+}
+func (f *fakeSnapshotStoreForFromStats) ResolveMissingAccountNotification(context.Context, int64, string, time.Time) error {
+	return nil
 }

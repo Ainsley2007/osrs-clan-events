@@ -92,6 +92,7 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 
 	now := time.Now().UTC()
 	s.processMissingAccountNotifications(ctx, now, result)
+	s.deactivateLongMissingAccounts(ctx, guildsMap, now)
 
 	for guildID := range guildsMap {
 		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
@@ -99,6 +100,30 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 		}
 		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
 			log.Printf("[Guild %s] Failed to update SOTW weekly leaderboard: %v", guildID, err)
+		}
+	}
+}
+
+// deactivateLongMissingAccounts deactivates accounts missing from the
+// hiscores for weeks and logs them per guild.
+func (s *Scheduler) deactivateLongMissingAccounts(ctx context.Context, guilds map[string]*database.Guild, now time.Time) {
+	guildIDs := make([]string, 0, len(guilds))
+	for id := range guilds {
+		guildIDs = append(guildIDs, id)
+	}
+	sort.Strings(guildIDs)
+	deactivated, err := s.snapshots.DeactivateLongMissingAccounts(ctx, guildIDs, now)
+	if err != nil {
+		log.Printf("Failed to deactivate long-missing accounts: %v", err)
+	}
+	byGuild := make(map[string][]string)
+	for _, d := range deactivated {
+		byGuild[d.GuildID] = append(byGuild[d.GuildID], d.RSN)
+	}
+	for _, id := range guildIDs {
+		if rsns := byGuild[id]; len(rsns) > 0 {
+			sort.Strings(rsns)
+			log.Printf("[Guild %s] Deactivated %d accounts missing from the hiscores for 4+ weeks (/add or /rename reactivates): %s", id, len(rsns), strings.Join(rsns, ", "))
 		}
 	}
 }
