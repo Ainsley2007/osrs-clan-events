@@ -68,12 +68,18 @@ func getTargetUser(s *discordgo.Session, i *discordgo.InteractionCreate, optionN
 	return commandUser, false, nil
 }
 
+// formatNumber writes n with thousands separators, e.g. -1234567 as "-1,234,567".
 func formatNumber(n int64) string {
 	s := strconv.FormatInt(n, 10)
+	sign := ""
+	if strings.HasPrefix(s, "-") {
+		sign, s = "-", s[1:]
+	}
 	if len(s) <= 3 {
-		return s
+		return sign + s
 	}
 	var result strings.Builder
+	result.WriteString(sign)
 	for i, r := range s {
 		if i > 0 && (len(s)-i)%3 == 0 {
 			result.WriteRune(',')
