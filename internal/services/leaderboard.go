@@ -71,7 +71,7 @@ type AccountContribution struct {
 
 // UpdateWeeklyLeaderboard redraws the leaderboard for the running event of
 // the given type.
-func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType string) error {
+func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("get guild: %w", err)
@@ -83,7 +83,7 @@ func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildI
 	}
 
 	var channelID, messageID string
-	if eventType == "botw" {
+	if eventType == database.EventTypeBOTW {
 		channelID = guild.BOTWChannelID
 		messageID = guild.BOTWMsgID
 	} else {
@@ -110,30 +110,30 @@ func (s *LeaderboardService) UpdateWeeklyLeaderboard(ctx context.Context, guildI
 
 // RefreshLeaderboards redraws all four leaderboards, logging any failures.
 func (s *LeaderboardService) RefreshLeaderboards(ctx context.Context, guildID string) {
-	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, "botw"); err != nil {
+	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
 		s.logger.Printf("Failed to update BOTW weekly leaderboard: %v", err)
 	}
-	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, "sotw"); err != nil {
+	if err := s.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
 		s.logger.Printf("Failed to update SOTW weekly leaderboard: %v", err)
 	}
-	if err := s.UpdateOverallLeaderboard(ctx, guildID, "botw"); err != nil {
+	if err := s.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
 		s.logger.Printf("Failed to update BOTW overall leaderboard: %v", err)
 	}
-	if err := s.UpdateOverallLeaderboard(ctx, guildID, "sotw"); err != nil {
+	if err := s.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
 		s.logger.Printf("Failed to update SOTW overall leaderboard: %v", err)
 	}
 }
 
 // UpdateOverallLeaderboard redraws the all-time points leaderboard for the
 // given event type.
-func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType string) error {
+func (s *LeaderboardService) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		return fmt.Errorf("get guild: %w", err)
 	}
 
 	var channelID, messageID string
-	if eventType == "botw" {
+	if eventType == database.EventTypeBOTW {
 		channelID = guild.BOTWOverallChannelID
 		messageID = guild.BOTWOverallMsgID
 	} else {
@@ -189,7 +189,7 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 
 	entries := make([]LeaderboardEntry, 0, len(userMap))
 	for _, entry := range userMap {
-		if event.Type == "botw" {
+		if event.Type == database.EventTypeBOTW {
 			if entry.TotalGain < int64(event.ThresholdKC) {
 				continue
 			}
@@ -199,7 +199,7 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 			}
 		}
 
-		if event.Type == "botw" {
+		if event.Type == database.EventTypeBOTW {
 			entry.TotalPoints = int(float64(entry.TotalGain) * event.PointsPerKC)
 		} else {
 			entry.TotalPoints = int(float64(entry.TotalGain) * event.PointsPerXP)
@@ -230,7 +230,7 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 	var thresholdValue int
 
 	var bossDisplayName string
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		title = "🎯 Boss of the Week - Weekly Leaderboard"
 		metricLabel = "Boss"
 		pointsLabel = "Points/KC"
@@ -249,13 +249,13 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 	}
 
 	var description strings.Builder
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, bossDisplayName))
 	} else {
 		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, event.MetricJSONID))
 	}
 	description.WriteString(fmt.Sprintf("**%s:** %s\n", thresholdLabel, formatNumber(int64(thresholdValue))))
-	if event.Type == "botw" {
+	if event.Type == database.EventTypeBOTW {
 		description.WriteString(fmt.Sprintf("**%s:** %g\n", pointsLabel, event.PointsPerKC))
 	} else {
 		description.WriteString(fmt.Sprintf("**%s:** %g\n", pointsLabel, event.PointsPerXP))
@@ -289,7 +289,7 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 			// Main entry: icon/rank - name - points (optionally with total gain if multiple accounts)
 			if accountsWithGain > 1 {
 				var gainLabel string
-				if event.Type == "botw" {
+				if event.Type == database.EventTypeBOTW {
 					gainLabel = "KC"
 				} else {
 					gainLabel = "XP"
@@ -303,7 +303,7 @@ func (s *LeaderboardService) buildWeeklyLeaderboardEmbed(ctx context.Context, ev
 				for _, acc := range entry.Accounts {
 					if acc.Gain > 0 {
 						var accGainDisplay string
-						if event.Type == "botw" {
+						if event.Type == database.EventTypeBOTW {
 							accGainDisplay = fmt.Sprintf("%s KC", formatNumber(int64(acc.Gain)))
 						} else {
 							accGainDisplay = fmt.Sprintf("%s XP", formatNumber(int64(acc.Gain)))
@@ -380,14 +380,14 @@ func formatOverallEntryLine(rankPrefix string, entry LeaderboardEntry) string {
 }
 
 // formatOverallEntryGainedLine returns a second line for SOTW showing total XP gained (finished events only), or empty string.
-func formatOverallEntryGainedLine(entry LeaderboardEntry, eventType string) string {
-	if eventType != "sotw" || entry.TotalGain <= 0 {
+func formatOverallEntryGainedLine(entry LeaderboardEntry, eventType database.EventType) string {
+	if eventType != database.EventTypeSOTW || entry.TotalGain <= 0 {
 		return ""
 	}
 	return fmt.Sprintf("   ▸ *%s total XP gained*", formatNumber(entry.TotalGain))
 }
 
-func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType string) (*discordgo.MessageEmbed, error) {
+func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType database.EventType) (*discordgo.MessageEmbed, error) {
 	participants, err := s.store.ParticipantsByGuild(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("get participants: %w", err)
@@ -401,7 +401,7 @@ func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, g
 	entries := make([]LeaderboardEntry, 0, len(participants))
 	for _, p := range participants {
 		var totalPoints int
-		if eventType == "botw" {
+		if eventType == database.EventTypeBOTW {
 			totalPoints = p.TotalPointsBOTW
 		} else {
 			totalPoints = p.TotalPointsSOTW
@@ -441,7 +441,7 @@ func (s *LeaderboardService) buildOverallLeaderboardEmbed(ctx context.Context, g
 
 	var title string
 	var color int
-	if eventType == "botw" {
+	if eventType == database.EventTypeBOTW {
 		title = "🎯 Boss of the Week - Overall Leaderboard"
 		color = 0x00FF00
 	} else {

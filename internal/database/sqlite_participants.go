@@ -81,7 +81,7 @@ func (s *SQLiteStore) DeleteParticipant(ctx context.Context, discordUserID, guil
 
 // TotalGainedByParticipant returns each participant's summed gains over the
 // guild's finished events of the given type, keyed by Discord user ID.
-func (s *SQLiteStore) TotalGainedByParticipant(ctx context.Context, guildID, eventType string) (map[string]int64, error) {
+func (s *SQLiteStore) TotalGainedByParticipant(ctx context.Context, guildID string, eventType EventType) (map[string]int64, error) {
 	query := `SELECT p.discord_user_id, SUM(s.current_value - s.start_value) AS total_gained
 		FROM participants p
 		INNER JOIN accounts a ON a.discord_user_id = p.discord_user_id

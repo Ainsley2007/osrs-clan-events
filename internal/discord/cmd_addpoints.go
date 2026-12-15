@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"osrs-events/internal/database"
 	"osrs-events/internal/services"
 
 	"github.com/bwmarrin/discordgo"
@@ -29,8 +30,8 @@ func (b *Bot) addPointsCommand() Command {
 					Description: "BOTW or SOTW",
 					Required:    true,
 					Choices: []*discordgo.ApplicationCommandOptionChoice{
-						{Name: "BOTW", Value: "botw"},
-						{Name: "SOTW", Value: "sotw"},
+						{Name: "BOTW", Value: string(database.EventTypeBOTW)},
+						{Name: "SOTW", Value: string(database.EventTypeSOTW)},
 					},
 				},
 				{
@@ -56,14 +57,15 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	data := i.ApplicationCommandData()
-	var targetUserID, eventType string
+	var targetUserID string
+	var eventType database.EventType
 	var amount int
 	for _, opt := range data.Options {
 		switch opt.Name {
 		case "user":
 			targetUserID = opt.UserValue(s).ID
 		case "type":
-			eventType = opt.StringValue()
+			eventType = database.EventType(opt.StringValue())
 		case "amount":
 			amount = int(opt.IntValue())
 		}
@@ -86,7 +88,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	label := "BOTW"
-	if eventType == "sotw" {
+	if eventType == database.EventTypeSOTW {
 		label = "SOTW"
 	}
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s %s points to <@%s>.", formatPoints(int64(amount)), label, targetUserID))

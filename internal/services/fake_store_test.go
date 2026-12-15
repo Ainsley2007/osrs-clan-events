@@ -11,22 +11,22 @@ import (
 )
 
 type fakeEventStore struct {
-	getActiveEventFn             func(ctx context.Context, guildID, eventType string) (*database.Event, error)
+	getActiveEventFn             func(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
 	createEventFn                func(ctx context.Context, event *database.Event) error
-	getAllEventsByGuildAndTypeFn func(ctx context.Context, guildID, eventType string) ([]*database.Event, error)
+	getAllEventsByGuildAndTypeFn func(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	deactivateEventFn            func(ctx context.Context, eventID int64) error
 }
 
-func (f *fakeEventStore) ActiveEvent(ctx context.Context, guildID, eventType string) (*database.Event, error) {
+func (f *fakeEventStore) ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error) {
 	if f.getActiveEventFn != nil {
 		return f.getActiveEventFn(ctx, guildID, eventType)
 	}
 	return nil, fmt.Errorf("not implemented")
 }
-func (f *fakeEventStore) ActiveEvents(context.Context, string, string) ([]*database.Event, error) {
+func (f *fakeEventStore) ActiveEvents(context.Context, string, database.EventType) ([]*database.Event, error) {
 	return nil, fmt.Errorf("not implemented")
 }
-func (f *fakeEventStore) AllEventsByGuildAndType(ctx context.Context, guildID, eventType string) ([]*database.Event, error) {
+func (f *fakeEventStore) AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error) {
 	if f.getAllEventsByGuildAndTypeFn != nil {
 		return f.getAllEventsByGuildAndTypeFn(ctx, guildID, eventType)
 	}
@@ -67,7 +67,7 @@ func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsForEventsFromStat
 	return nil
 }
 
-func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsWithResult(context.Context, int64, string, string, string) (*InitialSnapshotResult, error) {
+func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsWithResult(context.Context, int64, string, string) (*InitialSnapshotResult, error) {
 	return nil, nil
 }
 func (f *fakeSnapshotManagerForRollover) UpdateSnapshotsForEvent(context.Context, *database.Event) ([]FailedAccountUpdate, error) {

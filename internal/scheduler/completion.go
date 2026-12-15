@@ -65,7 +65,7 @@ func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
 			log.Printf("Creating initial snapshots for event %d (%s) that just started", event.ID, event.Type)
 			metricName := event.MetricJSONID
 
-			if _, err := s.snapshotService.CreateInitialSnapshots(ctx, event.ID, event.GuildID, metricName, event.Type); err != nil {
+			if _, err := s.snapshotService.CreateInitialSnapshots(ctx, event.ID, event.GuildID, metricName); err != nil {
 				log.Printf("Failed to create initial snapshots for event %d: %v", event.ID, err)
 				continue
 			}
@@ -117,7 +117,7 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 	// Group by guild_id + type
 	type eventKey struct {
 		guildID   string
-		eventType string
+		eventType database.EventType
 	}
 	eventsByKey := make(map[eventKey][]*database.Event)
 	for _, event := range allActiveEvents {
@@ -233,7 +233,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []*database.Event, fetchedStats map[int64]*osrs.PlayerStats) {
 	eventTypes := make([]string, len(events))
 	for i, e := range events {
-		eventTypes[i] = e.Type
+		eventTypes[i] = string(e.Type)
 	}
 	log.Printf("[Guild %s] Starting rollover (%d events: %s)", guildID, len(events), strings.Join(eventTypes, ", "))
 

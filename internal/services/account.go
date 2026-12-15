@@ -79,7 +79,7 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 }
 
 func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, account *database.Account, guildID string) error {
-	botwEvent, err := s.store.ActiveEvent(ctx, guildID, "botw")
+	botwEvent, err := s.store.ActiveEvent(ctx, guildID, database.EventTypeBOTW)
 	if err != nil {
 		if !isNoActiveEventErr(err) {
 			return fmt.Errorf("get active BOTW event: %w", err)
@@ -87,7 +87,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 		botwEvent = nil
 	}
 
-	sotwEvent, err := s.store.ActiveEvent(ctx, guildID, "sotw")
+	sotwEvent, err := s.store.ActiveEvent(ctx, guildID, database.EventTypeSOTW)
 	if err != nil {
 		if !isNoActiveEventErr(err) {
 			return fmt.Errorf("get active SOTW event: %w", err)
@@ -118,7 +118,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 	// Single combined log line per account
 	var parts []string
 	for _, e := range eventsToCreate {
-		if e.Type == "botw" {
+		if e.Type == database.EventTypeBOTW {
 			parts = append(parts, fmt.Sprintf("BOTW week %d", e.WeekNumber))
 		} else {
 			parts = append(parts, fmt.Sprintf("SOTW week %d", e.WeekNumber))

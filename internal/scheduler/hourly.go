@@ -98,10 +98,10 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	s.processMissingAccountNotifications(ctx, now, result)
 
 	for guildID := range guildsMap {
-		if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, guildID, "botw"); err != nil {
+		if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
 			log.Printf("[Guild %s] Failed to update BOTW weekly leaderboard: %v", guildID, err)
 		}
-		if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, guildID, "sotw"); err != nil {
+		if err := s.leaderboardService.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
 			log.Printf("[Guild %s] Failed to update SOTW weekly leaderboard: %v", guildID, err)
 		}
 	}

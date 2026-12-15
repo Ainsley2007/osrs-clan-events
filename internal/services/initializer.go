@@ -85,8 +85,8 @@ func (s *InitializerService) InitializeGuild(ctx context.Context, guildID string
 // categoryDisplayName returns the display name for a BOTW/SOTW category.
 // When metricName is empty, returns base name (e.g. "╔═══BOTW═══╗").
 // When metricName is set, returns event-specific name (e.g. "╔═══BOTW - Vorkath═══╗").
-func categoryDisplayName(eventType, metricName string) string {
-	upper := strings.ToUpper(eventType)
+func categoryDisplayName(eventType database.EventType, metricName string) string {
+	upper := strings.ToUpper(string(eventType))
 	if metricName == "" {
 		return fmt.Sprintf("╔═══%s═══╗", upper)
 	}
@@ -95,20 +95,20 @@ func categoryDisplayName(eventType, metricName string) string {
 
 func (s *InitializerService) ensureCategories(ctx context.Context, guild *database.Guild) (modified bool, err error) {
 	botwMetric := ""
-	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, "botw"); eerr == nil && e != nil {
+	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, database.EventTypeBOTW); eerr == nil && e != nil {
 		botwMetric = e.MetricJSONID
 	}
-	mod, err := s.ensureCategory(ctx, guild.GuildID, "botw", botwMetric, &guild.BOTWCategoryID)
+	mod, err := s.ensureCategory(ctx, guild.GuildID, database.EventTypeBOTW, botwMetric, &guild.BOTWCategoryID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
 
 	sotwMetric := ""
-	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, "sotw"); eerr == nil && e != nil {
+	if e, eerr := s.store.ActiveEvent(ctx, guild.GuildID, database.EventTypeSOTW); eerr == nil && e != nil {
 		sotwMetric = e.MetricJSONID
 	}
-	mod, err = s.ensureCategory(ctx, guild.GuildID, "sotw", sotwMetric, &guild.SOTWCategoryID)
+	mod, err = s.ensureCategory(ctx, guild.GuildID, database.EventTypeSOTW, sotwMetric, &guild.SOTWCategoryID)
 	if err != nil {
 		return false, err
 	}
@@ -123,7 +123,7 @@ func (s *InitializerService) ensureCategories(ctx context.Context, guild *databa
 	return modified, nil
 }
 
-func (s *InitializerService) ensureCategory(_ context.Context, guildID, eventType, metricName string, categoryID *string) (modified bool, err error) {
+func (s *InitializerService) ensureCategory(_ context.Context, guildID string, eventType database.EventType, metricName string, categoryID *string) (modified bool, err error) {
 	name := categoryDisplayName(eventType, metricName)
 	if *categoryID != "" {
 		channel, err := s.session.Channel(*categoryID)
@@ -164,9 +164,9 @@ func (s *InitializerService) RenameCategory(ctx context.Context, guildID, catego
 }
 
 // RenameCategoryForEvent renames the category based on the event type and metric name
-func (s *InitializerService) RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType string, event *database.Event) error {
+func (s *InitializerService) RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error {
 	var categoryID string
-	if eventType == "botw" {
+	if eventType == database.EventTypeBOTW {
 		categoryID = guild.BOTWCategoryID
 	} else {
 		categoryID = guild.SOTWCategoryID
@@ -293,22 +293,22 @@ func (s *InitializerService) buildReadOnlyPermissions(guildID string) []*discord
 }
 
 func (s *InitializerService) ensureMessages(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	mod, err := s.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", "botw", "weekly", guild.BOTWChannelID, &guild.BOTWMsgID)
+	mod, err := s.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", database.EventTypeBOTW, "weekly", guild.BOTWChannelID, &guild.BOTWMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "BOTW Overall", "botw", "overall", guild.BOTWOverallChannelID, &guild.BOTWOverallMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "BOTW Overall", database.EventTypeBOTW, "overall", guild.BOTWOverallChannelID, &guild.BOTWOverallMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Weekly", "sotw", "weekly", guild.SOTWChannelID, &guild.SOTWMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Weekly", database.EventTypeSOTW, "weekly", guild.SOTWChannelID, &guild.SOTWMsgID)
 	if err != nil {
 		return false, err
 	}
 	modified = modified || mod
-	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Overall", "sotw", "overall", guild.SOTWOverallChannelID, &guild.SOTWOverallMsgID)
+	mod, err = s.ensureMessage(ctx, guild.GuildID, "SOTW Overall", database.EventTypeSOTW, "overall", guild.SOTWOverallChannelID, &guild.SOTWOverallMsgID)
 	if err != nil {
 		return false, err
 	}
@@ -316,7 +316,7 @@ func (s *InitializerService) ensureMessages(ctx context.Context, guild *database
 	return modified, nil
 }
 
-func (s *InitializerService) ensureMessage(ctx context.Context, guildID, dashboardType, eventType, leaderboardType string, channelID string, messageID *string) (modified bool, err error) {
+func (s *InitializerService) ensureMessage(ctx context.Context, guildID, dashboardType string, eventType database.EventType, leaderboardType string, channelID string, messageID *string) (modified bool, err error) {
 	if *messageID != "" {
 		msg, err := s.session.ChannelMessage(channelID, *messageID)
 		if err == nil && msg != nil {

@@ -199,7 +199,7 @@ func (s *PBService) SubmitPB(ctx context.Context, input *PBSubmissionInput) (*da
 		DisplayName:            input.DisplayName,
 		LeaderboardDisplayName: leaderboardDisplayName,
 		ProofURL:               input.ProofURL,
-		Status:                 "pending",
+		Status:                 database.PBSubmissionPending,
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}

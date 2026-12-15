@@ -1,8 +1,10 @@
 package scheduler
 
+import "osrs-events/internal/database"
+
 // RolloverEvent summarizes a competition that completed or started during rollover.
 type RolloverEvent struct {
-	EventType  string
+	EventType  database.EventType
 	MetricName string
 	WeekNumber int
 }

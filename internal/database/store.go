@@ -22,6 +22,27 @@ var (
 	ErrPBRecordNotImproved = errors.New("pb record not improved")
 )
 
+// EventType is the kind of weekly competition. Its values are stored in
+// the events.type column, so they must never change.
+type EventType string
+
+// Event types.
+const (
+	EventTypeBOTW EventType = "botw" // Boss of the Week
+	EventTypeSOTW EventType = "sotw" // Skill of the Week
+)
+
+// PBSubmissionStatus is where a PB submission is in review. Its values are
+// stored in the pb_submissions.status column, so they must never change.
+type PBSubmissionStatus string
+
+// PB submission statuses.
+const (
+	PBSubmissionPending  PBSubmissionStatus = "pending"
+	PBSubmissionAccepted PBSubmissionStatus = "accepted"
+	PBSubmissionRejected PBSubmissionStatus = "rejected"
+)
+
 // Guild holds a Discord server's bot configuration: the channels, categories and
 // messages the bot manages, and the weekly rollover schedule.
 type Guild struct {
@@ -68,7 +89,7 @@ type Account struct {
 type Event struct {
 	ID            int64
 	GuildID       string
-	Type          string
+	Type          EventType
 	WeekNumber    int
 	MetricJSONID  string
 	BossesToTrack string
@@ -136,7 +157,7 @@ type PBSubmission struct {
 	TimeCentiseconds       *int64
 	ProofURL               string
 	ProofMessageID         *string
-	Status                 string
+	Status                 PBSubmissionStatus
 	ReviewedByDiscordID    *string
 	ReviewedAt             *time.Time
 	CreatedAt              time.Time

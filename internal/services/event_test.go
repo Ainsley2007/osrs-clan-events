@@ -49,7 +49,7 @@ func TestIsEventRunning(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			store := &fakeEventStore{
-				getActiveEventFn: func(ctx context.Context, guildID, eventType string) (*database.Event, error) {
+				getActiveEventFn: func(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error) {
 					return test.getEvent()
 				},
 			}
@@ -142,7 +142,7 @@ func TestAbortStartedEvent_DeactivatesEvent(t *testing.T) {
 
 func TestAbortActiveEventIfPresent_NoActiveEvent(t *testing.T) {
 	store := &fakeEventStore{
-		getActiveEventFn: func(context.Context, string, string) (*database.Event, error) {
+		getActiveEventFn: func(context.Context, string, database.EventType) (*database.Event, error) {
 			return nil, database.ErrNoActiveEvent
 		},
 	}
@@ -158,11 +158,11 @@ func TestPrepareAndCommitRolloverEvent(t *testing.T) {
 
 	var createdEvent *database.Event
 	eventStore := &fakeEventStore{
-		getActiveEventFn: func(ctx context.Context, guildID, eventType string) (*database.Event, error) {
+		getActiveEventFn: func(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error) {
 			// old event expired — IsEventRunning returns false, so prepare succeeds
 			return &database.Event{EndTime: startTime.Add(-time.Minute)}, nil
 		},
-		getAllEventsByGuildAndTypeFn: func(ctx context.Context, guildID, eventType string) ([]*database.Event, error) {
+		getAllEventsByGuildAndTypeFn: func(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error) {
 			return nil, nil
 		},
 		createEventFn: func(ctx context.Context, event *database.Event) error {

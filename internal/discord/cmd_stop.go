@@ -6,6 +6,8 @@ import (
 	"log"
 
 	"github.com/bwmarrin/discordgo"
+
+	"osrs-events/internal/database"
 )
 
 func (b *Bot) stopCommand() Command {
@@ -27,13 +29,13 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	ctx, cancel := cmdContext()
 	defer cancel()
 
-	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "botw")
+	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeBOTW)
 	if err != nil {
 		respondError(s, i.Interaction, fmt.Errorf("get BOTW events: %w", err))
 		return
 	}
 
-	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, "sotw")
+	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeSOTW)
 	if err != nil {
 		respondError(s, i.Interaction, fmt.Errorf("get SOTW events: %w", err))
 		return
