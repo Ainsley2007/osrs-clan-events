@@ -63,7 +63,11 @@ func NewR2Store(cfg R2Config) (*R2Store, error) {
 		return nil, fmt.Errorf("incomplete R2 configuration")
 	}
 
-	endpoint := fmt.Sprintf("https://%s.r2.cloudflarestorage.com", cfg.AccountID)
+	return newR2Store(cfg, fmt.Sprintf("https://%s.r2.cloudflarestorage.com", cfg.AccountID)), nil
+}
+
+// newR2Store returns an R2Store that talks to the S3 API at endpoint.
+func newR2Store(cfg R2Config, endpoint string) *R2Store {
 	client := s3.New(s3.Options{
 		BaseEndpoint: aws.String(endpoint),
 		Region:       "auto",
@@ -76,7 +80,7 @@ func NewR2Store(cfg R2Config) (*R2Store, error) {
 		bucket:        cfg.Bucket,
 		publicBaseURL: cfg.PublicBaseURL,
 		httpClient:    &http.Client{Timeout: 60 * time.Second},
-	}, nil
+	}
 }
 
 const (

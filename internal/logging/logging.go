@@ -44,23 +44,22 @@ func New(filePath string) *Logger {
 	}
 
 	useColor := isatty.IsTerminal(os.Stdout.Fd()) && os.Getenv("LOG_NO_COLOR") == ""
+	return newLogger(os.Stdout, lj, useColor)
+}
 
-	consoleWriter := zerolog.ConsoleWriter{
-		Out:        os.Stdout,
-		TimeFormat: timeFormat,
-		NoColor:    true,
-		PartsOrder: []string{zerolog.TimestampFieldName, zerolog.MessageFieldName},
+// newLogger returns a Logger writing to console (colored if useColor) and file.
+func newLogger(console, file io.Writer, useColor bool) *Logger {
+	writer := func(out io.Writer) zerolog.Logger {
+		return zerolog.New(zerolog.ConsoleWriter{
+			Out:        out,
+			TimeFormat: timeFormat,
+			NoColor:    true,
+			PartsOrder: []string{zerolog.TimestampFieldName, zerolog.MessageFieldName},
+		}).With().Timestamp().Logger()
 	}
-	fileWriter := zerolog.ConsoleWriter{
-		Out:        lj,
-		TimeFormat: timeFormat,
-		NoColor:    true,
-		PartsOrder: []string{zerolog.TimestampFieldName, zerolog.MessageFieldName},
-	}
-
 	return &Logger{
-		console:  zerolog.New(consoleWriter).With().Timestamp().Logger(),
-		file:     zerolog.New(fileWriter).With().Timestamp().Logger(),
+		console:  writer(console),
+		file:     writer(file),
 		useColor: useColor,
 	}
 }

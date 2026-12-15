@@ -42,8 +42,6 @@ func colorizeLine(line string) string {
 		return paint(line, ansiGreen)
 	case strings.Contains(line, "Successfully") || strings.Contains(line, " successfully"):
 		return paint(line, ansiGreen)
-	case strings.Contains(line, "initialized successfully"):
-		return paint(line, ansiGreen)
 	case strings.Contains(line, "Logged in as"):
 		return paint(line, ansiGreen)
 	case strings.Contains(line, "Rollover commit complete"):
