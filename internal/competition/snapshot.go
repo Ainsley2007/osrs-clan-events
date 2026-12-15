@@ -12,22 +12,27 @@ import (
 	"osrs-events/internal/osrs"
 )
 
+// Hiscores fetches a player's stats; *osrs.Client implements it.
+type Hiscores interface {
+	PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error)
+}
+
 // SnapshotService records accounts' KC and XP from the OSRS hiscores and
 // awards points when events end.
 type SnapshotService struct {
-	store      SnapshotStore
-	osrsClient *osrs.Client
-	logger     Logger
-	now        func() time.Time
+	store    SnapshotStore
+	hiscores Hiscores
+	logger   Logger
+	now      func() time.Time
 }
 
 // NewSnapshotService returns a SnapshotService.
-func NewSnapshotService(store SnapshotStore, osrsClient *osrs.Client, logger Logger) *SnapshotService {
+func NewSnapshotService(store SnapshotStore, hiscores Hiscores, logger Logger) *SnapshotService {
 	return &SnapshotService{
-		store:      store,
-		osrsClient: osrsClient,
-		logger:     logger,
-		now:        time.Now,
+		store:    store,
+		hiscores: hiscores,
+		logger:   logger,
+		now:      time.Now,
 	}
 }
 
@@ -70,7 +75,7 @@ func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, 
 	successCount := 0
 
 	for _, account := range accounts {
-		stats, err := s.osrsClient.PlayerStats(ctx, account.RSN)
+		stats, err := s.hiscores.PlayerStats(ctx, account.RSN)
 		if err != nil {
 			failedRSNs = append(failedRSNs, account.RSN)
 			continue
@@ -140,7 +145,7 @@ func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events 
 		return nil
 	}
 
-	stats, err := s.osrsClient.PlayerStats(ctx, account.RSN)
+	stats, err := s.hiscores.PlayerStats(ctx, account.RSN)
 	if err != nil {
 		return fmt.Errorf("fetch stats for %s: %w", account.RSN, err)
 	}
@@ -198,7 +203,7 @@ func (s *SnapshotService) UpdateSnapshotsForAccount(ctx context.Context, events 
 		return nil
 	}
 
-	stats, err := s.osrsClient.PlayerStats(ctx, account.RSN)
+	stats, err := s.hiscores.PlayerStats(ctx, account.RSN)
 	if err != nil {
 		return fmt.Errorf("fetch stats for %s: %w", account.RSN, err)
 	}
@@ -238,7 +243,7 @@ func (s *SnapshotService) UpdateSnapshotsForAccount(ctx context.Context, events 
 }
 
 func (s *SnapshotService) fetchMetricValueForEvent(ctx context.Context, rsn string, event *database.Event) (int64, error) {
-	stats, err := s.osrsClient.PlayerStats(ctx, rsn)
+	stats, err := s.hiscores.PlayerStats(ctx, rsn)
 	if err != nil {
 		return 0, err
 	}
@@ -390,181 +395,174 @@ func (s *SnapshotService) UpdateSnapshotsForEvents(ctx context.Context, events [
 }
 
 // UpdateSnapshotsForEventsWithResult refreshes the snapshots of several
-// events, fetching each account's hiscores once.
+// events, fetching each account's hiscores once. Accounts in an event's
+// guild that have no snapshot yet get one. On error the result is partial.
 func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*UpdateSnapshotsForEventsResult, error) {
-	startTime := time.Now()
+	start := time.Now()
+	result := &UpdateSnapshotsForEventsResult{}
 	if len(events) == 0 {
-		return &UpdateSnapshotsForEventsResult{
-			FailedUpdates:   nil,
-			SuccessfulPairs: nil,
-			TotalAccounts:   0,
-			Duration:        time.Since(startTime),
-			FetchedStats:    nil,
-		}, nil
+		result.Duration = time.Since(start)
+		return result, nil
 	}
 
-	accountSnapshotsMap := make(map[int64]*accountWork)
-	var failedUpdates []FailedAccountUpdate
+	work := s.collectAccountWork(ctx, events)
+	result.ParkedAccounts = s.parkAccounts(ctx, work, s.now().UTC())
+	result.TotalAccounts = len(work)
+	result.FetchedStats = make(map[int64]*osrs.PlayerStats, len(work))
 
-	// Set of (eventID, accountID) that already have a snapshot (from existing rows).
-	hasSnapshot := make(map[int64]map[int64]struct{})
+	for accountID, w := range work {
+		stats, err := s.hiscores.PlayerStats(ctx, w.account.RSN)
+		if err != nil {
+			result.FailedUpdates = append(result.FailedUpdates, failuresPerGuild(w, err)...)
+			continue
+		}
+		result.FetchedStats[accountID] = stats
+		result.SuccessfulPairs = append(result.SuccessfulPairs, successesPerGuild(w)...)
 
-	// 1) Collect all existing snapshots
+		failed, err := s.applyStats(ctx, w, stats)
+		result.FailedUpdates = append(result.FailedUpdates, failed...)
+		if err != nil {
+			result.Duration = time.Since(start)
+			return result, err
+		}
+	}
+
+	s.logFetchSummary(result)
+	result.Duration = time.Since(start)
+	return result, nil
+}
+
+// collectAccountWork lists every account to fetch for events: those with
+// a snapshot in an event, and those in an event's guild without one yet.
+// Snapshots or accounts that fail to load are logged and skipped.
+func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*database.Event) map[int64]*accountWork {
+	work := make(map[int64]*accountWork)
+	add := func(account *database.Account, sd snapData) {
+		if work[account.ID] == nil {
+			work[account.ID] = &accountWork{account: account}
+		}
+		work[account.ID].snapshots = append(work[account.ID].snapshots, sd)
+	}
+
 	for _, event := range events {
 		snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
 		if err != nil {
-			if s.logger != nil {
-				s.logger.Printf("Failed to get snapshots for event %d: %v", event.ID, err)
-			}
+			s.logf("Failed to get snapshots for event %d: %v", event.ID, err)
 			continue
 		}
-		if hasSnapshot[event.ID] == nil {
-			hasSnapshot[event.ID] = make(map[int64]struct{})
-		}
+		hasSnapshot := make(map[int64]struct{}, len(snapshots))
 		for _, snapshot := range snapshots {
-			hasSnapshot[event.ID][snapshot.AccountID] = struct{}{}
-			if accountSnapshotsMap[snapshot.AccountID] == nil {
-				account, err := s.store.Account(ctx, snapshot.AccountID)
-				if err != nil {
-					if s.logger != nil {
-						s.logger.Printf("Skipping snapshot update for account %d in event %d: load account: %v", snapshot.AccountID, event.ID, err)
-					}
-					continue
-				}
-				accountSnapshotsMap[snapshot.AccountID] = &accountWork{
-					account:   account,
-					snapshots: nil,
-				}
+			hasSnapshot[snapshot.AccountID] = struct{}{}
+			account := s.accountFor(ctx, work, snapshot.AccountID)
+			if account == nil {
+				s.logf("Skipping snapshot update for account %d in event %d: account failed to load", snapshot.AccountID, event.ID)
+				continue
 			}
-			accountSnapshotsMap[snapshot.AccountID].snapshots = append(accountSnapshotsMap[snapshot.AccountID].snapshots, snapData{snapshot: snapshot, event: event})
+			add(account, snapData{snapshot: snapshot, event: event})
 		}
-	}
 
-	// 2) For each event, add guild accounts that don't have a snapshot yet (create-if-missing)
-	for _, event := range events {
 		accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
 		if err != nil {
-			if s.logger != nil {
-				s.logger.Printf("Failed to get accounts for guild %s (event %d): %v", event.GuildID, event.ID, err)
-			}
+			s.logf("Failed to get accounts for guild %s (event %d): %v", event.GuildID, event.ID, err)
 			continue
 		}
-		eventHas := hasSnapshot[event.ID]
 		for _, account := range accounts {
-			if _, ok := eventHas[account.ID]; ok {
-				continue
+			if _, ok := hasSnapshot[account.ID]; !ok {
+				add(account, snapData{event: event}) // nil snapshot: create one
 			}
-			if accountSnapshotsMap[account.ID] == nil {
-				accountSnapshotsMap[account.ID] = &accountWork{
-					account:   account,
-					snapshots: nil,
-				}
-			}
-			accountSnapshotsMap[account.ID].snapshots = append(accountSnapshotsMap[account.ID].snapshots, snapData{snapshot: nil, event: event})
 		}
 	}
+	return work
+}
 
-	// 3) Leave out accounts that have been missing from the hiscores for days.
-	parkedAccounts := s.parkAccounts(ctx, accountSnapshotsMap, s.now().UTC())
+// accountFor returns the account with id, reusing one already in work.
+// It returns nil, after logging, if the account fails to load.
+func (s *SnapshotService) accountFor(ctx context.Context, work map[int64]*accountWork, id int64) *database.Account {
+	if w, ok := work[id]; ok {
+		return w.account
+	}
+	account, err := s.store.Account(ctx, id)
+	if err != nil {
+		s.logf("Load account %d: %v", id, err)
+		return nil
+	}
+	return account
+}
 
-	// 4) Fetch stats once per account; update existing snapshots or create new ones; collect stats for rollover reuse
-	fetchedStats := make(map[int64]*osrs.PlayerStats, len(accountSnapshotsMap))
-	successfulPairs := make([]SuccessfulAccountUpdate, 0, len(accountSnapshotsMap))
-	for accountID, accSnap := range accountSnapshotsMap {
-		stats, err := s.osrsClient.PlayerStats(ctx, accSnap.account.RSN)
+// failuresPerGuild reports a failed fetch once per guild the account is
+// being updated for.
+func failuresPerGuild(w *accountWork, err error) []FailedAccountUpdate {
+	var out []FailedAccountUpdate
+	for gid := range guildsOf(w) {
+		out = append(out, FailedAccountUpdate{
+			AccountID:     w.account.ID,
+			DiscordUserID: w.account.DiscordUserID,
+			RSN:           w.account.RSN,
+			GuildID:       gid,
+			Error:         err,
+		})
+	}
+	return out
+}
+
+// successesPerGuild reports a successful fetch once per guild.
+func successesPerGuild(w *accountWork) []SuccessfulAccountUpdate {
+	var out []SuccessfulAccountUpdate
+	for gid := range guildsOf(w) {
+		out = append(out, SuccessfulAccountUpdate{
+			AccountID:     w.account.ID,
+			DiscordUserID: w.account.DiscordUserID,
+			RSN:           w.account.RSN,
+			GuildID:       gid,
+		})
+	}
+	return out
+}
+
+// applyStats writes the account's metric values into its snapshots,
+// creating missing ones. Metrics missing from stats are returned as
+// failures; a store error stops the update.
+func (s *SnapshotService) applyStats(ctx context.Context, w *accountWork, stats *osrs.PlayerStats) ([]FailedAccountUpdate, error) {
+	var failed []FailedAccountUpdate
+	for _, sd := range w.snapshots {
+		value, err := s.extractMetricValueFromStats(stats, sd.event)
 		if err != nil {
-			// Same account can be on multiple servers; one FailedAccountUpdate per guild (from this batch's events)
-			seen := make(map[string]struct{})
-			for _, sd := range accSnap.snapshots {
-				gid := sd.event.GuildID
-				if _, ok := seen[gid]; !ok {
-					seen[gid] = struct{}{}
-					failedUpdates = append(failedUpdates, FailedAccountUpdate{
-						AccountID:     accSnap.account.ID,
-						DiscordUserID: accSnap.account.DiscordUserID,
-						RSN:           accSnap.account.RSN,
-						GuildID:       gid,
-						Error:         err,
-					})
-				}
+			failed = append(failed, FailedAccountUpdate{
+				AccountID:     w.account.ID,
+				DiscordUserID: w.account.DiscordUserID,
+				RSN:           w.account.RSN,
+				GuildID:       sd.event.GuildID,
+				Error:         fmt.Errorf("extract metric for event %d: %w", sd.event.ID, err),
+			})
+			continue
+		}
+		if sd.snapshot != nil {
+			if err := s.store.UpdateSnapshotCurrentValue(ctx, sd.snapshot.ID, value); err != nil {
+				return failed, fmt.Errorf("update snapshot for account %d: %w", w.account.ID, err)
 			}
 			continue
 		}
-		fetchedStats[accountID] = stats
-		seenSuccessGuild := make(map[string]struct{})
-		for _, sd := range accSnap.snapshots {
-			gid := sd.event.GuildID
-			if _, ok := seenSuccessGuild[gid]; ok {
-				continue
-			}
-			seenSuccessGuild[gid] = struct{}{}
-			successfulPairs = append(successfulPairs, SuccessfulAccountUpdate{
-				AccountID:     accSnap.account.ID,
-				DiscordUserID: accSnap.account.DiscordUserID,
-				RSN:           accSnap.account.RSN,
-				GuildID:       gid,
-			})
+		snapshot := &database.Snapshot{
+			EventID:      sd.event.ID,
+			AccountID:    w.account.ID,
+			StartValue:   value,
+			CurrentValue: value,
 		}
-
-		for _, sd := range accSnap.snapshots {
-			value, err := s.extractMetricValueFromStats(stats, sd.event)
-			if err != nil {
-				failedUpdates = append(failedUpdates, FailedAccountUpdate{
-					AccountID:     accSnap.account.ID,
-					DiscordUserID: accSnap.account.DiscordUserID,
-					RSN:           accSnap.account.RSN,
-					GuildID:       sd.event.GuildID,
-					Error:         fmt.Errorf("extract metric for event %d: %w", sd.event.ID, err),
-				})
-				continue
-			}
-
-			if sd.snapshot != nil {
-				if err := s.store.UpdateSnapshotCurrentValue(ctx, sd.snapshot.ID, value); err != nil {
-					return &UpdateSnapshotsForEventsResult{
-						FailedUpdates:   failedUpdates,
-						SuccessfulPairs: successfulPairs,
-						TotalAccounts:   len(accountSnapshotsMap),
-						Duration:        time.Since(startTime),
-					}, fmt.Errorf("update snapshot for account %d: %w", accountID, err)
-				}
-			} else {
-				snapshot := &database.Snapshot{
-					EventID:      sd.event.ID,
-					AccountID:    accSnap.account.ID,
-					StartValue:   value,
-					CurrentValue: value,
-				}
-				if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
-					return &UpdateSnapshotsForEventsResult{
-						FailedUpdates:   failedUpdates,
-						SuccessfulPairs: successfulPairs,
-						TotalAccounts:   len(accountSnapshotsMap),
-						Duration:        time.Since(startTime),
-					}, fmt.Errorf("create snapshot for account %d, event %d: %w", accountID, sd.event.ID, err)
-				}
-			}
+		if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
+			return failed, fmt.Errorf("create snapshot for account %d, event %d: %w", w.account.ID, sd.event.ID, err)
 		}
 	}
+	return failed, nil
+}
 
-	if s.logger != nil {
-		total := len(accountSnapshotsMap)
-		failedAccounts := make(map[int64]struct{})
-		for _, f := range failedUpdates {
-			failedAccounts[f.AccountID] = struct{}{}
-		}
-		// Names and reasons are logged per guild by the scheduler.
-		s.logger.Printf("OSRS API: %d fetches OK, %d failed, %d parked", total-len(failedAccounts), len(failedAccounts), countAccounts(parkedAccounts))
+// logFetchSummary logs fetch counts; names and reasons are logged per guild
+// by the scheduler.
+func (s *SnapshotService) logFetchSummary(result *UpdateSnapshotsForEventsResult) {
+	failedAccounts := make(map[int64]struct{})
+	for _, f := range result.FailedUpdates {
+		failedAccounts[f.AccountID] = struct{}{}
 	}
-
-	return &UpdateSnapshotsForEventsResult{
-		FailedUpdates:   failedUpdates,
-		SuccessfulPairs: successfulPairs,
-		TotalAccounts:   len(accountSnapshotsMap),
-		Duration:        time.Since(startTime),
-		FetchedStats:    fetchedStats,
-		ParkedAccounts:  parkedAccounts,
-	}, nil
+	s.logf("OSRS API: %d fetches OK, %d failed, %d parked", result.TotalAccounts-len(failedAccounts), len(failedAccounts), countAccounts(result.ParkedAccounts))
 }
 
 func countAccounts(parked []ParkedAccount) int {
