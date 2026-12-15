@@ -3,6 +3,7 @@ package discord
 import (
 	"errors"
 	"fmt"
+	"log"
 
 	"osrs-events/internal/database"
 
@@ -88,12 +89,12 @@ func (b *Bot) handleAddDonation(s *discordgo.Session, i *discordgo.InteractionCr
 		return
 	}
 
-	b.logger.Printf("[Guild %s] Donation added: %d gp from %s by %s", i.GuildID, amountGP, targetUserID, actor.ID)
+	log.Printf("[Guild %s] Donation added: %d gp from %s by %s", i.GuildID, amountGP, targetUserID, actor.ID)
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added `%s` to clan fund from <@%s>.", formatAmountM(amountGP), targetUserID))
 
 	if err := b.donationBoard.UpdateLeaderboard(ctx, i.GuildID); err != nil {
 		// Log error but don't fail the command
-		b.logger.Printf("Failed to update donation leaderboard: %v", err)
+		log.Printf("Failed to update donation leaderboard: %v", err)
 	}
 
 	logMsg := fmt.Sprintf("➕ <@%s> added `%s` to clan fund from <@%s>.", actor.ID, formatAmountM(amountGP), targetUserID)

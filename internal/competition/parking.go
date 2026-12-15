@@ -2,6 +2,7 @@ package competition
 
 import (
 	"context"
+	"log"
 	"strings"
 	"time"
 
@@ -67,7 +68,7 @@ func (s *SnapshotService) parkAccounts(ctx context.Context, work map[int64]*acco
 	for gid, ids := range accountsByGuild {
 		notifications, err := s.store.UnresolvedMissingAccountNotificationsByGuild(ctx, gid)
 		if err != nil {
-			s.logf("[Guild %s] Not parking any accounts: load missing-account records: %v", gid, err)
+			log.Printf("[Guild %s] Not parking any accounts: load missing-account records: %v", gid, err)
 			continue
 		}
 		byAccount := make(map[int64]*database.MissingAccountNotification)
@@ -79,7 +80,7 @@ func (s *SnapshotService) parkAccounts(ctx context.Context, work map[int64]*acco
 			byAccount[n.AccountID] = n
 		}
 		if float64(len(byAccount)) > maxParkedShare*float64(len(ids)) {
-			s.logf("[Guild %s] Not parking any accounts: %d of %d would be parked, which looks like a hiscores outage", gid, len(byAccount), len(ids))
+			log.Printf("[Guild %s] Not parking any accounts: %d of %d would be parked, which looks like a hiscores outage", gid, len(byAccount), len(ids))
 			continue
 		}
 		parked[gid] = byAccount
@@ -110,10 +111,4 @@ func guildsOf(w *accountWork) map[string]struct{} {
 		guilds[sd.event.GuildID] = struct{}{}
 	}
 	return guilds
-}
-
-func (s *SnapshotService) logf(format string, v ...any) {
-	if s.logger != nil {
-		s.logger.Printf(format, v...)
-	}
 }

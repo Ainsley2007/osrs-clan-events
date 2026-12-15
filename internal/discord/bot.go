@@ -40,29 +40,25 @@ type Bot struct {
 	mu             sync.Mutex
 	initInProgress map[string]bool
 	wg             sync.WaitGroup // handler work started with b.wg.Go
-	logger         competition.Logger
 }
 
 // New creates a Bot and its services. Call Start to connect.
-func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, logger competition.Logger) (*Bot, error) {
+func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		return nil, err
 	}
 
-	if logger == nil {
-		logger = log.Default()
-	}
-	snapshotService := competition.NewSnapshotService(store, osrsClient, logger)
-	eventService := competition.NewEventService(store, snapshotService, firebaseClient, logger)
-	leaderboardService := newEventBoard(store, dg, logger)
+	snapshotService := competition.NewSnapshotService(store, osrsClient)
+	eventService := competition.NewEventService(store, snapshotService, firebaseClient)
+	leaderboardService := newEventBoard(store, dg)
 
 	guildService := competition.NewGuildService(store)
-	accountService := competition.NewAccountService(store, snapshotService, leaderboardService, logger)
+	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
 	participantService := competition.NewParticipantService(store)
-	donationService := donation.NewService(store, sessionUserNames{session: dg}, logger)
-	pbBoard := newPBBoard(store, dg, logger)
-	pbService := pb.NewService(store, proofStore, pbBoard, logger)
+	donationService := donation.NewService(store, sessionUserNames{session: dg})
+	pbBoard := newPBBoard(store, dg)
+	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
 	statsService := competition.NewStatsService(store)
 
@@ -82,7 +78,6 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		statsService:       statsService,
 		notifier:           NewSessionNotifier(dg),
 		initInProgress:     make(map[string]bool),
-		logger:             logger,
 	}
 
 	bot.setupCommands()
@@ -155,9 +150,9 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 				username = i.User.Username
 			}
 			if guildName != "" {
-				b.logger.Printf("command=%s guild=%s (%s) user=%s (%s)", cmdName, guildID, guildName, userID, username)
+				log.Printf("command=%s guild=%s (%s) user=%s (%s)", cmdName, guildID, guildName, userID, username)
 			} else {
-				b.logger.Printf("command=%s guild=%s user=%s (%s)", cmdName, guildID, userID, username)
+				log.Printf("command=%s guild=%s user=%s (%s)", cmdName, guildID, userID, username)
 			}
 			cmd.Handler(s, i)
 		}

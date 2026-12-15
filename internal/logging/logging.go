@@ -1,8 +1,8 @@
 // Package logging writes the bot's logs to stdout, colored when stdout is a
 // terminal, and to a rotating log file.
 //
-// main routes the standard library log package through a Logger, so
-// log.Printf and an injected competition.Logger write to the same place.
+// main routes the standard library log package through a Logger;
+// every package logs with log.Printf.
 package logging
 
 import (

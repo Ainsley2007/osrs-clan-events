@@ -1,9 +1,12 @@
 package competition
 
 import (
+	"bytes"
 	"errors"
-	"fmt"
+	"log"
+	"os"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,7 +90,7 @@ func TestParkAccounts(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := &fakeSnapshotStoreForFromStats{unresolved: map[string][]*database.MissingAccountNotification{"g1": tt.records}}
-			svc := NewSnapshotService(store, nil, nil)
+			svc := NewSnapshotService(store, nil)
 			work := workFor("a", "b", "c")
 
 			parked := svc.parkAccounts(t.Context(), work, parkNow)
@@ -109,7 +112,7 @@ func TestParkAccountsNeedsEveryGuild(t *testing.T) {
 	store := &fakeSnapshotStoreForFromStats{unresolved: map[string][]*database.MissingAccountNotification{
 		"g1": {missing(1, "a", 72*time.Hour, time.Hour)},
 	}}
-	svc := NewSnapshotService(store, nil, nil)
+	svc := NewSnapshotService(store, nil)
 
 	if parked := svc.parkAccounts(t.Context(), work, parkNow); len(parked) != 0 {
 		t.Errorf("parkAccounts() = %+v, want nothing parked while g2 still tracks the account", parked)
@@ -117,19 +120,17 @@ func TestParkAccountsNeedsEveryGuild(t *testing.T) {
 }
 
 func TestParkAccountsStoreError(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	store := &fakeSnapshotStoreForFromStats{unresolvedErr: errors.New("database is locked")}
-	var logs []string
-	svc := NewSnapshotService(store, nil, loggerFunc(func(format string, v ...any) { logs = append(logs, fmt.Sprintf(format, v...)) }))
+	svc := NewSnapshotService(store, nil)
 	work := workFor("a", "b", "c")
 
 	if parked := svc.parkAccounts(t.Context(), work, parkNow); len(parked) != 0 {
 		t.Errorf("parkAccounts() with a store error = %+v, want nothing parked", parked)
 	}
-	if len(logs) != 1 {
-		t.Errorf("parkAccounts() with a store error logged %q, want one line", logs)
+	if !strings.Contains(logs.String(), "database is locked") {
+		t.Errorf("parkAccounts() with a store error logged %q, want the error", logs.String())
 	}
 }
-
-type loggerFunc func(format string, v ...any)
-
-func (f loggerFunc) Printf(format string, v ...any) { f(format, v...) }

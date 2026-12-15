@@ -3,12 +3,12 @@ package discord
 import (
 	"context"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 
@@ -32,7 +32,6 @@ type pbBoardStore interface {
 type pbBoard struct {
 	store   pbBoardStore
 	session *discordgo.Session
-	logger  competition.Logger
 
 	moderationMu                sync.Mutex
 	guildRefreshLocks           map[string]*sync.Mutex
@@ -40,11 +39,10 @@ type pbBoard struct {
 	wg                          sync.WaitGroup // approval follow-ups
 }
 
-func newPBBoard(store pbBoardStore, session *discordgo.Session, logger competition.Logger) *pbBoard {
+func newPBBoard(store pbBoardStore, session *discordgo.Session) *pbBoard {
 	b := &pbBoard{
 		store:   store,
 		session: session,
-		logger:  logger,
 	}
 	b.leaderboardRefreshDebouncer = newGuildWorkDebouncer(pbLeaderboardRefreshDebounce, func(guildID string) {
 		b.runDebouncedGuildLeaderboardRefresh(guildID)
@@ -59,11 +57,11 @@ func (b *pbBoard) PostForReview(channelID string, submission *database.PBSubmiss
 	if err != nil {
 		return "", err
 	}
-	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.ApproveEmoji); err != nil && b.logger != nil {
-		b.logger.Printf("failed to add approve reaction for pb submission %d: %v", submission.ID, err)
+	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.ApproveEmoji); err != nil {
+		log.Printf("failed to add approve reaction for pb submission %d: %v", submission.ID, err)
 	}
-	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.RejectEmoji); err != nil && b.logger != nil {
-		b.logger.Printf("failed to add reject reaction for pb submission %d: %v", submission.ID, err)
+	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.RejectEmoji); err != nil {
+		log.Printf("failed to add reject reaction for pb submission %d: %v", submission.ID, err)
 	}
 	return msg.ID, nil
 }
@@ -230,8 +228,8 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 		if state == nil || state.MessageID == "" {
 			continue
 		}
-		if err := b.session.ChannelMessageDelete(state.ChannelID, state.MessageID); err != nil && b.logger != nil {
-			b.logger.Printf("[Guild %s] Failed to delete old PB leaderboard message %s: %v", guildID, state.MessageID, err)
+		if err := b.session.ChannelMessageDelete(state.ChannelID, state.MessageID); err != nil {
+			log.Printf("[Guild %s] Failed to delete old PB leaderboard message %s: %v", guildID, state.MessageID, err)
 		}
 	}
 
@@ -503,8 +501,8 @@ func (b *pbBoard) MarkProofSubmissionAccepted(channelID string, result *pb.Moder
 	}
 
 	messageID := *result.Submission.ProofMessageID
-	if err := b.session.MessageReactionsRemoveAll(channelID, messageID); err != nil && b.logger != nil {
-		b.logger.Printf("failed to clear reactions for accepted pb submission %d: %v", result.Submission.ID, err)
+	if err := b.session.MessageReactionsRemoveAll(channelID, messageID); err != nil {
+		log.Printf("failed to clear reactions for accepted pb submission %d: %v", result.Submission.ID, err)
 	}
 
 	timeDisplay := "Not provided"

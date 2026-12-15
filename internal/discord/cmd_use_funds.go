@@ -3,6 +3,7 @@ package discord
 import (
 	"errors"
 	"fmt"
+	"log"
 
 	"osrs-events/internal/database"
 
@@ -82,7 +83,7 @@ func (b *Bot) handleUseFunds(s *discordgo.Session, i *discordgo.InteractionCreat
 		return
 	}
 
-	b.logger.Printf("[Guild %s] Funds used: %d gp by %s (%q)", i.GuildID, amountGP, actor.ID, description)
+	log.Printf("[Guild %s] Funds used: %d gp by %s (%q)", i.GuildID, amountGP, actor.ID, description)
 	descText := ""
 	if description != "" {
 		descText = fmt.Sprintf(": %s", description)
@@ -91,7 +92,7 @@ func (b *Bot) handleUseFunds(s *discordgo.Session, i *discordgo.InteractionCreat
 
 	if err := b.donationBoard.UpdateLeaderboard(ctx, i.GuildID); err != nil {
 		// Log error but don't fail the command
-		b.logger.Printf("Failed to update donation leaderboard: %v", err)
+		log.Printf("Failed to update donation leaderboard: %v", err)
 	}
 
 	logMsg := fmt.Sprintf("➖ <@%s> used `%s` from clan fund%s.", actor.ID, formatAmountM(amountGP), descText)
