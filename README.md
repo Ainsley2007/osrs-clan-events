@@ -1,6 +1,6 @@
 # osrs-events
 
-Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill of the Week (SOTW), personal best (PB) leaderboards with proof moderation, and donation tracking.
+Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill of the Week (SOTW), and personal best (PB) leaderboards with proof moderation.
 
 ## Features
 
@@ -22,11 +22,6 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - Approved proofs are stored in **Cloudflare R2** with a durable public URL on the leaderboard.
 - Optional **teammates** (up to 4) can be tagged on group PBs.
 - Leaderboards are grouped by activity (e.g. minigames, raids) with quick-link navigation at the bottom of the channel.
-
-### Donations
-
-- Track clan donations and spending from a shared fund.
-- Donation leaderboard is maintained in a configured channel.
 
 ### Automation
 
@@ -75,9 +70,6 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 | `/stop` | End active competitions early and award points. |
 | `/addpoints` `user` `type` `amount` | Adjust BOTW or SOTW points (negative to subtract). |
 | `/setup-logging-channel` `channel` | Channel for competition and rollover logs. |
-| `/setup-donation-channel` `channel` | Channel for the donation leaderboard. |
-| `/add-donation` `user` `amount` | Record a donation (amount in millions, e.g. `1.5` = 1.5m). |
-| `/use-funds` `amount` `description` | Record spending from donation funds. |
 
 Admin-only commands also accept an optional `user` argument on `/add`, `/remove`, `/rename`, `/exit`, and `/tracked` to act on behalf of another member.
 

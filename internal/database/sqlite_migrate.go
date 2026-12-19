@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -16,8 +17,6 @@ func (s *SQLiteStore) dropLegacyPBLeaderboardMessagesTable() error {
 
 func (s *SQLiteStore) runColumnMigrations() error {
 	migrations := []string{
-		`ALTER TABLE guilds ADD COLUMN donation_channel_id TEXT;`,
-		`ALTER TABLE guilds ADD COLUMN donation_msg_id TEXT;`,
 		`ALTER TABLE guilds ADD COLUMN pb_category_id TEXT;`,
 		`ALTER TABLE guilds ADD COLUMN pb_leaderboard_channel_id TEXT;`,
 		`ALTER TABLE guilds ADD COLUMN pb_proofs_channel_id TEXT;`,
@@ -114,4 +113,76 @@ func (s *SQLiteStore) migratePBSubmissionLeaderboardDisplayName() error {
 
 	_, err = s.db.Exec(`UPDATE pb_submissions SET leaderboard_display_name = display_name WHERE leaderboard_display_name = ''`)
 	return err
+}
+
+// LegacyDonationChannel is a channel that an admin picked with the removed
+// /setup-donation-channel command. It is only read by the one-time cleanup
+// that deletes these channels before DropLegacyDonationData runs.
+type LegacyDonationChannel struct {
+	GuildID   string
+	ChannelID string
+}
+
+// LegacyDonationChannels returns every guild's stored donation channel. It
+// returns nothing once DropLegacyDonationData has run, and on databases
+// created after the donations feature was removed.
+func (s *SQLiteStore) LegacyDonationChannels(ctx context.Context) ([]LegacyDonationChannel, error) {
+	has, err := s.hasTableColumn("guilds", "donation_channel_id")
+	if err != nil || !has {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT guild_id, donation_channel_id FROM guilds
+		WHERE donation_channel_id IS NOT NULL AND donation_channel_id != ''
+		ORDER BY guild_id`)
+	if err != nil {
+		return nil, fmt.Errorf("list legacy donation channels: %w", err)
+	}
+	defer rows.Close()
+
+	var channels []LegacyDonationChannel
+	for rows.Next() {
+		var c LegacyDonationChannel
+		if err := rows.Scan(&c.GuildID, &c.ChannelID); err != nil {
+			return nil, fmt.Errorf("scan legacy donation channel: %w", err)
+		}
+		channels = append(channels, c)
+	}
+	return channels, rows.Err()
+}
+
+// DropLegacyDonationData removes what is left of the donations feature: the
+// donations and donation_spending tables and the guilds.donation_channel_id
+// and guilds.donation_msg_id columns. Call it only after the stored donation
+// channels have been read and deleted in Discord. It is a no-op when there is
+// nothing left to drop. DROP COLUMN needs SQLite 3.35+, which the bundled
+// modernc.org/sqlite driver provides.
+func (s *SQLiteStore) DropLegacyDonationData(ctx context.Context) error {
+	var stmts []string
+	for _, column := range []string{"donation_msg_id", "donation_channel_id"} {
+		has, err := s.hasTableColumn("guilds", column)
+		if err != nil {
+			return err
+		}
+		if has {
+			stmts = append(stmts, "ALTER TABLE guilds DROP COLUMN "+column)
+		}
+	}
+	stmts = append(stmts,
+		`DROP TABLE IF EXISTS donation_spending`,
+		`DROP TABLE IF EXISTS donations`,
+	)
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range stmts {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("drop legacy donation data (%s): %w", q, err)
+		}
+	}
+	return tx.Commit()
 }

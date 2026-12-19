@@ -8,7 +8,6 @@ import (
 
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/donation"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/pb"
@@ -29,8 +28,6 @@ type Bot struct {
 	snapshotService    *competition.SnapshotService
 	leaderboardService *eventBoard
 	participantService *competition.ParticipantService
-	donationService    *donation.Service
-	donationBoard      *donationBoard
 	pbService          *pb.Service
 	pbBoard            *pbBoard
 	handlers           map[string]Command
@@ -39,6 +36,10 @@ type Bot struct {
 	mu             sync.Mutex
 	initInProgress map[string]bool
 	wg             sync.WaitGroup // handler work started with b.wg.Go
+
+	// One-time removal of the old donation channels; see legacy_donation_cleanup.go.
+	legacyStore           legacyDonationStore
+	legacyDonationCleanup sync.Once
 }
 
 // New creates a Bot and its services. Call Start to connect.
@@ -55,7 +56,6 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	guildService := competition.NewGuildService(store)
 	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
 	participantService := competition.NewParticipantService(store)
-	donationService := donation.NewService(store)
 	pbBoard := newPBBoard(store, dg)
 	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
@@ -69,12 +69,11 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		snapshotService:    snapshotService,
 		leaderboardService: leaderboardService,
 		participantService: participantService,
-		donationService:    donationService,
-		donationBoard:      newDonationBoard(donationService, store, dg),
 		pbService:          pbService,
 		pbBoard:            pbBoard,
 		notifier:           NewSessionNotifier(dg),
 		initInProgress:     make(map[string]bool),
+		legacyStore:        store,
 	}
 
 	bot.setupCommands()
@@ -122,6 +121,7 @@ func (b *Bot) Stop() error {
 
 func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	log.Printf("Logged in as: %v#%v", s.State.User.Username, s.State.User.Discriminator)
+	b.wg.Go(func() { b.runLegacyDonationCleanup(event) })
 	b.wg.Go(func() { b.cleanupRemovedGuilds(event) })
 	b.wg.Go(b.initializeAllGuilds)
 }

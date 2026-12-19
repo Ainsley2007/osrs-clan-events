@@ -32,8 +32,6 @@ func (s *SQLiteStore) init() error {
 			pb_category_id TEXT,
 			pb_leaderboard_channel_id TEXT,
 			pb_proofs_channel_id TEXT,
-			donation_channel_id TEXT,
-			donation_msg_id TEXT,
 			interval_day TEXT DEFAULT 'Sunday',
 			interval_time TEXT DEFAULT '22:00'
 		);`,
@@ -164,24 +162,6 @@ func (s *SQLiteStore) init() error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_pb_submissions_pending_message
 			ON pb_submissions(guild_id, status, proof_message_id);`,
-		`CREATE TABLE IF NOT EXISTS donations (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			guild_id TEXT NOT NULL,
-			discord_user_id TEXT NOT NULL,
-			amount INTEGER NOT NULL,
-			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-			created_by TEXT NOT NULL,
-			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
-		);`,
-		`CREATE TABLE IF NOT EXISTS donation_spending (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			guild_id TEXT NOT NULL,
-			amount INTEGER NOT NULL,
-			description TEXT,
-			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-			created_by TEXT NOT NULL,
-			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
-		);`,
 	}
 
 	for _, query := range queries {

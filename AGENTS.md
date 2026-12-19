@@ -1,6 +1,6 @@
 # Agent Instructions
 
-Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill of the Week (SOTW), personal best (PB) leaderboards with proof moderation, and donation tracking.
+Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill of the Week (SOTW), and personal best (PB) leaderboards with proof moderation.
 
 **Primary IDE: Cursor.** Agent context lives in [`.cursor/rules/osrs-events.mdc`](.cursor/rules/osrs-events.mdc). This file is the portable copy for compound-engineering skills and other tools that read `AGENTS.md`.
 
@@ -25,7 +25,6 @@ internal/
   database/            SQLite store (schema, migrations, PB seeds); guarded by TestSchemaUnchanged
   competition/         Competition logic (accounts, events, snapshots, points); no Discord imports
   pb/                  PB submissions and review; no Discord imports
-  donation/            Clan bank donations and spending
   discord/             Slash commands, reactions, and everything posted to Discord
   scheduler/           Hourly updates and weekly rollover
   config/ firebase/ logging/ osrs/ proofstorage/   Config, Remote Config, logs, hiscores API, R2

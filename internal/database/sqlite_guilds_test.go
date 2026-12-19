@@ -104,7 +104,7 @@ func TestGuildRoundTripAndList(t *testing.T) {
 		BOTWCategoryID: "bc", BOTWChannelID: "bch", BOTWOverallChannelID: "bo", BOTWMsgID: "bm", BOTWOverallMsgID: "bom",
 		SOTWCategoryID: "sc", SOTWChannelID: "sch", SOTWOverallChannelID: "so", SOTWMsgID: "sm", SOTWOverallMsgID: "som",
 		PBCategoryID: "pc", PBLeaderboardChannelID: "pl", PBProofsChannelID: "pp",
-		DonationChannelID: "dc", DonationMsgID: "dm", IntervalDay: "monday", IntervalTime: "12:00",
+		IntervalDay: "monday", IntervalTime: "12:00",
 	}
 	if err := store.SaveGuild(ctx, want); err != nil {
 		t.Fatalf("SaveGuild: %v", err)
