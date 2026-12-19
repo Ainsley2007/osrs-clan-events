@@ -31,21 +31,6 @@ func TestFormatNumber(t *testing.T) {
 	}
 }
 
-func TestFormatAmountM(t *testing.T) {
-	tests := map[int64]string{
-		0:           "0m",
-		1_000_000:   "1m",
-		1_500_000:   "1.5m",
-		250_000_000: "250m",
-		-2_000_000:  "-2m",
-	}
-	for gp, want := range tests {
-		if got := formatAmountM(gp); got != want {
-			t.Errorf("formatAmountM(%d) = %q, want %q", gp, got, want)
-		}
-	}
-}
-
 func TestFormatTimeUntil(t *testing.T) {
 	now := time.Now().UTC()
 	// The extra 30s keeps the expected minute stable while the test runs.
@@ -217,8 +202,8 @@ func TestCommandDefinitions(t *testing.T) {
 	b := &Bot{}
 	b.setupCommands()
 
-	if got := len(b.handlers); got != 13 {
-		t.Errorf("registered %d commands, want 13", got)
+	if got := len(b.handlers); got != 10 {
+		t.Errorf("registered %d commands, want 10", got)
 	}
 	for name, cmd := range b.handlers {
 		def := cmd.Definition

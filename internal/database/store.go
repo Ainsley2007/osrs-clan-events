@@ -1,5 +1,5 @@
 // Package database stores the bot's state in SQLite: guilds, accounts,
-// events, snapshots, points, PB submissions and records, and donations.
+// events, snapshots, points, and PB submissions and records.
 //
 // The package uses the "sqlite" database/sql driver but does not register
 // it. Programs must link one in, normally with
@@ -68,8 +68,6 @@ type Guild struct {
 	PBCategoryID           string
 	PBLeaderboardChannelID string
 	PBProofsChannelID      string
-	DonationChannelID      string
-	DonationMsgID          string
 	IntervalDay            string
 	IntervalTime           string
 }
@@ -201,24 +199,4 @@ type ParticipantPointUpdate struct {
 	GuildID       string
 	BOTWPoints    int
 	SOTWPoints    int
-}
-
-// Donation is an amount a member donated to the clan bank.
-type Donation struct {
-	ID            int64
-	GuildID       string
-	DiscordUserID string
-	Amount        int64
-	CreatedAt     time.Time
-	CreatedBy     string
-}
-
-// DonationSpending is an amount spent from the clan bank.
-type DonationSpending struct {
-	ID          int64
-	GuildID     string
-	Amount      int64
-	Description string
-	CreatedAt   time.Time
-	CreatedBy   string
 }

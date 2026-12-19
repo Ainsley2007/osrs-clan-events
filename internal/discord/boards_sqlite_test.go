@@ -8,7 +8,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/donation"
 )
 
 func newBoardStore(t *testing.T) *database.SQLiteStore {
@@ -140,37 +139,5 @@ func TestBuildOverallLeaderboardEmbed(t *testing.T) {
 	}
 	if want := "**All-Time Rankings**\n\nNo participants yet."; embed.Description != want {
 		t.Errorf("empty SOTW overall leaderboard = %q, want %q", embed.Description, want)
-	}
-}
-
-func TestBuildDonationLeaderboardEmbed(t *testing.T) {
-	ctx := t.Context()
-	store := newBoardStore(t)
-	for _, d := range []struct {
-		user   string
-		amount int64
-	}{{"u1", 5_000_000}, {"u2", 12_500_000}, {"u1", 2_000_000}} {
-		if err := store.SaveDonation(ctx, &database.Donation{GuildID: "g1", DiscordUserID: d.user, Amount: d.amount, CreatedAt: time.Now().UTC(), CreatedBy: "admin"}); err != nil {
-			t.Fatalf("SaveDonation: %v", err)
-		}
-	}
-	if err := store.SaveDonationSpending(ctx, &database.DonationSpending{GuildID: "g1", Amount: 4_000_000, Description: "prizes", CreatedAt: time.Now().UTC(), CreatedBy: "admin"}); err != nil {
-		t.Fatalf("SaveDonationSpending: %v", err)
-	}
-	board := &donationBoard{donations: donation.NewService(store)}
-
-	embed, err := board.buildDonationLeaderboardEmbed(ctx, "g1")
-	if err != nil {
-		t.Fatalf("buildDonationLeaderboardEmbed: %v", err)
-	}
-	want := "**Summary:**\n" +
-		"Total Contributed to Fund: `19.5m`\n" +
-		"Total Spent from Fund: `4m`\n" +
-		"Available Fund: `15.5m`\n\n" +
-		"**Top Donators:**\n\n" +
-		"🥇 <@u2> - `12.5m`\n\n" +
-		"🥈 <@u1> - `7m`\n"
-	if diff := cmp.Diff(want, embed.Description); diff != "" {
-		t.Errorf("donation leaderboard mismatch (-want +got):\n%s", diff)
 	}
 }

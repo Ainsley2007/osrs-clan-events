@@ -207,11 +207,7 @@ func TestGuildService(t *testing.T) {
 	if err := svc.UpdateLogChannel(ctx, "g1", "logs"); err != nil {
 		t.Fatalf("UpdateLogChannel: %v", err)
 	}
-	if err := svc.UpdateDonationChannel(ctx, "g1", "donations"); err != nil {
-		t.Fatalf("UpdateDonationChannel: %v", err)
-	}
 	want.LogChannelID = "logs"
-	want.DonationChannelID = "donations"
 	got, err = svc.Guild(ctx, "g1")
 	if err != nil {
 		t.Fatalf("Guild: %v", err)

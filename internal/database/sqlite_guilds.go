@@ -12,8 +12,8 @@ func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 		guild_id, log_channel_id, botw_category_id, botw_channel_id, botw_overall_channel_id,
 		botw_msg_id, botw_overall_msg_id, sotw_category_id, sotw_channel_id, sotw_overall_channel_id,
 		sotw_msg_id, sotw_overall_msg_id, pb_category_id, pb_leaderboard_channel_id, pb_proofs_channel_id,
-		donation_channel_id, donation_msg_id, interval_day, interval_time
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		interval_day, interval_time
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(guild_id) DO UPDATE SET
 		log_channel_id = excluded.log_channel_id,
 		botw_category_id = excluded.botw_category_id,
@@ -29,8 +29,6 @@ func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 		pb_category_id = excluded.pb_category_id,
 		pb_leaderboard_channel_id = excluded.pb_leaderboard_channel_id,
 		pb_proofs_channel_id = excluded.pb_proofs_channel_id,
-		donation_channel_id = excluded.donation_channel_id,
-		donation_msg_id = excluded.donation_msg_id,
 		interval_day = excluded.interval_day,
 		interval_time = excluded.interval_time;`
 
@@ -38,7 +36,7 @@ func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 		g.GuildID, g.LogChannelID, g.BOTWCategoryID, g.BOTWChannelID, g.BOTWOverallChannelID,
 		g.BOTWMsgID, g.BOTWOverallMsgID, g.SOTWCategoryID, g.SOTWChannelID, g.SOTWOverallChannelID,
 		g.SOTWMsgID, g.SOTWOverallMsgID, g.PBCategoryID, g.PBLeaderboardChannelID, g.PBProofsChannelID,
-		g.DonationChannelID, g.DonationMsgID, g.IntervalDay, g.IntervalTime,
+		g.IntervalDay, g.IntervalTime,
 	)
 	return err
 }
@@ -50,8 +48,7 @@ func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error)
 		sotw_msg_id, sotw_overall_msg_id, COALESCE(pb_category_id, '') as pb_category_id,
 		COALESCE(pb_leaderboard_channel_id, '') as pb_leaderboard_channel_id,
 		COALESCE(pb_proofs_channel_id, '') as pb_proofs_channel_id,
-		COALESCE(donation_channel_id, '') as donation_channel_id, 
-		COALESCE(donation_msg_id, '') as donation_msg_id, interval_day, interval_time
+		interval_day, interval_time
 		FROM guilds WHERE guild_id = ?`
 
 	var g Guild
@@ -59,7 +56,7 @@ func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error)
 		&g.GuildID, &g.LogChannelID, &g.BOTWCategoryID, &g.BOTWChannelID, &g.BOTWOverallChannelID,
 		&g.BOTWMsgID, &g.BOTWOverallMsgID, &g.SOTWCategoryID, &g.SOTWChannelID, &g.SOTWOverallChannelID,
 		&g.SOTWMsgID, &g.SOTWOverallMsgID, &g.PBCategoryID, &g.PBLeaderboardChannelID, &g.PBProofsChannelID,
-		&g.DonationChannelID, &g.DonationMsgID, &g.IntervalDay, &g.IntervalTime,
+		&g.IntervalDay, &g.IntervalTime,
 	)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("guild %s: %w", guildID, ErrNotFound)
@@ -90,8 +87,6 @@ func deleteGuildData(ctx context.Context, tx *sql.Tx, guildID string) error {
 		`DELETE FROM pb_records WHERE guild_id = ?`,
 		`DELETE FROM pb_submissions WHERE guild_id = ?`,
 		`DELETE FROM pb_group_bundle_messages WHERE guild_id = ?`,
-		`DELETE FROM donations WHERE guild_id = ?`,
-		`DELETE FROM donation_spending WHERE guild_id = ?`,
 		`DELETE FROM participants WHERE guild_id = ?`,
 		`DELETE FROM guilds WHERE guild_id = ?`,
 	}

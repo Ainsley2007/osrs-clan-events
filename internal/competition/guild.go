@@ -70,14 +70,3 @@ func (s *GuildService) UpdateLogChannel(ctx context.Context, guildID, channelID 
 	guild.LogChannelID = channelID
 	return s.store.SaveGuild(ctx, guild)
 }
-
-// UpdateDonationChannel sets the channel that shows the donation leaderboard.
-func (s *GuildService) UpdateDonationChannel(ctx context.Context, guildID, channelID string) error {
-	guild, err := s.EnsureGuild(ctx, guildID)
-	if err != nil {
-		return err
-	}
-
-	guild.DonationChannelID = channelID
-	return s.store.SaveGuild(ctx, guild)
-}

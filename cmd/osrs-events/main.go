@@ -1,6 +1,6 @@
 // Command osrs-events runs the OSRS clan events Discord bot: weekly Boss of
-// the Week and Skill of the Week competitions, PB leaderboards and donation
-// tracking. Configuration comes from the environment; see README.md.
+// the Week and Skill of the Week competitions and PB leaderboards. Configuration comes from the
+// environment; see README.md.
 package main
 
 import (
