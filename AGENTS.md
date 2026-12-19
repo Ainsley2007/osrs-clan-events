@@ -77,3 +77,36 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Guild setup | `internal/discord/guild_initializer.go` |
 | BOTW/SOTW leaderboards | `internal/discord/event_board.go` |
 | Proof storage | `internal/proofstorage/r2.go` |
+
+## Notes for AI agents and ticket workers
+
+These rules apply to every AI agent, including Orca ticket workers.
+
+### Before you finish
+
+Run the same checks as CI (`.github/workflows/build-and-push.yml`):
+
+```bash
+go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...
+go test ./...
+```
+
+If you changed the database package, `TestSchemaUnchanged` must pass without `-update-schema`, unless the ticket asks for a schema change.
+
+### Branches and PRs
+
+- PRs target `main`. Use a feature branch, never commit to `main` directly.
+- Commit message style: conventional commits, e.g. `feat: ...`, `fix: ...`, `test(scheduler): ...`, `refactor: ...`.
+- "Do not commit unless asked" above: a ticket worker whose spec says to commit and open a PR counts as asked.
+
+### Merging to main deploys to production
+
+A push to `main` builds a Docker image, and Watchtower on the NUC deploys it automatically to the live bot with its live SQLite database. So:
+
+- Never merge PRs, push to `main` or re-run deploy workflows. The owner merges.
+- Never touch the NUC, `docker-compose.prod.yml` deploys, `.env` or `firebase-credentials.json`.
+
+### Running locally
+
+`make run` needs a Discord token, Firebase credentials and R2 settings from `.env` (see README). Ticket workers do not have them. Rely on tests, not on running the bot.
