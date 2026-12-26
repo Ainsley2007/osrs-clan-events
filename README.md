@@ -109,7 +109,7 @@ go test ./...
 go test ./internal/firebase/...
 ```
 
-CI runs `go test ./...` on push to `main` and on pull requests to `main` / `develop`. The Docker image is built and pushed only after tests pass on `main`. The Firebase integration test skips automatically when credentials are not configured.
+CI runs `make check` (`go vet`, `staticcheck` and `go test`) on every pull request and every push to `main`. After the checks pass, it also builds the Docker image; pull requests only build it, and it is pushed to GHCR only on push to `main`. The Firebase integration test skips automatically when credentials are not configured.
 
 ## Deployment
 
