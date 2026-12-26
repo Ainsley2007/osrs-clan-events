@@ -87,7 +87,7 @@ Run the same checks as CI (`.github/workflows/build-and-push.yml`):
 
 ```bash
 go vet ./...
-go run honnef.co/go/tools/cmd/staticcheck@$STATICCHECK_VERSION ./...   # version is in the Makefile; `make check` runs all three
+go run honnef.co/go/tools/cmd/staticcheck@$(sed -n 's/^STATICCHECK_VERSION := //p' Makefile) ./...   # `make check` runs all three
 go test ./...
 ```
 
