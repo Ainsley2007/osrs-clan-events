@@ -3,7 +3,6 @@ package discord
 import (
 	"context"
 	"errors"
-	"log"
 	"time"
 
 	"osrs-events/internal/competition"
@@ -104,15 +103,14 @@ func (b *voteBoard) EndPoll(ctx context.Context, channelID, messageID string) er
 	return err
 }
 
-func (b *voteBoard) SendAdminLog(ctx context.Context, channelID, message string) {
+func (b *voteBoard) SendAdminLog(ctx context.Context, channelID, message string) error {
 	embed := &discordgo.MessageEmbed{
 		Description: message,
 		Color:       0x5865F2,
 		Timestamp:   time.Now().UTC().Format(time.RFC3339),
 	}
-	if _, err := b.session.ChannelMessageSendEmbed(channelID, embed, discordgo.WithContext(ctx)); err != nil {
-		log.Printf("Failed to send to log channel %s: %v", channelID, err)
-	}
+	_, err := b.session.ChannelMessageSendEmbed(channelID, embed, discordgo.WithContext(ctx))
+	return err
 }
 
 // isGoneErr reports whether Discord says the message or its channel is deleted.

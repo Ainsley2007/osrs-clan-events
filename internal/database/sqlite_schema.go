@@ -213,9 +213,6 @@ func (s *SQLiteStore) init() error {
 	if err := s.migrateEventPickedBy(); err != nil {
 		return fmt.Errorf("migrate event picked by: %w", err)
 	}
-	if err := s.migrateEventPickedBy(); err != nil {
-		return fmt.Errorf("migrate event picked by: %w", err)
-	}
 	if err := s.seedPBCategories(); err != nil {
 		return err
 	}

@@ -35,6 +35,7 @@ type fakeBoard struct {
 	reads     int
 	onEnd     func(messageID string)
 	adminLogs []string
+	logErr    error
 }
 
 func (b *fakeBoard) PostPoll(_ context.Context, channelID, question string, answers []string, hours int) (string, error) {
@@ -76,8 +77,12 @@ func (b *fakeBoard) EndPoll(_ context.Context, _, messageID string) error {
 	return nil
 }
 
-func (b *fakeBoard) SendAdminLog(_ context.Context, channelID, message string) {
+func (b *fakeBoard) SendAdminLog(_ context.Context, channelID, message string) error {
+	if b.logErr != nil {
+		return b.logErr
+	}
 	b.adminLogs = append(b.adminLogs, channelID+": "+message)
+	return nil
 }
 
 func votePool(bosses ...string) *fakeOSRSConfigProvider {
@@ -296,6 +301,40 @@ func TestOpenPollsFailureIsReportedOnceAndLeavesOtherPollAlone(t *testing.T) {
 	e.votes.ClosePolls(t.Context(), sunday, 0)
 	if got := e.prepare(t); got.Event.PickedBy != database.PickedByRandom || got.PickNote != "no poll was posted" {
 		t.Errorf("rollover = picked by %q, note %q, want random, no poll was posted", got.Event.PickedBy, got.PickNote)
+	}
+}
+
+func TestOpenPollsFailureIsReportedAgainIfTheReportWasLost(t *testing.T) {
+	e := newVoteEnv(t)
+	e.board.postErr = func(string) error { return errors.New("down") }
+	e.board.logErr = errors.New("down")
+	e.votes.OpenPolls(t.Context(), friday)
+	e.board.logErr = nil
+	e.votes.OpenPolls(t.Context(), friday.Add(time.Minute))
+	e.votes.OpenPolls(t.Context(), friday.Add(2*time.Minute))
+	if len(e.board.adminLogs) != 2 {
+		t.Errorf("admin logs = %q, want one per poll", e.board.adminLogs)
+	}
+}
+
+// A week that ended but has not rolled over yet must not get the next poll.
+func TestOpenPollsWaitsForRollover(t *testing.T) {
+	e := newVoteEnv(t)
+	e.votes.OpenPolls(t.Context(), friday.AddDate(0, 0, 7))
+	if len(e.board.posted) != 0 {
+		t.Errorf("posted %+v, want nothing before the rollover", e.board.posted)
+	}
+}
+
+func TestClosePollsFindsPollWhoseReplyWasLost(t *testing.T) {
+	e := newVoteEnv(t)
+	e.board.lostReply = true
+	e.votes.OpenPolls(t.Context(), friday)
+	e.board.states[e.board.posted[0].question] = &PollState{Final: true, Votes: []int{3, 1}}
+	e.restart()
+	e.votes.ClosePolls(t.Context(), sunday, 0)
+	if p := e.poll(t, database.EventTypeBOTW); p.Status != database.MetricPollClosed || p.RepeatVotes != 3 {
+		t.Errorf("poll = %+v, want closed with 3 repeat votes", p)
 	}
 }
 

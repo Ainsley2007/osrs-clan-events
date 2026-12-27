@@ -29,8 +29,9 @@ func (f *fakePolls) Poll(_ context.Context, _, messageID string) (*competition.P
 	return &competition.PollState{Final: ok, Votes: votes}, nil
 }
 func (f *fakePolls) EndPoll(context.Context, string, string) error { f.ended++; return nil }
-func (f *fakePolls) SendAdminLog(_ context.Context, _, message string) {
+func (f *fakePolls) SendAdminLog(_ context.Context, _, message string) error {
 	f.adminLogs = append(f.adminLogs, message)
+	return nil
 }
 
 // lastSunday returns the most recent Sunday 00:00 UTC.
@@ -146,5 +147,40 @@ func TestRolloverOfShortWeekThatEndedBeforeItsPollWasPosted(t *testing.T) {
 	got := e.activeBOTW(t)
 	if got.PickedBy != database.PickedByRandom || !got.EndTime.Equal(sunday.AddDate(0, 0, 7)) {
 		t.Errorf("new event = picked by %q, ends %v, want random, %v", got.PickedBy, got.EndTime, sunday.AddDate(0, 0, 7))
+	}
+}
+
+type fakeClock struct{ ticks chan time.Time }
+
+func (c fakeClock) NewTicker(time.Duration) Ticker { return c }
+func (c fakeClock) C() <-chan time.Time            { return c.ticks }
+func (c fakeClock) Stop()                          {}
+
+type recordingVotes struct{ calls []string }
+
+func (v *recordingVotes) OpenPolls(context.Context, time.Time) { v.calls = append(v.calls, "open") }
+func (v *recordingVotes) ClosePolls(context.Context, time.Time, time.Duration) {
+	v.calls = append(v.calls, "close")
+}
+
+func TestCompletionTickClosesAndOpensPolls(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	votes := &recordingVotes{}
+	clock := fakeClock{make(chan time.Time)}
+	s := completionScheduler(&mockCompletionStore{}, &mockCompletionSnapshots{})
+	s.votes, s.clock = votes, clock
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.runCompletionCheck(ctx)
+	}()
+	clock.ticks <- time.Now()
+	clock.ticks <- time.Now() // received only after the first tick is handled
+	cancel()
+	<-done
+
+	if len(votes.calls) < 2 || votes.calls[0] != "close" || votes.calls[1] != "open" {
+		t.Errorf("poll calls = %q, want close and open on the first tick", votes.calls)
 	}
 }

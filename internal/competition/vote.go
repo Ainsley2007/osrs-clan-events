@@ -37,7 +37,7 @@ type PollBoard interface {
 	FindPoll(ctx context.Context, channelID, question string) (messageID string, err error)
 	Poll(ctx context.Context, channelID, messageID string) (*PollState, error)
 	EndPoll(ctx context.Context, channelID, messageID string) error
-	SendAdminLog(ctx context.Context, channelID, message string)
+	SendAdminLog(ctx context.Context, channelID, message string) error
 }
 
 // VoteService runs the weekly polls for the next boss and skill. OpenPolls and
@@ -90,11 +90,10 @@ func (s *VoteService) openPoll(ctx context.Context, now time.Time, guildID strin
 	key := fmt.Sprintf("open/%s/%s/%d", guildID, eventType, closesAt.Unix())
 	posted, err := s.tryOpenPoll(ctx, now, guildID, eventType, closesAt)
 	if err != nil {
-		if s.reported[key] == "" {
+		if s.reported[key] == "" && s.adminLog(ctx, guildID, fmt.Sprintf(
+			"⚠️ The %s poll could not be posted: %v. Trying again every minute until Sunday 00:00 UTC. If it never gets posted, the next week starts with a random draw.",
+			strings.ToUpper(string(eventType)), err)) {
 			s.reported[key] = err.Error()
-			s.adminLog(ctx, guildID, fmt.Sprintf(
-				"⚠️ The %s poll could not be posted: %v. Trying again every minute until Sunday 00:00 UTC. If it never gets posted, the next week starts with a random draw.",
-				strings.ToUpper(string(eventType)), err))
 		}
 		return
 	}
@@ -329,17 +328,23 @@ func (s *VoteService) tryClosePoll(ctx context.Context, now time.Time, p *databa
 	return nil
 }
 
-// adminLog posts to the guild's log channel, if it has one, and to the log.
-func (s *VoteService) adminLog(ctx context.Context, guildID, message string) {
+// adminLog posts to the guild's log channel, if it has one, and to the log. It
+// reports false if the message did not reach the channel.
+func (s *VoteService) adminLog(ctx context.Context, guildID, message string) bool {
 	log.Printf("[Guild %s] %s", guildID, message)
 	guild, err := s.store.Guild(ctx, guildID)
 	if err != nil {
 		log.Printf("[Guild %s] Failed to load guild for log channel message: %v", guildID, err)
-		return
+		return false
 	}
-	if guild.LogChannelID != "" {
-		s.board.SendAdminLog(ctx, guild.LogChannelID, message)
+	if guild.LogChannelID == "" {
+		return true
 	}
+	if err := s.board.SendAdminLog(ctx, guild.LogChannelID, message); err != nil {
+		log.Printf("[Guild %s] Failed to send to log channel %s: %v", guildID, guild.LogChannelID, err)
+		return false
+	}
+	return true
 }
 
 // MetricNames returns the names in the current boss or skill pool.
