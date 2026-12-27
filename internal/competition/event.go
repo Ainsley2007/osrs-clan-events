@@ -43,7 +43,7 @@ type StartEventResult struct {
 
 // StartBOTW picks a boss and starts a Boss of the Week event.
 func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
-	event, metricName, err := s.prepareBOTWEvent(ctx, guildID, startTime)
+	event, metricName, err := s.prepareBOTWEvent(ctx, guildID, startTime, "")
 	if err != nil {
 		return nil, err
 	}
@@ -71,12 +71,17 @@ func (s *EventService) start(ctx context.Context, event *database.Event, metricN
 	}, nil
 }
 
-// prepareBOTWEvent builds a BOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
 // ErrEventAlreadyRunning is returned when starting an event while one of
 // the same type is still active in the guild.
 var ErrEventAlreadyRunning = errors.New("event already running")
 
-func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
+// ErrMetricNotInPool is returned for a boss or skill that is not in the
+// Remote Config pool.
+var ErrMetricNotInPool = errors.New("not in the pool")
+
+// prepareBOTWEvent builds a BOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
+// An empty bossName draws a random boss.
+func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, startTime time.Time, bossName string) (*database.Event, string, error) {
 	isRunning, err := s.IsEventRunning(ctx, guildID, database.EventTypeBOTW)
 	if err != nil {
 		return nil, "", fmt.Errorf("check event status: %w", err)
@@ -100,6 +105,13 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	}
 	weights, totalWeight := metricPickWeights(config.Bosses, recentBosses, func(b firebase.BossConfig) string { return b.Name })
 	bossConfig, roll := weightedPickFromWeights(config.Bosses, weights, totalWeight)
+	if bossName != "" {
+		i := slices.IndexFunc(config.Bosses, func(b firebase.BossConfig) bool { return strings.EqualFold(b.Name, bossName) })
+		if i < 0 {
+			return nil, "", fmt.Errorf("boss %s: %w", bossName, ErrMetricNotInPool)
+		}
+		bossConfig = &config.Bosses[i]
+	}
 	bossesToTrackJSON, err := json.Marshal(bossConfig.BossesToTrack)
 	if err != nil {
 		return nil, "", fmt.Errorf("marshal bosses to track: %w", err)
@@ -108,7 +120,9 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	if err != nil {
 		return nil, "", fmt.Errorf("get week number: %w", err)
 	}
-	s.logMetricSelection(guildID, database.EventTypeBOTW, bossConfig.Name, weekNumber, len(config.Bosses), weights, totalWeight, recentBosses, roll)
+	if bossName == "" {
+		s.logMetricSelection(guildID, database.EventTypeBOTW, bossConfig.Name, weekNumber, len(config.Bosses), weights, totalWeight, recentBosses, roll)
+	}
 	event := &database.Event{
 		GuildID:       guildID,
 		Type:          database.EventTypeBOTW,
@@ -124,7 +138,7 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 
 // StartSOTW picks a skill and starts a Skill of the Week event.
 func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
-	event, metricName, err := s.prepareSOTWEvent(ctx, guildID, startTime)
+	event, metricName, err := s.prepareSOTWEvent(ctx, guildID, startTime, "")
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +146,8 @@ func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime 
 }
 
 // prepareSOTWEvent builds a SOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
-func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, startTime time.Time) (*database.Event, string, error) {
+// An empty skillName draws a random skill.
+func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, startTime time.Time, skillName string) (*database.Event, string, error) {
 	isRunning, err := s.IsEventRunning(ctx, guildID, database.EventTypeSOTW)
 	if err != nil {
 		return nil, "", fmt.Errorf("check event status: %w", err)
@@ -156,11 +171,20 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 	}
 	weights, totalWeight := metricPickWeights(config.Skills, recentSkills, func(sk firebase.SkillConfig) string { return sk.Name })
 	skillConfig, roll := weightedPickFromWeights(config.Skills, weights, totalWeight)
+	if skillName != "" {
+		i := slices.IndexFunc(config.Skills, func(sk firebase.SkillConfig) bool { return strings.EqualFold(sk.Name, skillName) })
+		if i < 0 {
+			return nil, "", fmt.Errorf("skill %s: %w", skillName, ErrMetricNotInPool)
+		}
+		skillConfig = &config.Skills[i]
+	}
 	weekNumber, err := s.NextWeekNumber(ctx, guildID, database.EventTypeSOTW)
 	if err != nil {
 		return nil, "", fmt.Errorf("get week number: %w", err)
 	}
-	s.logMetricSelection(guildID, database.EventTypeSOTW, skillConfig.Name, weekNumber, len(config.Skills), weights, totalWeight, recentSkills, roll)
+	if skillName == "" {
+		s.logMetricSelection(guildID, database.EventTypeSOTW, skillConfig.Name, weekNumber, len(config.Skills), weights, totalWeight, recentSkills, roll)
+	}
 	event := &database.Event{
 		GuildID:      guildID,
 		Type:         database.EventTypeSOTW,
@@ -199,10 +223,10 @@ func (s *EventService) IsEventRunning(ctx context.Context, guildID string, event
 	return time.Now().UTC().Before(event.EndTime.UTC()), nil
 }
 
-// CreateEvent saves a new event.
+// CreateEvent saves a new event. It ends at the next Sunday 00:00 UTC after
+// its start, so an event started mid-week is shorter than 7 days.
 func (s *EventService) CreateEvent(ctx context.Context, event *database.Event) error {
-	// Events run for exactly 7 days (± a few seconds for processing)
-	event.EndTime = event.StartTime.Add(7 * 24 * time.Hour)
+	event.EndTime = nextWeekStart(event.StartTime)
 	event.IsActive = true
 	return s.store.CreateEvent(ctx, event)
 }
@@ -272,24 +296,64 @@ func (s *EventService) AbortStartedEvent(ctx context.Context, event *database.Ev
 type PreparedRolloverEvent struct {
 	Event      *database.Event
 	MetricName string
+	PickNote   string // for admins: why the pick is not the voted or forced one
 }
 
 // PrepareRolloverEvent selects the next metric and builds the new event without persisting anything.
+// The metric is the admin's forced pick, else the poll's result, else a random draw.
 // It may be called while the old event is still active in the DB (rollover knows it is replacing it).
 // Any config-fetch or metric-selection failure is surfaced here before any mutations occur.
 func (s *EventService) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*PreparedRolloverEvent, error) {
-	var event *database.Event
-	var metricName string
-	var err error
+	ending, err := s.store.ActiveEvent(ctx, guildID, eventType)
+	if err != nil && !errors.Is(err, database.ErrNoActiveEvent) {
+		return nil, fmt.Errorf("load ending %s event: %w", eventType, err)
+	}
+	var choices []weekChoice
+	var notes []string
+	if ending != nil {
+		if choices, notes, err = s.weekChoices(ctx, ending); err != nil {
+			return nil, err
+		}
+	}
+	for _, choice := range append(choices, weekChoice{pickedBy: database.PickedByRandom}) {
+		event, err := s.prepareChoice(ctx, guildID, eventType, startTime, choice, ending)
+		if errors.Is(err, ErrMetricNotInPool) {
+			notes = append(notes, fmt.Sprintf("%s was chosen but is no longer in the pool", choice.metric))
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		event.PickedBy = choice.pickedBy
+		prepared := &PreparedRolloverEvent{Event: event, MetricName: event.MetricJSONID}
+		if choice.pickedBy != database.PickedByAdmin {
+			prepared.PickNote = strings.Join(notes, "; ")
+		}
+		return prepared, nil
+	}
+	return nil, fmt.Errorf("no %s could be picked", eventType)
+}
+
+// prepareChoice builds the event for one choice. This week's boss or skill can
+// run again after it was removed from the pool: it keeps its current settings.
+func (s *EventService) prepareChoice(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time, choice weekChoice, ending *database.Event) (*database.Event, error) {
+	prepare := s.prepareSOTWEvent
 	if eventType == database.EventTypeBOTW {
-		event, metricName, err = s.prepareBOTWEvent(ctx, guildID, startTime)
-	} else {
-		event, metricName, err = s.prepareSOTWEvent(ctx, guildID, startTime)
+		prepare = s.prepareBOTWEvent
 	}
-	if err != nil {
-		return nil, err
+	event, _, err := prepare(ctx, guildID, startTime, choice.metric)
+	if errors.Is(err, ErrMetricNotInPool) && choice.pickedBy == database.PickedByRepeat && strings.EqualFold(choice.metric, ending.MetricJSONID) {
+		weekNumber, err := s.NextWeekNumber(ctx, guildID, eventType)
+		if err != nil {
+			return nil, fmt.Errorf("get week number: %w", err)
+		}
+		again := *ending
+		again.ID = 0
+		again.WeekNumber = weekNumber
+		again.StartTime = startTime
+		return &again, nil
 	}
-	return &PreparedRolloverEvent{Event: event, MetricName: metricName}, nil
+	return event, err
 }
 
 // CommitRolloverEvent persists a PreparedRolloverEvent and seeds its initial snapshots from

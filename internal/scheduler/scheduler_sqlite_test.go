@@ -81,6 +81,8 @@ func (r *recordingDiscord) SendAccountNotFoundDM(_, _, rsn string) error {
 type e2e struct {
 	store   *database.SQLiteStore
 	discord *recordingDiscord
+	polls   *fakePolls
+	votes   *competition.VoteService
 	s       *Scheduler
 }
 
@@ -111,7 +113,11 @@ func newE2E(t *testing.T, hiscores fakeHiscores, rsns ...string) (*e2e, map[stri
 	snapshots := competition.NewSnapshotService(store, hiscores)
 	events := competition.NewEventService(store, snapshots, vorkathOnlyConfig{})
 	discord := &recordingDiscord{}
-	return &e2e{store, discord, New(store, events, snapshots, discord, discord, discord)}, accounts
+	polls := &fakePolls{votes: map[string][]int{}}
+	votes := competition.NewVoteService(store, vorkathOnlyConfig{}, polls)
+	s := New(store, events, snapshots, votes, discord, discord, discord)
+	s.pollResultWait = 0
+	return &e2e{store, discord, polls, votes, s}, accounts
 }
 
 func (e *e2e) createEvent(t *testing.T, start, end time.Time) *database.Event {
@@ -204,9 +210,10 @@ func TestRolloverEndToEnd(t *testing.T) {
 	}
 
 	wantLog := []rolloverLog{{
-		channelID:      "logs",
-		completed:      []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1}},
-		next:           []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 2}},
+		channelID: "logs",
+		completed: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1}},
+		next: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 2,
+			PickedBy: database.PickedByRandom, PickNote: "no poll was posted"}},
 		unresolvedRSNs: []string{"Renamed"},
 	}}
 	if diff := cmp.Diff(wantLog, e.discord.rolloverLogs, cmp.AllowUnexported(rolloverLog{})); diff != "" {

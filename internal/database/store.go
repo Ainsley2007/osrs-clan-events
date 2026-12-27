@@ -39,6 +39,33 @@ const (
 	EventTypeSOTW EventType = "sotw" // Skill of the Week
 )
 
+// PickedBy is how an event's boss or skill was chosen. Its values are stored
+// in the events.picked_by column, so they must never change.
+type PickedBy string
+
+// Ways to choose a boss or skill. Events from before the weekly vote, and
+// events started with /start, have PickedByUnknown.
+const (
+	PickedByUnknown   PickedBy = ""
+	PickedByAdmin     PickedBy = "admin"
+	PickedByFavourite PickedBy = "favourite"
+	PickedByRepeat    PickedBy = "repeat"
+	PickedByMystery   PickedBy = "mystery"
+	PickedByRandom    PickedBy = "random"
+)
+
+// MetricPollStatus is where a weekly poll is in its life. Its values are
+// stored in the metric_polls.status column, so they must never change.
+type MetricPollStatus string
+
+// Metric poll statuses.
+const (
+	MetricPollDraft  MetricPollStatus = "draft"  // options are fixed, message not confirmed yet
+	MetricPollOpen   MetricPollStatus = "open"   // message posted, final votes not read yet
+	MetricPollClosed MetricPollStatus = "closed" // final votes stored
+	MetricPollFailed MetricPollStatus = "failed" // never posted, or its votes can't be read
+)
+
 // PBSubmissionStatus is where a PB submission is in review. Its values are
 // stored in the pb_submissions.status column, so they must never change.
 type PBSubmissionStatus string
@@ -105,6 +132,33 @@ type Event struct {
 	PointsPerXP   float64
 	ThresholdKC   int
 	XPThreshold   int
+	PickedBy      PickedBy
+}
+
+// MetricPoll is the weekly vote for the next boss or skill. MysteryMetric
+// must stay hidden until the new week starts.
+type MetricPoll struct {
+	ID              int64
+	GuildID         string
+	Type            EventType
+	ClosesAt        time.Time
+	ChannelID       string
+	MessageID       string
+	Status          MetricPollStatus
+	FavouriteMetric string // empty when the poll has no Crowd Favourite option
+	RepeatMetric    string
+	MysteryMetric   string
+	FavouriteVotes  int
+	RepeatVotes     int
+	MysteryVotes    int
+}
+
+// ForcedMetric is an admin's pick for the week that starts at WeekStart.
+type ForcedMetric struct {
+	GuildID      string
+	Type         EventType
+	WeekStart    time.Time
+	MetricJSONID string
 }
 
 // Snapshot records an account's KC or XP at the start of an event and its

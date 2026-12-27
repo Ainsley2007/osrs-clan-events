@@ -49,6 +49,22 @@ type EventStore interface {
 	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	CreateEvent(ctx context.Context, event *database.Event) error
 	DeactivateEvent(ctx context.Context, eventID int64) error
+	MetricPolls(ctx context.Context, guildID string, eventType database.EventType) ([]*database.MetricPoll, error)
+	ForcedMetric(ctx context.Context, guildID string, eventType database.EventType) (*database.ForcedMetric, error)
+}
+
+// VoteStore is the minimal persistence interface for the weekly vote.
+type VoteStore interface {
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	ListGuildIDs(ctx context.Context) ([]string, error)
+	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
+	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
+	MetricScores(ctx context.Context, guildID string, eventType database.EventType) (map[string]int, error)
+	MetricPolls(ctx context.Context, guildID string, eventType database.EventType) ([]*database.MetricPoll, error)
+	UnresolvedMetricPolls(ctx context.Context) ([]*database.MetricPoll, error)
+	CreateMetricPoll(ctx context.Context, poll *database.MetricPoll) error
+	UpdateMetricPoll(ctx context.Context, poll *database.MetricPoll) error
+	SaveForcedMetric(ctx context.Context, forced *database.ForcedMetric) error
 }
 
 // ParticipantStore is the minimal persistence interface for participant points workflows.

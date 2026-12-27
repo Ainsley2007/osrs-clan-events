@@ -8,8 +8,13 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - **BOTW** tracks boss kill count for a randomly selected boss each week.
 - **SOTW** tracks XP gained in a randomly selected skill each week.
-- Competitions run for **7 days**. BOTW and SOTW for a guild share the same start and end time.
-- **Metric selection** picks from Firebase Remote Config. Recently used bosses/skills are down-weighted so the pool rotates naturally.
+- Competitions run from Sunday 00:00 UTC to the next Sunday 00:00 UTC. A week started with `/start` ends at the next Sunday 00:00 UTC, so it can be shorter. BOTW and SOTW for a guild share the same start and end time.
+- **Weekly vote** — two Discord polls in `botw-weekly`, one for the next boss and one for the next skill, open from Friday to Sunday 00:00 UTC:
+  - **Crowd favourite**: the highest score, which is votes in past polls plus members who reached the minimum in past weeks. Never this week's boss or skill.
+  - **Run it back**: this week's boss or skill again.
+  - **Mystery pick**: a random one, revealed when the week starts. It also wins a tie or a poll without votes.
+- **Metric selection** uses the pick an admin made with `/force-next`, else the poll result, else a random draw from Firebase Remote Config. Draws down-weight recently used bosses/skills so the pool rotates naturally.
+- The bot needs the **Send Polls** and **Read Message History** permissions in `botw-weekly`. Without a poll result the next week starts with a random draw, and the log channel says so.
 - **Leaderboards** are posted as embeds in dedicated channels (weekly and overall, per competition type).
 - **Points** are awarded at week end based on progress and configured thresholds.
 
@@ -27,7 +32,8 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 On a schedule the bot:
 
-- **Rollover** — completes expired weeks, awards points, and starts the next BOTW/SOTW together (Sunday 22:00 UTC by default per guild).
+- **Rollover** — completes expired weeks, awards points, and starts the next BOTW/SOTW together (Sunday 00:00 UTC).
+- **Weekly polls** — posts the polls on Friday, ends them on Sunday 00:00 UTC and reads the final votes.
 - **Hourly snapshots** — refreshes hiscore data for active competitions and updates leaderboards.
 - **Pending starts** — creates initial snapshots when a competition's start time arrives.
 - **Missing accounts** — DMs players whose RSN is not on the hiscores and logs unresolved cases at rollover.
@@ -67,6 +73,7 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 | Command | Description |
 |---------|-------------|
 | `/start` | Start BOTW and SOTW for the current week. |
+| `/force-next` `boss?` `skill?` | Choose next week's boss and/or skill. Beats the poll. |
 | `/stop` | End active competitions early and award points. |
 | `/addpoints` `user` `type` `amount` | Adjust BOTW or SOTW points (negative to subtract). |
 | `/setup-logging-channel` `channel` | Channel for competition and rollover logs. |

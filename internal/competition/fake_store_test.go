@@ -45,6 +45,13 @@ func (f *fakeEventStore) DeactivateEvent(ctx context.Context, eventID int64) err
 	return fmt.Errorf("not implemented")
 }
 
+func (f *fakeEventStore) MetricPolls(context.Context, string, database.EventType) ([]*database.MetricPoll, error) {
+	return nil, nil
+}
+func (f *fakeEventStore) ForcedMetric(context.Context, string, database.EventType) (*database.ForcedMetric, error) {
+	return nil, database.ErrNotFound
+}
+
 func utcNowPlus(minutes int) time.Time {
 	return time.Now().UTC().Add(time.Duration(minutes) * time.Minute)
 }

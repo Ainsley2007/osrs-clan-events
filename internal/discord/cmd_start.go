@@ -99,7 +99,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 				startedBy = actor.ID
 			}
 			sendCompetitionStartedLog(s, guild.LogChannelID, botwResult.MetricName, sotwResult.MetricName,
-				botwResult.Event.WeekNumber, sotwResult.Event.WeekNumber, startedBy)
+				botwResult.Event.WeekNumber, sotwResult.Event.WeekNumber, botwResult.Event.EndTime, startedBy)
 		}
 
 	}

@@ -68,50 +68,32 @@ func TestIsEventRunning(t *testing.T) {
 	}
 }
 
-func TestCreateEvent(t *testing.T) {
-	// This test verifies that CreateEvent sets the end time to exactly 7 days after start time
-	// and marks the event as active, ensuring each week is exactly 7 days.
-	startTime := time.Date(2026, 1, 23, 10, 0, 0, 0, time.UTC)
-	wantEndTime := startTime.Add(7 * 24 * time.Hour)
-
-	var createdEvent *database.Event
-	store := &fakeEventStore{
-		createEventFn: func(ctx context.Context, event *database.Event) error {
-			createdEvent = event
-			return nil
-		},
+func TestCreateEventEndsNextSunday(t *testing.T) {
+	sunday := time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name       string
+		start, end time.Time
+	}{
+		{"launch on a Thursday", time.Date(2026, 12, 31, 18, 30, 0, 0, time.UTC), sunday},
+		{"late on Saturday", time.Date(2027, 1, 2, 23, 59, 50, 0, time.UTC), sunday},
+		{"exactly Sunday 00:00 runs 7 days", sunday, sunday.AddDate(0, 0, 7)},
+		{"after an old week that ended Sunday 22:00", sunday.Add(22 * time.Hour), sunday.AddDate(0, 0, 7)},
+		{"other time zone", time.Date(2027, 1, 3, 1, 0, 0, 0, time.FixedZone("CET", 2*3600)), sunday},
 	}
-
-	service := NewEventService(store, nil, nil)
-	event := &database.Event{
-		GuildID:      "test-guild",
-		Type:         "botw",
-		WeekNumber:   1,
-		MetricJSONID: "Vorkath",
-		StartTime:    startTime,
-	}
-
-	if err := service.CreateEvent(t.Context(), event); err != nil {
-		t.Fatalf("CreateEvent() error = %v", err)
-	}
-
-	if createdEvent == nil {
-		t.Fatal("CreateEvent() did not store the event")
-	}
-
-	if !createdEvent.IsActive {
-		t.Error("CreateEvent() stored IsActive = false, want true")
-	}
-
-	if !createdEvent.EndTime.Equal(wantEndTime) {
-		t.Errorf("CreateEvent() stored EndTime = %v, want %v", createdEvent.EndTime, wantEndTime)
-	}
-
-	// Verify the duration is exactly 7 days (within 1 second tolerance for processing)
-	duration := createdEvent.EndTime.Sub(createdEvent.StartTime)
-	wantDuration := 7 * 24 * time.Hour
-	if duration < wantDuration-time.Second || duration > wantDuration+time.Second {
-		t.Errorf("CreateEvent() stored a duration of %v, want %v", duration, wantDuration)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var created *database.Event
+			store := &fakeEventStore{createEventFn: func(_ context.Context, event *database.Event) error {
+				created = event
+				return nil
+			}}
+			if err := NewEventService(store, nil, nil).CreateEvent(t.Context(), &database.Event{StartTime: tt.start}); err != nil {
+				t.Fatalf("CreateEvent() error = %v", err)
+			}
+			if !created.IsActive || !created.EndTime.Equal(tt.end) {
+				t.Errorf("CreateEvent() stored IsActive %v, EndTime %v, want true, %v", created.IsActive, created.EndTime, tt.end)
+			}
+		})
 	}
 }
 

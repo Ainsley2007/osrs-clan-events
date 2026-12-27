@@ -8,15 +8,15 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func sendCompetitionStartedLog(s *discordgo.Session, channelID string, botwBoss, sotwSkill string, botwWeek, sotwWeek int, startedBy string) {
+func sendCompetitionStartedLog(s *discordgo.Session, channelID string, botwBoss, sotwSkill string, botwWeek, sotwWeek int, ends time.Time, startedBy string) {
 	if channelID == "" {
 		return
 	}
 
 	embed := &discordgo.MessageEmbed{
 		Title: "✅ Competitions Started",
-		Description: fmt.Sprintf("**BOTW:** %s (Week %d)\n**SOTW:** %s (Week %d)\n**Duration:** 7 days\n\nStarted by: <@%s>",
-			botwBoss, botwWeek, sotwSkill, sotwWeek, startedBy),
+		Description: fmt.Sprintf("**BOTW:** %s (Week %d)\n**SOTW:** %s (Week %d)\n**Ends:** <t:%d:F>\n\nStarted by: <@%s>",
+			botwBoss, botwWeek, sotwSkill, sotwWeek, ends.Unix(), startedBy),
 		Color:     0x00AA00,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

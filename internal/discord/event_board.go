@@ -221,6 +221,9 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 	} else {
 		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, event.MetricJSONID))
 	}
+	if picked := formatPickedBy(event.PickedBy, event.MetricJSONID); picked != "" {
+		description.WriteString(fmt.Sprintf("**Picked by:** %s\n", picked))
+	}
 	description.WriteString(fmt.Sprintf("**%s:** %s\n", thresholdLabel, formatNumber(int64(thresholdValue))))
 	if event.Type == database.EventTypeBOTW {
 		description.WriteString(fmt.Sprintf("**%s:** %g\n", pointsLabel, event.PointsPerKC))
@@ -329,6 +332,24 @@ func buildBossDisplayName(event *database.Event) string {
 		return bossesToTrack[0]
 	}
 	return strings.Join(bossesToTrack, " + ")
+}
+
+// formatPickedBy tells how a week's boss or skill was chosen, or returns ""
+// for weeks without a vote.
+func formatPickedBy(pickedBy database.PickedBy, metricName string) string {
+	switch pickedBy {
+	case database.PickedByAdmin:
+		return "👑 An admin"
+	case database.PickedByFavourite:
+		return "🗳️ Vote - Crowd favourite"
+	case database.PickedByRepeat:
+		return "🗳️ Vote - Run it back"
+	case database.PickedByMystery:
+		return fmt.Sprintf("🗳️ Vote - Mystery pick, which was **%s**!", metricName)
+	case database.PickedByRandom:
+		return "🎲 Random draw"
+	}
+	return ""
 }
 
 func assignRanks(entries []leaderboardEntry) {

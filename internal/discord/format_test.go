@@ -87,11 +87,13 @@ func TestFormatUnresolvedMissingAccounts(t *testing.T) {
 func TestRolloverCompleteEmbed(t *testing.T) {
 	embed := rolloverCompleteEmbed(
 		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 3}},
-		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Zulrah", WeekNumber: 4}},
+		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Zulrah", WeekNumber: 4,
+			PickedBy: database.PickedByRandom, PickNote: "no poll was posted"}},
 		[]string{"Renamed"},
 	)
 	want := "**Completed Competitions:**\n- Boss of the Week: Vorkath (Week 3)\n\n" +
-		"**New Competitions Started:**\n- Boss of the Week: Zulrah (Week 4)\n\n" +
+		"**New Competitions Started:**\n- Boss of the Week: Zulrah (Week 4)\n" +
+		"  - Picked by: 🎲 Random draw\n  - ⚠️ no poll was posted\n\n" +
 		"Points have been calculated and awarded. Competitions rolled over automatically." +
 		"\n\n**Unresolved Missing Accounts:** 1\n\nRenamed"
 	if diff := cmp.Diff(want, embed.Description); diff != "" {
@@ -202,8 +204,8 @@ func TestCommandDefinitions(t *testing.T) {
 	b := &Bot{}
 	b.setupCommands()
 
-	if got := len(b.handlers); got != 10 {
-		t.Errorf("registered %d commands, want 10", got)
+	if got := len(b.handlers); got != 11 {
+		t.Errorf("registered %d commands, want 11", got)
 	}
 	for name, cmd := range b.handlers {
 		def := cmd.Definition

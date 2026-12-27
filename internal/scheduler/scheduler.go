@@ -21,11 +21,13 @@ type Scheduler struct {
 	store            Store
 	events           Events
 	snapshots        Snapshots
+	votes            Votes
 	leaderboards     LeaderboardUpdater
 	categoryRenamer  CategoryRenamer
 	notifier         Notifier
 	clock            Clock
 	missingAccountMu sync.Mutex
+	pollResultWait   time.Duration // how long a rollover waits for final poll results
 
 	cancel   context.CancelFunc // cancels the context derived in Start
 	wg       sync.WaitGroup     // tracks goroutines started by Start
@@ -34,12 +36,12 @@ type Scheduler struct {
 
 // New returns a Scheduler that uses the real clock. A nil notifier disables
 // notifications.
-func New(store Store, events Events, snapshots Snapshots, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier) *Scheduler {
-	return NewWithClock(store, events, snapshots, leaderboards, categoryRenamer, notifier, realClock{})
+func New(store Store, events Events, snapshots Snapshots, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier) *Scheduler {
+	return NewWithClock(store, events, snapshots, votes, leaderboards, categoryRenamer, notifier, realClock{})
 }
 
 // NewWithClock is like New but takes the clock to use, for tests.
-func NewWithClock(store Store, events Events, snapshots Snapshots, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier, clock Clock) *Scheduler {
+func NewWithClock(store Store, events Events, snapshots Snapshots, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier, clock Clock) *Scheduler {
 	if notifier == nil {
 		notifier = noopNotifier{}
 	}
@@ -47,10 +49,12 @@ func NewWithClock(store Store, events Events, snapshots Snapshots, leaderboards 
 		store:           store,
 		events:          events,
 		snapshots:       snapshots,
+		votes:           votes,
 		leaderboards:    leaderboards,
 		categoryRenamer: categoryRenamer,
 		notifier:        notifier,
 		clock:           clock,
+		pollResultWait:  30 * time.Second,
 	}
 }
 
