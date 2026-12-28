@@ -73,6 +73,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
 | Metric pick | `internal/competition/event.go` |
+| Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
 | Guild setup | `internal/discord/guild_initializer.go` |
 | BOTW/SOTW leaderboards | `internal/discord/event_board.go` |
 | Proof storage | `internal/proofstorage/r2.go` |

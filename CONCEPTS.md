@@ -142,6 +142,26 @@ _Avoid_: PB Category, activity slug
 The configured set of bosses or skills eligible to be chosen as the Competition Metric for a new week.
 _Avoid_: Leaderboard group, command choices
 
+**Weekly Poll**:
+The Discord poll in which the clan votes for the next Competition Metric, one for BOTW and one for SOTW, open from Friday to Sunday 00:00 UTC. Its options are Crowd Favourite, Run It Back and Mystery Pick.
+_Avoid_: Survey, ballot
+
+**Crowd Favourite**:
+The Weekly Poll option for the Competition Metric with the highest score: votes in past Weekly Polls plus members who reached the minimum in past weeks. Never the current Competition Metric; left out when nothing has a score.
+_Avoid_: Most popular, top boss
+
+**Run It Back**:
+The Weekly Poll option that repeats the current Competition Metric.
+_Avoid_: Rerun, replay
+
+**Mystery Pick**:
+The Weekly Poll option for a randomly drawn Competition Metric that stays hidden until the week starts. It also wins ties and polls without votes; its votes do not count for the metric behind it.
+_Avoid_: Random option, surprise boss
+
+**Forced Pick**:
+The next Competition Metric chosen by an admin with `/force-next`; it beats the Weekly Poll and applies to one week.
+_Avoid_: Override, admin queue
+
 **Recent Metric History**:
 The record of Competition Metrics used in prior weeks for one guild and one competition type, used when picking the next metric.
 _Avoid_: PB records, proof queue
@@ -151,7 +171,7 @@ Selection bias that lowers the chance a metric is picked again when it appears o
 _Avoid_: Ban list, guaranteed rotation, PB tie logic
 
 **Rollover**:
-The end-of-week transition that completes the current Weekly Competition, awards points, and starts the next week with a newly selected Competition Metric.
+The end-of-week transition that completes the current Weekly Competition, awards points, and starts the next week with the Forced Pick, else the Weekly Poll result, else a random draw.
 _Avoid_: Global Rebuild, guild initialization
 
 **Rollover Preparation**:

@@ -105,6 +105,12 @@ func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent,
 		description.WriteString("**New Competitions Started:**\n")
 		for _, event := range newEvents {
 			description.WriteString(fmt.Sprintf("- %s: %s (Week %d)\n", eventDisplayName(event.EventType), event.MetricName, event.WeekNumber))
+			if picked := formatPickedBy(event.PickedBy, event.MetricName); picked != "" {
+				description.WriteString(fmt.Sprintf("  - Picked by: %s\n", picked))
+			}
+			if event.PickNote != "" {
+				description.WriteString(fmt.Sprintf("  - ⚠️ %s\n", event.PickNote))
+			}
 		}
 		description.WriteString("\n")
 	}

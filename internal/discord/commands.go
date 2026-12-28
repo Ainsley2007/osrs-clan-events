@@ -21,6 +21,7 @@ func (b *Bot) setupCommands() {
 	b.registerCommand(b.stopCommand())
 	b.registerCommand(b.addPointsCommand())
 	b.registerCommand(b.submitPBCommand())
+	b.registerCommand(b.forceNextCommand())
 }
 
 func (b *Bot) registerCommand(cmd Command) {

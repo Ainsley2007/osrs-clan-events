@@ -64,6 +64,7 @@ func (s *SQLiteStore) init() error {
 			points_per_xp REAL,
 			threshold_kc INTEGER,
 			xp_threshold INTEGER,
+			picked_by TEXT NOT NULL DEFAULT '',
 			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
 		);`,
 		`CREATE TABLE IF NOT EXISTS snapshots (
@@ -162,6 +163,37 @@ func (s *SQLiteStore) init() error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_pb_submissions_pending_message
 			ON pb_submissions(guild_id, status, proof_message_id);`,
+		`CREATE TABLE IF NOT EXISTS metric_weeks (
+			guild_id TEXT NOT NULL,
+			type TEXT NOT NULL,
+			metric_json_id TEXT NOT NULL,
+			start_time DATETIME NOT NULL,
+			members_reached INTEGER NOT NULL,
+			PRIMARY KEY (guild_id, type, start_time)
+		);`,
+		`CREATE TABLE IF NOT EXISTS metric_polls (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT NOT NULL,
+			type TEXT NOT NULL,
+			closes_at DATETIME NOT NULL,
+			channel_id TEXT NOT NULL,
+			message_id TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL,
+			favourite_metric TEXT NOT NULL DEFAULT '',
+			repeat_metric TEXT NOT NULL,
+			mystery_metric TEXT NOT NULL,
+			favourite_votes INTEGER NOT NULL DEFAULT 0,
+			repeat_votes INTEGER NOT NULL DEFAULT 0,
+			mystery_votes INTEGER NOT NULL DEFAULT 0,
+			UNIQUE (guild_id, type, closes_at)
+		);`,
+		`CREATE TABLE IF NOT EXISTS forced_metrics (
+			guild_id TEXT NOT NULL,
+			type TEXT NOT NULL,
+			week_start DATETIME NOT NULL,
+			metric_json_id TEXT NOT NULL,
+			PRIMARY KEY (guild_id, type)
+		);`,
 	}
 
 	for _, query := range queries {
@@ -178,6 +210,9 @@ func (s *SQLiteStore) init() error {
 	if err := s.migratePBSubmissionLeaderboardDisplayName(); err != nil {
 		return fmt.Errorf("migrate pb submission leaderboard display name: %w", err)
 	}
+	if err := s.migrateEventPickedBy(); err != nil {
+		return fmt.Errorf("migrate event picked by: %w", err)
+	}
 	if err := s.seedPBCategories(); err != nil {
 		return err
 	}
@@ -185,6 +220,9 @@ func (s *SQLiteStore) init() error {
 		return err
 	}
 	s.ensureUniqueActiveEventIndex()
+	if _, err := s.db.Exec(recordFinishedWeeksSQL); err != nil {
+		return fmt.Errorf("record finished weeks: %w", err)
+	}
 	return nil
 }
 

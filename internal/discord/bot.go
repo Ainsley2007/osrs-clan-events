@@ -25,6 +25,7 @@ type Bot struct {
 	accountService     *competition.AccountService
 	initializerService *guildInitializer
 	eventService       *competition.EventService
+	voteService        *competition.VoteService
 	snapshotService    *competition.SnapshotService
 	leaderboardService *eventBoard
 	participantService *competition.ParticipantService
@@ -66,6 +67,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		accountService:     accountService,
 		initializerService: initializerService,
 		eventService:       eventService,
+		voteService:        competition.NewVoteService(store, firebaseClient, &voteBoard{session: dg}),
 		snapshotService:    snapshotService,
 		leaderboardService: leaderboardService,
 		participantService: participantService,
@@ -89,7 +91,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 
 // Scheduler wires background jobs to the bot's services and Discord notifier.
 func (b *Bot) Scheduler(store scheduler.Store) *scheduler.Scheduler {
-	return scheduler.New(store, b.eventService, b.snapshotService, b.leaderboardService, b.initializerService, b.notifier)
+	return scheduler.New(store, b.eventService, b.snapshotService, b.voteService, b.leaderboardService, b.initializerService, b.notifier)
 }
 
 // RegisterCommands replaces the bot's slash commands in a guild. An empty
@@ -166,6 +168,8 @@ func (b *Bot) handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionC
 		b.handleRSNAutocomplete(s, i)
 	case "submit-pb":
 		b.handlePBCategoryAutocomplete(s, i)
+	case "force-next":
+		b.handleForceNextAutocomplete(s, i)
 	}
 }
 

@@ -50,6 +50,7 @@ func TestBuildWeeklyLeaderboardEmbed(t *testing.T) {
 		GuildID: "g1", Type: database.EventTypeBOTW, WeekNumber: 3, MetricJSONID: "DT2",
 		BossesToTrack: `["Vardorvis","Duke Sucellus"]`, StartTime: now.Add(-time.Hour),
 		EndTime: now.Add(2*time.Hour + 30*time.Second), IsActive: true, PointsPerKC: 2, ThresholdKC: 10,
+		PickedBy: database.PickedByMystery,
 	}
 	if err := store.CreateEvent(ctx, event); err != nil {
 		t.Fatalf("CreateEvent: %v", err)
@@ -67,6 +68,7 @@ func TestBuildWeeklyLeaderboardEmbed(t *testing.T) {
 	}
 
 	want := "**Boss:** Vardorvis + Duke Sucellus\n" +
+		"**Picked by:** 🗳️ Vote - Mystery pick, which was **DT2**!\n" +
 		"**Threshold KC:** 10\n" +
 		"**Points/KC:** 2\n" +
 		"**Time left:** 2h 0m left\n\n" +

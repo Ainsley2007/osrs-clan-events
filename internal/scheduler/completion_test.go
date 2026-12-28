@@ -110,6 +110,12 @@ func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared
 	return nil
 }
 
+// noopVotes is a vote service without polls.
+type noopVotes struct{}
+
+func (noopVotes) OpenPolls(context.Context, time.Time)                 {}
+func (noopVotes) ClosePolls(context.Context, time.Time, time.Duration) {}
+
 // mockCompletionLeaderboards is a no-op.
 type mockCompletionLeaderboards struct{}
 
@@ -136,6 +142,7 @@ func completionSchedulerWithEvents(store *mockCompletionStore, snapshot *mockCom
 		store:           store,
 		events:          es,
 		snapshots:       snapshot,
+		votes:           noopVotes{},
 		leaderboards:    &mockCompletionLeaderboards{},
 		categoryRenamer: &mockCompletionCategoryRenamer{},
 		notifier:        noopNotifier{},

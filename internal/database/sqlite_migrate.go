@@ -115,6 +115,15 @@ func (s *SQLiteStore) migratePBSubmissionLeaderboardDisplayName() error {
 	return err
 }
 
+func (s *SQLiteStore) migrateEventPickedBy() error {
+	has, err := s.hasTableColumn("events", "picked_by")
+	if err != nil || has {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE events ADD COLUMN picked_by TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
 // LegacyDonationChannel is a channel that an admin picked with the removed
 // /setup-donation-channel command. It is only read by the one-time cleanup
 // that deletes these channels before DropLegacyDonationData runs.

@@ -39,6 +39,12 @@ type Snapshots interface {
 	DeactivateLongMissingAccounts(ctx context.Context, guildIDs []string, now time.Time) ([]competition.DeactivatedAccount, error)
 }
 
+// Votes is the part of competition.VoteService the scheduler uses.
+type Votes interface {
+	OpenPolls(ctx context.Context, now time.Time)
+	ClosePolls(ctx context.Context, now time.Time, wait time.Duration)
+}
+
 // LeaderboardUpdater redraws the BOTW and SOTW leaderboards; package discord
 // implements it.
 type LeaderboardUpdater interface {

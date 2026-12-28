@@ -22,11 +22,26 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 		case <-ticker.C():
 			s.processEventCompletions(ctx)
 			s.processPendingEventStarts(ctx)
+			s.processPolls(ctx)
 		case <-ctx.Done():
 			log.Println("Completion checker stopped")
 			return
 		}
 	}
+}
+
+// processPolls posts the weekly polls when they are due, and reads closed polls
+// that no rollover is waiting for. Posting is not interrupted by shutdown, so
+// the bot knows which message it posted.
+func (s *Scheduler) processPolls(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	work, cancel := detached(ctx, time.Minute)
+	defer cancel()
+	now := time.Now().UTC()
+	s.votes.ClosePolls(work, now, 0)
+	s.votes.OpenPolls(work, now)
 }
 
 // processPendingEventStarts creates initial snapshots for events whose start
@@ -179,6 +194,12 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 // stopping between those steps would leave the guild without an active event.
 // Once shutdown begins, no further guild rollover is started.
 func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, events []*database.Event) {
+	if len(events) > 0 {
+		// Before the rollover's own time limit starts, so waiting for Discord
+		// can't use it up.
+		s.votes.ClosePolls(shutdown, time.Now().UTC(), s.pollResultWait)
+	}
+
 	ctx, cancel := detached(shutdown, 5*time.Minute)
 	defer cancel()
 
@@ -283,6 +304,8 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 			EventType:  event.Type,
 			MetricName: prepared[i].MetricName,
 			WeekNumber: prepared[i].Event.WeekNumber,
+			PickedBy:   prepared[i].Event.PickedBy,
+			PickNote:   prepared[i].PickNote,
 		})
 
 		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {

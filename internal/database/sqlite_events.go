@@ -9,10 +9,10 @@ import (
 
 // Event returns the event with the given ID.
 func (s *SQLiteStore) Event(ctx context.Context, id int64) (*Event, error) {
-	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold FROM events WHERE id = ?`
+	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by FROM events WHERE id = ?`
 	var e Event
 	err := s.db.QueryRowContext(ctx, query, id).Scan(
-		&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold,
+		&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold, &e.PickedBy,
 	)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("event: %w", ErrNotFound)
@@ -42,7 +42,7 @@ func (s *SQLiteStore) logDuplicateActiveEventsIfNeeded(events []*Event, eventTyp
 
 // ActiveEvents returns the guild's running events of the given type, newest first.
 func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventType EventType) ([]*Event, error) {
-	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
+	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events WHERE guild_id = ? AND type = ? AND is_active = 1 ORDER BY start_time DESC`
 
 	rows, err := s.db.QueryContext(ctx, query, guildID, eventType)
@@ -54,7 +54,7 @@ func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventTyp
 	var events []*Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold); err != nil {
+		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold, &e.PickedBy); err != nil {
 			return nil, err
 		}
 		events = append(events, &e)
@@ -64,7 +64,7 @@ func (s *SQLiteStore) ActiveEvents(ctx context.Context, guildID string, eventTyp
 
 // AllEventsByGuildAndType returns every event of a type in a guild, active or not.
 func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID string, eventType EventType) ([]*Event, error) {
-	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
+	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events WHERE guild_id = ? AND type = ? ORDER BY start_time DESC`
 
 	rows, err := s.db.QueryContext(ctx, query, guildID, eventType)
@@ -76,7 +76,7 @@ func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID strin
 	var events []*Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold); err != nil {
+		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold, &e.PickedBy); err != nil {
 			return nil, err
 		}
 		events = append(events, &e)
@@ -86,9 +86,9 @@ func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID strin
 
 // CreateEvent inserts an event and sets its ID.
 func (s *SQLiteStore) CreateEvent(ctx context.Context, e *Event) error {
-	query := `INSERT INTO events (guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	res, err := s.db.ExecContext(ctx, query, e.GuildID, e.Type, e.WeekNumber, e.MetricJSONID, e.BossesToTrack, e.StartTime, e.EndTime, e.IsActive, e.PointsPerKC, e.PointsPerXP, e.ThresholdKC, e.XPThreshold)
+	query := `INSERT INTO events (guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	res, err := s.db.ExecContext(ctx, query, e.GuildID, e.Type, e.WeekNumber, e.MetricJSONID, e.BossesToTrack, e.StartTime, e.EndTime, e.IsActive, e.PointsPerKC, e.PointsPerXP, e.ThresholdKC, e.XPThreshold, e.PickedBy)
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (s *SQLiteStore) CreateEvent(ctx context.Context, e *Event) error {
 
 // PendingStartEvents returns active events that started in the last 10 minutes.
 func (s *SQLiteStore) PendingStartEvents(ctx context.Context) ([]*Event, error) {
-	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
+	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events 
 		WHERE is_active = 1 
 		AND start_time <= datetime('now')
@@ -118,7 +118,7 @@ func (s *SQLiteStore) PendingStartEvents(ctx context.Context) ([]*Event, error) 
 	var events []*Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold); err != nil {
+		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold, &e.PickedBy); err != nil {
 			return nil, err
 		}
 		events = append(events, &e)
@@ -129,7 +129,7 @@ func (s *SQLiteStore) PendingStartEvents(ctx context.Context) ([]*Event, error) 
 // AllActiveEvents returns active events in all guilds that have started and
 // end more than 10 minutes from now.
 func (s *SQLiteStore) AllActiveEvents(ctx context.Context) ([]*Event, error) {
-	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
+	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events 
 		WHERE is_active = 1 
 		AND start_time <= datetime('now')
@@ -145,7 +145,7 @@ func (s *SQLiteStore) AllActiveEvents(ctx context.Context) ([]*Event, error) {
 	var events []*Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold); err != nil {
+		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold, &e.PickedBy); err != nil {
 			return nil, err
 		}
 		events = append(events, &e)
@@ -155,7 +155,7 @@ func (s *SQLiteStore) AllActiveEvents(ctx context.Context) ([]*Event, error) {
 
 // ExpiredActiveEvents returns active events whose end time has passed, oldest first.
 func (s *SQLiteStore) ExpiredActiveEvents(ctx context.Context) ([]*Event, error) {
-	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold
+	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events 
 		WHERE is_active = 1 
 		AND end_time <= datetime('now')
@@ -170,7 +170,7 @@ func (s *SQLiteStore) ExpiredActiveEvents(ctx context.Context) ([]*Event, error)
 	var events []*Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold); err != nil {
+		if err := rows.Scan(&e.ID, &e.GuildID, &e.Type, &e.WeekNumber, &e.MetricJSONID, &e.BossesToTrack, &e.StartTime, &e.EndTime, &e.IsActive, &e.PointsPerKC, &e.PointsPerXP, &e.ThresholdKC, &e.XPThreshold, &e.PickedBy); err != nil {
 			return nil, err
 		}
 		events = append(events, &e)
@@ -178,9 +178,19 @@ func (s *SQLiteStore) ExpiredActiveEvents(ctx context.Context) ([]*Event, error)
 	return events, rows.Err()
 }
 
-// DeactivateEvent marks an event as finished.
+// DeactivateEvent marks an event as finished and records, without member
+// names, how many members reached its minimum.
 func (s *SQLiteStore) DeactivateEvent(ctx context.Context, eventID int64) error {
-	query := `UPDATE events SET is_active = 0 WHERE id = ?`
-	_, err := s.db.ExecContext(ctx, query, eventID)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE events SET is_active = 0 WHERE id = ?`, eventID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, recordFinishedWeeksSQL); err != nil {
+		return fmt.Errorf("record finished weeks: %w", err)
+	}
+	return tx.Commit()
 }
