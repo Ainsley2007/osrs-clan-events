@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 )
 
@@ -65,7 +65,7 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 		return
 	}
 
-	startTime := time.Now().UTC()
+	startTime := clock.Now()
 
 	botwResult, err := b.eventService.StartBOTW(ctx, i.GuildID, startTime)
 	if err != nil {

@@ -1,0 +1,30 @@
+# The dev bot: the image of the develop branch, for the private server of the owner.
+# Keep this file in its own folder next to the clan bot's, ~/osrs-events-dev; see DEPLOY.md.
+#
+#   - .env   → one line: DISCORD_TOKEN of the dev bot
+#   - ./data → its own database and the saved /dev-jump
+#   - ./logs → its own logs
+#
+services:
+  osrs-events-dev:
+    image: ghcr.io/ainsley2007/osrs-clan-events:dev
+    container_name: osrs-events-dev
+    restart: unless-stopped
+    # Time to finish an in-flight rollover after SIGTERM, as for the clan bot.
+    stop_grace_period: 2m
+    # A leak or busy loop in a dev build must not slow down the clan bot on the same machine.
+    mem_limit: 256m
+    cpus: 0.5
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ../osrs-events/firebase-credentials.json:/app/firebase-credentials.json:ro
+    env_file:
+      - .env
+    environment:
+      - DEV_MODE=true
+      - DATABASE_PATH=/app/data/osrs_events.db
+      - LOG_FILE=/app/logs/app.log
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/firebase-credentials.json
+    labels:
+      - com.centurylinklabs.watchtower.enable=true

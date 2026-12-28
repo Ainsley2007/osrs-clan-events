@@ -22,6 +22,9 @@ func (b *Bot) setupCommands() {
 	b.registerCommand(b.addPointsCommand())
 	b.registerCommand(b.submitPBCommand())
 	b.registerCommand(b.forceNextCommand())
+	if b.devClock != nil {
+		b.registerCommand(b.devJumpCommand())
+	}
 }
 
 func (b *Bot) registerCommand(cmd Command) {

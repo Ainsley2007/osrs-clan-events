@@ -5,6 +5,8 @@ import (
 	"log"
 	"time"
 
+	"osrs-events/internal/clock"
+
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -18,7 +20,7 @@ func sendCompetitionStartedLog(s *discordgo.Session, channelID string, botwBoss,
 		Description: fmt.Sprintf("**BOTW:** %s (Week %d)\n**SOTW:** %s (Week %d)\n**Ends:** <t:%d:F>\n\nStarted by: <@%s>",
 			botwBoss, botwWeek, sotwSkill, sotwWeek, ends.Unix(), startedBy),
 		Color:     0x00AA00,
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Timestamp: clock.Now().Format(time.RFC3339),
 	}
 
 	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
@@ -42,7 +44,7 @@ func sendCompetitionStoppedLog(s *discordgo.Session, channelID string, stoppedEv
 		Title:       "🛑 Competitions Stopped",
 		Description: description,
 		Color:       0xFF6600,
-		Timestamp:   time.Now().UTC().Format(time.RFC3339),
+		Timestamp:   clock.Now().Format(time.RFC3339),
 	}
 
 	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {

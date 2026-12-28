@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"osrs-events/internal/proofstorage"
 )
 
 var allKeys = []string{
 	"DISCORD_TOKEN", "DATABASE_PATH", "GOOGLE_APPLICATION_CREDENTIALS",
-	"R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_BASE_URL",
+	"R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_BASE_URL", "DEV_MODE",
 }
 
 // isolate runs the test in an empty directory with every config variable
@@ -69,6 +71,37 @@ func TestLoad_MalformedDotEnvIsAnError(t *testing.T) {
 	}
 	if _, err := Load(); err == nil {
 		t.Fatal("Load with a malformed .env succeeded, want an error")
+	}
+}
+
+func TestDevModeNeedsNoR2AndIgnoresIt(t *testing.T) {
+	isolate(t)
+	t.Setenv("DISCORD_TOKEN", "tok")
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "creds.json")
+	load := func() *Config {
+		t.Helper()
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		return cfg
+	}
+
+	for _, off := range []string{"", "false"} {
+		t.Setenv("DEV_MODE", off)
+		if cfg := load(); cfg.DevMode || cfg.Validate() == nil {
+			t.Errorf("DEV_MODE=%q: DevMode = %v, Validate() = %v, want R2 to be required", off, cfg.DevMode, cfg.Validate())
+		}
+	}
+
+	t.Setenv("DEV_MODE", "true")
+	if err := load().Validate(); err != nil {
+		t.Errorf("Validate() in dev mode = %v, want nil", err)
+	}
+	t.Setenv("R2_ACCOUNT_ID", "acct")
+	t.Setenv("R2_ACCESS_KEY_ID", "key")
+	if cfg := load(); !cfg.DevMode || cfg.R2 != (proofstorage.R2Config{}) {
+		t.Errorf("DevMode = %v, R2 = %+v, want dev mode without R2 settings", cfg.DevMode, cfg.R2)
 	}
 }
 

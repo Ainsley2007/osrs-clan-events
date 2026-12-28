@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
@@ -39,7 +40,7 @@ func (s *Scheduler) processPolls(ctx context.Context) {
 	}
 	work, cancel := detached(ctx, time.Minute)
 	defer cancel()
-	now := time.Now().UTC()
+	now := clock.Now()
 	s.votes.ClosePolls(work, now, 0)
 	s.votes.OpenPolls(work, now)
 }
@@ -197,7 +198,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 	if len(events) > 0 {
 		// Before the rollover's own time limit starts, so waiting for Discord
 		// can't use it up.
-		s.votes.ClosePolls(shutdown, time.Now().UTC(), s.pollResultWait)
+		s.votes.ClosePolls(shutdown, clock.Now(), s.pollResultWait)
 	}
 
 	ctx, cancel := detached(shutdown, 5*time.Minute)
@@ -226,7 +227,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 	}
 
 	if snapshotResult != nil {
-		s.processMissingAccountNotifications(ctx, time.Now().UTC(), snapshotResult)
+		s.processMissingAccountNotifications(ctx, clock.Now(), snapshotResult)
 	}
 
 	decisions := classifyFailuresByGuild(snapshotResult)

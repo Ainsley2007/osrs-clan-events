@@ -23,6 +23,21 @@ type Store interface {
 	Owns(proofURL string) bool
 }
 
+// OriginalLinks is a Store that copies nothing: a proof keeps the link it was
+// submitted with. The dev bot uses it, so it can never touch the clan's proofs.
+type OriginalLinks struct{}
+
+// PersistFromURL returns sourceURL.
+func (OriginalLinks) PersistFromURL(_ context.Context, _ int64, sourceURL string) (string, error) {
+	return sourceURL, nil
+}
+
+// DeleteBySubmissionID does nothing.
+func (OriginalLinks) DeleteBySubmissionID(context.Context, int64) error { return nil }
+
+// Owns reports true: no link needs to be copied.
+func (OriginalLinks) Owns(string) bool { return true }
+
 func objectKey(submissionID int64, ext string) string {
 	return fmt.Sprintf("%d%s", submissionID, ext)
 }

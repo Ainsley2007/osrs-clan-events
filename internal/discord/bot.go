@@ -6,6 +6,7 @@ import (
 	"log"
 	"sync"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
@@ -33,6 +34,7 @@ type Bot struct {
 	pbBoard            *pbBoard
 	handlers           map[string]Command
 	notifier           scheduler.Notifier
+	devClock           *clock.Jumper // nil unless in dev mode
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
@@ -43,8 +45,9 @@ type Bot struct {
 	legacyDonationCleanup sync.Once
 }
 
-// New creates a Bot and its services. Call Start to connect.
-func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store) (*Bot, error) {
+// New creates a Bot and its services. Call Start to connect. devClock adds
+// /dev-jump; it must be nil outside dev mode.
+func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		return nil, err
@@ -74,6 +77,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		pbService:          pbService,
 		pbBoard:            pbBoard,
 		notifier:           NewSessionNotifier(dg),
+		devClock:           devClock,
 		initInProgress:     make(map[string]bool),
 		legacyStore:        store,
 	}

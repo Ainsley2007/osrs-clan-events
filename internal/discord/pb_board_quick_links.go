@@ -3,8 +3,8 @@ package discord
 import (
 	"context"
 	"fmt"
-	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 
@@ -72,7 +72,7 @@ func (b *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string,
 		return fmt.Errorf("quick links embed has no fields")
 	}
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	state, err := b.store.PBGroupBundleMessage(ctx, guildID, pb.QuickLinksStateGroupName)
 	if err != nil || state == nil || state.MessageID == "" {
 		msg, err := b.session.ChannelMessageSendEmbed(channelID, embed)

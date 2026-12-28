@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"time"
+
+	"osrs-events/internal/clock"
 )
 
 // Event returns the event with the given ID.
@@ -100,16 +103,22 @@ func (s *SQLiteStore) CreateEvent(ctx context.Context, e *Event) error {
 	return nil
 }
 
+// sqlTime formats t the way SQLite's datetime() does, for comparing with stored times.
+func sqlTime(t time.Time) string {
+	return t.UTC().Format(time.DateTime)
+}
+
 // PendingStartEvents returns active events that started in the last 10 minutes.
 func (s *SQLiteStore) PendingStartEvents(ctx context.Context) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events 
 		WHERE is_active = 1 
-		AND start_time <= datetime('now')
-		AND start_time >= datetime('now', '-10 minutes')
+		AND start_time <= ?
+		AND start_time >= ?
 		ORDER BY start_time ASC`
 
-	rows, err := s.db.QueryContext(ctx, query)
+	now := clock.Now()
+	rows, err := s.db.QueryContext(ctx, query, sqlTime(now), sqlTime(now.Add(-10*time.Minute)))
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +141,12 @@ func (s *SQLiteStore) AllActiveEvents(ctx context.Context) ([]*Event, error) {
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events 
 		WHERE is_active = 1 
-		AND start_time <= datetime('now')
-		AND end_time > datetime('now', '+10 minutes')
+		AND start_time <= ?
+		AND end_time > ?
 		ORDER BY guild_id, type`
 
-	rows, err := s.db.QueryContext(ctx, query)
+	now := clock.Now()
+	rows, err := s.db.QueryContext(ctx, query, sqlTime(now), sqlTime(now.Add(10*time.Minute)))
 	if err != nil {
 		return nil, err
 	}
@@ -158,10 +168,10 @@ func (s *SQLiteStore) ExpiredActiveEvents(ctx context.Context) ([]*Event, error)
 	query := `SELECT id, guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by
 		FROM events 
 		WHERE is_active = 1 
-		AND end_time <= datetime('now')
+		AND end_time <= ?
 		ORDER BY end_time ASC`
 
-	rows, err := s.db.QueryContext(ctx, query)
+	rows, err := s.db.QueryContext(ctx, query, sqlTime(clock.Now()))
 	if err != nil {
 		return nil, err
 	}

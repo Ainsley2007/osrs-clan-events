@@ -26,7 +26,7 @@ var ErrPollGone = errors.New("poll message no longer exists")
 // PollState is what Discord reports about a poll.
 type PollState struct {
 	Final  bool      // the poll is closed and Votes are the final counts
-	EndsAt time.Time // zero if unknown
+	EndsAt time.Time // on the bot's clock; zero if unknown
 	Votes  []int     // per answer, in the order they were posted
 }
 

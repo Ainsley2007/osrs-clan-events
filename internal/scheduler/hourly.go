@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
@@ -90,7 +91,7 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 		logParkedAccounts(guildID, result.ParkedAccounts)
 	}
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	s.processMissingAccountNotifications(ctx, now, result)
 	s.deactivateLongMissingAccounts(ctx, guildsMap, now)
 

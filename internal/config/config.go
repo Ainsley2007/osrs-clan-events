@@ -19,7 +19,10 @@ type Config struct {
 	DiscordToken                 string
 	DatabasePath                 string
 	GoogleApplicationCredentials string
-	R2                           proofstorage.R2Config
+	// DevMode runs the bot as the dev bot: with a clock that can jump forward and
+	// without proof storage.
+	DevMode bool
+	R2      proofstorage.R2Config // empty in dev mode
 }
 
 // Load reads settings from the environment. A .env file in the working
@@ -32,18 +35,22 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("load .env: %w", err)
 	}
 
-	return &Config{
+	cfg := &Config{
 		DiscordToken:                 os.Getenv("DISCORD_TOKEN"),
 		DatabasePath:                 envOrDefault("DATABASE_PATH", "osrs_events.db"),
 		GoogleApplicationCredentials: os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"),
-		R2: proofstorage.R2Config{
+		DevMode:                      os.Getenv("DEV_MODE") == "true",
+	}
+	if !cfg.DevMode {
+		cfg.R2 = proofstorage.R2Config{
 			AccountID:       os.Getenv("R2_ACCOUNT_ID"),
 			AccessKeyID:     os.Getenv("R2_ACCESS_KEY_ID"),
 			SecretAccessKey: os.Getenv("R2_SECRET_ACCESS_KEY"),
 			Bucket:          envOrDefault("R2_BUCKET", "pb-challenge"),
 			PublicBaseURL:   os.Getenv("R2_PUBLIC_BASE_URL"),
-		},
-	}, nil
+		}
+	}
+	return cfg, nil
 }
 
 // Validate reports every required setting the bot needs that is missing, in
@@ -56,7 +63,9 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.GoogleApplicationCredentials) == "" {
 		missing = append(missing, "GOOGLE_APPLICATION_CREDENTIALS")
 	}
-	missing = append(missing, c.R2.MissingEnvVars()...)
+	if !c.DevMode {
+		missing = append(missing, c.R2.MissingEnvVars()...)
+	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing or empty environment variables: %s", strings.Join(missing, ", "))
 	}

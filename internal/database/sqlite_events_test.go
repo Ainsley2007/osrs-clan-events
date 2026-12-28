@@ -76,7 +76,7 @@ func TestEventLifecycle(t *testing.T) {
 }
 
 // TestEventTimeWindows checks the scheduler's queries, which compare stored
-// times with SQLite's datetime('now').
+// times with the bot's clock.
 func TestEventTimeWindows(t *testing.T) {
 	ctx := t.Context()
 	// One guild per event: a guild can only have one active event per type.
