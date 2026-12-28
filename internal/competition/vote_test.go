@@ -173,9 +173,9 @@ func (e *voteEnv) poll(t *testing.T, eventType database.EventType) *database.Met
 	return polls[0]
 }
 
-func (e *voteEnv) prepare(t *testing.T) *PreparedRolloverEvent {
+func (e *voteEnv) prepare(t *testing.T, eventType database.EventType) *PreparedRolloverEvent {
 	t.Helper()
-	prepared, err := e.events.PrepareRolloverEvent(t.Context(), "g1", database.EventTypeBOTW, sunday)
+	prepared, err := e.events.PrepareRolloverEvent(t.Context(), "g1", eventType, sunday)
 	if err != nil {
 		t.Fatalf("PrepareRolloverEvent: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestOpenPollsFailureIsReportedOnceAndLeavesOtherPollAlone(t *testing.T) {
 	}
 
 	e.votes.ClosePolls(t.Context(), sunday, 0)
-	if got := e.prepare(t); got.Event.PickedBy != database.PickedByRandom || got.PickNote != "no poll was posted" {
+	if got := e.prepare(t, database.EventTypeBOTW); got.Event.PickedBy != database.PickedByRandom || got.PickNote != "no poll was posted" {
 		t.Errorf("rollover = picked by %q, note %q, want random, no poll was posted", got.Event.PickedBy, got.PickNote)
 	}
 }
@@ -372,6 +372,31 @@ func TestOpenPollsRecoversAfterFailure(t *testing.T) {
 
 	if len(e.board.posted) != 2 || len(e.board.adminLogs) != 4 {
 		t.Errorf("posted %d polls with admin logs %q, want 2 polls, 2 failures and 2 recoveries", len(e.board.posted), e.board.adminLogs)
+	}
+}
+
+// Ticks on which there is nothing to post must not forget a reported problem.
+func TestOpenPollsRecoveryIsReportedAfterRestartedWeek(t *testing.T) {
+	ctx := t.Context()
+	e := newVoteEnv(t)
+	e.board.postErr = func(string) error { return errors.New("down") }
+	e.votes.OpenPolls(ctx, friday)
+
+	stopped, err := e.store.ActiveEvent(ctx, "g1", database.EventTypeBOTW)
+	if err != nil {
+		t.Fatalf("ActiveEvent: %v", err)
+	}
+	if err := e.store.DeactivateEvent(ctx, stopped.ID); err != nil {
+		t.Fatalf("DeactivateEvent: %v", err)
+	}
+	e.votes.OpenPolls(ctx, friday.Add(time.Minute))
+
+	e.addEvent(t, database.EventTypeBOTW, "Vorkath", friday.Add(2*time.Minute), true)
+	e.board.postErr = nil
+	e.votes.OpenPolls(ctx, friday.Add(3*time.Minute))
+
+	if want := "logs: ✅ The BOTW poll is posted now."; !slices.Contains(e.board.adminLogs, want) {
+		t.Errorf("admin logs = %q, want them to contain %q", e.board.adminLogs, want)
 	}
 }
 
@@ -453,7 +478,7 @@ func TestClosePollsWaitsForFinalResults(t *testing.T) {
 	if e.board.reads != reads {
 		t.Error("closed polls were read again")
 	}
-	if got := e.prepare(t); got.MetricName != p.MysteryMetric || got.Event.PickedBy != database.PickedByMystery {
+	if got := e.prepare(t, database.EventTypeBOTW); got.MetricName != p.MysteryMetric || got.Event.PickedBy != database.PickedByMystery {
 		t.Errorf("next event = %q picked by %q, want the Mystery pick %q", got.MetricName, got.Event.PickedBy, p.MysteryMetric)
 	}
 }
@@ -466,7 +491,7 @@ func TestClosePollsStopsWaiting(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("ClosePolls took %v, want it to stop after its wait", d)
 	}
-	if got := e.prepare(t); got.Event.PickedBy != database.PickedByRandom || got.PickNote == "" {
+	if got := e.prepare(t, database.EventTypeBOTW); got.Event.PickedBy != database.PickedByRandom || got.PickNote == "" {
 		t.Errorf("rollover = picked by %q, note %q, want random with a note", got.Event.PickedBy, got.PickNote)
 	}
 }
@@ -479,7 +504,7 @@ func TestClosePollsDeletedMessage(t *testing.T) {
 	if got := e.poll(t, database.EventTypeBOTW).Status; got != database.MetricPollFailed {
 		t.Errorf("status = %q, want failed", got)
 	}
-	got := e.prepare(t)
+	got := e.prepare(t, database.EventTypeBOTW)
 	wantNote := "the poll could not be read, its message may be deleted"
 	if got.Event.PickedBy != database.PickedByRandom || got.PickNote != wantNote {
 		t.Errorf("rollover = picked by %q, note %q, want %q, %q", got.Event.PickedBy, got.PickNote, database.PickedByRandom, wantNote)
@@ -508,10 +533,10 @@ func TestPollWinner(t *testing.T) {
 	}
 }
 
-// savePoll stores a closed boss poll for the week starting on sunday.
+// savePoll stores p as a closed poll for the week starting on sunday.
 func (e *voteEnv) savePoll(t *testing.T, p *database.MetricPoll) {
 	t.Helper()
-	p.GuildID, p.Type, p.ClosesAt, p.MessageID, p.Status = "g1", database.EventTypeBOTW, sunday, "m", database.MetricPollClosed
+	p.GuildID, p.ClosesAt, p.MessageID, p.Status = "g1", sunday, "m", database.MetricPollClosed
 	if err := e.store.CreateMetricPoll(t.Context(), p); err != nil {
 		t.Fatalf("CreateMetricPoll: %v", err)
 	}
@@ -523,9 +548,9 @@ func (e *voteEnv) savePoll(t *testing.T, p *database.MetricPoll) {
 func TestRolloverWhenWinnerLeftThePool(t *testing.T) {
 	t.Run("run it back keeps this week's settings", func(t *testing.T) {
 		e := newVoteEnv(t)
-		e.savePoll(t, &database.MetricPoll{RepeatMetric: "Vorkath", MysteryMetric: "Zulrah", RepeatVotes: 1})
+		e.savePoll(t, &database.MetricPoll{Type: database.EventTypeBOTW, RepeatMetric: "Vorkath", MysteryMetric: "Zulrah", RepeatVotes: 1})
 		e.config.config = votePool("Zulrah").config
-		got := e.prepare(t)
+		got := e.prepare(t, database.EventTypeBOTW)
 		if got.MetricName != "Vorkath" {
 			t.Errorf("MetricName = %q, want Vorkath", got.MetricName)
 		}
@@ -540,15 +565,47 @@ func TestRolloverWhenWinnerLeftThePool(t *testing.T) {
 	})
 	t.Run("favourite falls back to a random draw", func(t *testing.T) {
 		e := newVoteEnv(t)
-		e.savePoll(t, &database.MetricPoll{FavouriteMetric: "Hydra", RepeatMetric: "Vorkath", MysteryMetric: "Zulrah", FavouriteVotes: 1})
+		e.savePoll(t, &database.MetricPoll{Type: database.EventTypeBOTW, FavouriteMetric: "Hydra", RepeatMetric: "Vorkath", MysteryMetric: "Zulrah", FavouriteVotes: 1})
 		e.config.config = votePool("Zulrah").config
-		got := e.prepare(t)
+		got := e.prepare(t, database.EventTypeBOTW)
 		wantNote := "Hydra was chosen but is no longer in the pool"
 		if got.MetricName != "Zulrah" || got.Event.PickedBy != database.PickedByRandom || got.PickNote != wantNote {
 			t.Errorf("next event = %q picked by %q, note %q, want %q, %q, %q",
 				got.MetricName, got.Event.PickedBy, got.PickNote, "Zulrah", database.PickedByRandom, wantNote)
 		}
 	})
+}
+
+func TestRolloverUsesChosenMetric(t *testing.T) {
+	tests := []struct {
+		eventType     database.EventType
+		voted, forced string
+	}{
+		{database.EventTypeBOTW, "Hydra", "Kraken"},
+		{database.EventTypeSOTW, "Mining", "Fishing"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.eventType), func(t *testing.T) {
+			e := newVoteEnv(t)
+			wantNext := func(metric string, pickedBy database.PickedBy) {
+				t.Helper()
+				for range 20 { // a random draw would not keep giving the same metric
+					got := e.prepare(t, tt.eventType)
+					if got.MetricName != metric || got.Event.MetricJSONID != metric || got.Event.PickedBy != pickedBy {
+						t.Fatalf("next event = %q (stored as %q) picked by %q, want %q picked by %q",
+							got.MetricName, got.Event.MetricJSONID, got.Event.PickedBy, metric, pickedBy)
+					}
+				}
+			}
+
+			e.savePoll(t, &database.MetricPoll{Type: tt.eventType, RepeatMetric: "Other", MysteryMetric: tt.voted, MysteryVotes: 1})
+			wantNext(tt.voted, database.PickedByMystery)
+			if _, err := e.votes.ForceNext(t.Context(), "g1", tt.eventType, tt.forced); err != nil {
+				t.Fatalf("ForceNext(%q): %v", tt.forced, err)
+			}
+			wantNext(tt.forced, database.PickedByAdmin)
+		})
+	}
 }
 
 func TestForceNext(t *testing.T) {
@@ -562,7 +619,7 @@ func TestForceNext(t *testing.T) {
 	}
 	wantForced := func(when, name string) {
 		t.Helper()
-		if got := e.prepare(t); got.MetricName != name || got.Event.PickedBy != database.PickedByAdmin || got.PickNote != "" {
+		if got := e.prepare(t, database.EventTypeBOTW); got.MetricName != name || got.Event.PickedBy != database.PickedByAdmin || got.PickNote != "" {
 			t.Errorf("forced %s: next event = %q picked by %q, note %q, want %s by an admin", when, got.MetricName, got.Event.PickedBy, got.PickNote, name)
 		}
 	}

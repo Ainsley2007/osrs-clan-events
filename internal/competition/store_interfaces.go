@@ -1,6 +1,6 @@
 // Package competition holds the competition logic: linked accounts, BOTW and
-// SOTW events and their rollover, the weekly vote, hiscore snapshots
-// and points, and guild settings. It is shared by the Discord handlers and the
+// SOTW events and their rollover, the weekly vote, hiscore snapshots and
+// points, and guild settings. It is shared by the Discord handlers and the
 // scheduler and does not import Discord.
 package competition
 

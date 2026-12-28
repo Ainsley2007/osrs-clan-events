@@ -110,7 +110,10 @@ func (s *VoteService) openPoll(ctx context.Context, now time.Time, guildID strin
 		s.logged[key] = err.Error()
 		return
 	}
-	if posted && s.adminTold[key] {
+	if !posted {
+		return
+	}
+	if s.adminTold[key] {
 		s.adminLog(ctx, guildID, fmt.Sprintf("✅ The %s poll is posted now.", name))
 	}
 	delete(s.logged, key)
@@ -296,8 +299,7 @@ func (s *VoteService) ClosePolls(ctx context.Context, now time.Time, wait time.D
 }
 
 // closePoll tries to end the poll and store its votes. It reports whether the
-// poll is resolved: its votes are stored, or it
-// is marked as failed.
+// poll is resolved: its votes are stored, or it is marked as failed.
 func (s *VoteService) closePoll(ctx context.Context, now time.Time, p *database.MetricPoll) bool {
 	key := fmt.Sprintf("close/%d", p.ID)
 	if err := s.tryClosePoll(ctx, now, p); err != nil {
