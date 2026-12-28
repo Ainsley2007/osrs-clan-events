@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
@@ -202,7 +203,7 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 // createSnapshotsIfStarted creates initial snapshots when the event's start time is now or in the past.
 // During rollover the new event starts at the old event's end time, so this fires immediately.
 func (s *EventService) createSnapshotsIfStarted(ctx context.Context, event *database.Event, startTime time.Time, metricName string) (*InitialSnapshotResult, error) {
-	if startTime.UTC().After(time.Now().UTC()) {
+	if startTime.UTC().After(clock.Now()) {
 		return nil, nil
 	}
 	result, err := s.snapshotService.CreateInitialSnapshotsWithResult(ctx, event.ID, event.GuildID, metricName)
@@ -222,7 +223,7 @@ func (s *EventService) IsEventRunning(ctx context.Context, guildID string, event
 		return false, err
 	}
 
-	return time.Now().UTC().Before(event.EndTime.UTC()), nil
+	return clock.Now().Before(event.EndTime.UTC()), nil
 }
 
 // CreateEvent saves a new event. It ends at the next Sunday 00:00 UTC after

@@ -17,6 +17,7 @@ vendor/
 
 # Database
 *.db
+dev-clock.txt*
 
 # Firebase
 firebase-credentials.json

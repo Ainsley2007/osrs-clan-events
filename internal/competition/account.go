@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 )
 
@@ -103,7 +103,7 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 		sotwEvent = nil
 	}
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	var eventsToCreate []*database.Event
 
 	if botwEvent != nil {

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 
@@ -109,7 +110,7 @@ func (b *pbBoard) RefreshGroupBundle(ctx context.Context, guildID, groupName str
 		return err
 	}
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	state, err := b.store.PBGroupBundleMessage(ctx, guildID, groupName)
 	if err != nil || state == nil {
 		return b.GlobalRebuildGroupBundles(ctx, guildID)
@@ -187,7 +188,7 @@ func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) er
 		}); err != nil {
 			return b.GlobalRebuildGroupBundles(ctx, guildID)
 		}
-		state.UpdatedAt = time.Now().UTC()
+		state.UpdatedAt = clock.Now()
 		if err := b.store.UpsertPBGroupBundleMessage(ctx, state); err != nil {
 			return err
 		}
@@ -241,7 +242,7 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
+	now := clock.Now()
 	groupMessageIDs := make(map[string]string, len(groups))
 	for _, group := range groups {
 		embeds, err := b.buildEmbedsForGroup(ctx, guildID, group)
@@ -470,7 +471,7 @@ func writeLeaderboardEmbedDescription(b *strings.Builder, rows []pbLeaderboardRo
 }
 
 func (b *pbBoard) buildLeaderboardEmbed(category *database.PBCategory, records []*database.PBRecord) *discordgo.MessageEmbed {
-	now := time.Now().UTC()
+	now := clock.Now()
 	rows := rankPBLeaderboardPlaceRows(records)
 
 	var description strings.Builder

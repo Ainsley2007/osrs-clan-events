@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/proofstorage"
 )
@@ -196,7 +197,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 
 	leaderboardDisplayName := formatLeaderboardDisplayName(input.DisplayName, input.TeammateNames)
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	submission := &database.PBSubmission{
 		GuildID:                input.GuildID,
 		CategorySlug:           input.CategorySlug,
@@ -316,12 +317,12 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 		if err != nil {
 			return nil, err
 		}
-		if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, time.Now().UTC()); err != nil {
+		if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, clock.Now()); err != nil {
 			return nil, fmt.Errorf("save proof url: %w", err)
 		}
 	}
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	record := &database.PBRecord{
 		GuildID:           submission.GuildID,
 		CategorySlug:      submission.CategorySlug,
@@ -381,7 +382,7 @@ func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, cate
 // abandonSubmission closes a submission that could not be fully set up, so
 // it never lingers as pending, and removes any proof already uploaded for it.
 func (s *Service) abandonSubmission(ctx context.Context, submissionID int64) {
-	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, time.Now().UTC()); err != nil {
+	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, clock.Now()); err != nil {
 		log.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
 	}
 	s.rollbackUploadedProof(ctx, submissionID)
@@ -403,7 +404,7 @@ func (s *Service) HandleRejection(ctx context.Context, guildID, proofMessageID, 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.RejectPBSubmission(ctx, submission.ID, reviewerDiscordID, time.Now().UTC()); err != nil {
+	if err := s.store.RejectPBSubmission(ctx, submission.ID, reviewerDiscordID, clock.Now()); err != nil {
 		return nil, err
 	}
 	// The proof was copied to storage at submit time; a rejected PB no longer needs it.

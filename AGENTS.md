@@ -22,6 +22,7 @@ See [README.md](README.md) for env vars and [DEPLOY.md](DEPLOY.md) for productio
 cmd/osrs-events/       Bot entrypoint
 cmd/r2-check/          R2 connectivity check
 internal/
+  clock/               The bot's time; every rule asks clock.Now(), never time.Now()
   database/            SQLite store (schema, migrations, PB seeds); guarded by TestSchemaUnchanged
   competition/         Competition logic (accounts, events, snapshots, points); no Discord imports
   pb/                  PB submissions and review; no Discord imports
@@ -51,6 +52,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 - **Tests:** `go test` on packages you change. New PB category seeds go in the `groups` table of `TestActivePBCategoriesGroupedOrder` (`sqlite_pb_test.go`).
 - **PB categories:** seed in `sqlite_seed_pb.go` (`seedPBCategories`); no migration for new slugs (`ON CONFLICT DO UPDATE`). Then regenerate the schema guard file (see below).
 - **Production database:** the bot runs on a live SQLite database. `TestSchemaUnchanged` compares a fresh schema and seed data with `internal/database/testdata/schema.golden`. Never change tables, columns or stored values (e.g. `"botw"`, `"pending"`) in a refactor; a real schema change must be an additive migration that works on the existing database. Regenerate with `go test ./internal/database -run TestSchemaUnchanged -update-schema` only for intended changes.
+- **Time:** a rule asks `clock.Now()`, also for SQL (pass it as a parameter, no `datetime('now')`), so `/dev-jump` moves it. Convert a time that Discord reports with `clock.FromReal`. Only measuring a duration uses `time.Now()`; `TestOnlyTheClockAsksForTheRealTime` guards this.
 - **Metrics:** BOTW/SOTW pools = Firebase Remote Config; PB categories = SQLite seeds.
 - **Branching:** Feature branch for non-trivial work. Do not commit unless asked.
 
@@ -73,6 +75,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
 | Metric pick | `internal/competition/event.go` |
+| Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |
 | Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
 | Guild setup | `internal/discord/guild_initializer.go` |
 | BOTW/SOTW leaderboards | `internal/discord/event_board.go` |
@@ -96,17 +99,23 @@ If you changed the database package, `TestSchemaUnchanged` must pass without `-u
 
 ### Branches and PRs
 
-- PRs target `main`. Use a feature branch, never commit to `main` directly.
+- PRs target `develop` (`gh pr create --base develop`). Use a feature branch, never commit to `develop` or `main` directly.
+- The owner goes live by merging `develop` into `main` with a merge commit, not a squash. After a fix that went straight to `main`, `main` is merged back into `develop`.
 - Commit message style: conventional commits, e.g. `feat: ...`, `fix: ...`, `test(scheduler): ...`, `refactor: ...`.
 - "Do not commit unless asked" above: a ticket worker whose spec says to commit and open a PR counts as asked.
 
-### Merging to main deploys to production
+### Merging deploys
 
-A push to `main` builds a Docker image, and Watchtower on the NUC deploys it automatically to the live bot with its live SQLite database. So:
+A push to either branch builds a Docker image, and Watchtower on the NUC deploys it automatically:
 
-- Never merge PRs, push to `main` or re-run deploy workflows. The owner merges.
-- Never touch the NUC, `docker-compose.prod.yml` deploys, `.env` or `firebase-credentials.json`.
+- `develop` publishes `:dev` and updates the dev bot in the private server of the owner.
+- `main` publishes `:latest` and updates the live clan bot with its live SQLite database.
+
+So:
+
+- Never merge PRs, push to `develop` or `main`, or re-run deploy workflows. The owner merges.
+- Never touch the NUC, compose deploys, `.env` or `firebase-credentials.json`.
 
 ### Running locally
 
-`make run` needs a Discord token, Firebase credentials and R2 settings from `.env` (see README). Ticket workers do not have them. Rely on tests, not on running the bot.
+`make run` needs a Discord token, Firebase credentials and, without `DEV_MODE=true`, R2 settings from `.env` (see README). Ticket workers do not have them. Rely on tests, not on running the bot.

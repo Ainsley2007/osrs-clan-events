@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/scheduler"
 
@@ -55,7 +56,7 @@ func sendAccountNotFoundDM(s *discordgo.Session, discordUserID, guildID, rsn str
 			guildID,
 		),
 		Color:     0xFF9900,
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Timestamp: clock.Now().Format(time.RFC3339),
 	}
 
 	_, err = s.ChannelMessageSendEmbed(dmChannel.ID, embed)
@@ -126,7 +127,7 @@ func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent,
 		Title:       "🔄 Weekly Rollover Complete",
 		Description: description.String(),
 		Color:       0x00AA00,
-		Timestamp:   time.Now().UTC().Format(time.RFC3339),
+		Timestamp:   clock.Now().Format(time.RFC3339),
 	}
 }
 

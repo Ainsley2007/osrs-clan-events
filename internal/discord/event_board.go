@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 
 	"github.com/bwmarrin/discordgo"
@@ -289,7 +290,7 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 		}
 	}
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	return &discordgo.MessageEmbed{
 		Title:       title,
 		Description: description.String(),
@@ -303,7 +304,7 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 
 func formatTimeUntil(endTime time.Time) string {
 	end := endTime.UTC()
-	now := time.Now().UTC()
+	now := clock.Now()
 	if end.Before(now) || end.Equal(now) {
 		return "Ended"
 	}

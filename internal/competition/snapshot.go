@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
 )
@@ -31,7 +32,7 @@ func NewSnapshotService(store SnapshotStore, hiscores Hiscores) *SnapshotService
 	return &SnapshotService{
 		store:    store,
 		hiscores: hiscores,
-		now:      time.Now,
+		now:      clock.Now,
 	}
 }
 

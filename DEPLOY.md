@@ -1,13 +1,26 @@
 # Deploying osrs-events (NUC + Watchtower)
 
-This describes how to run the bot on your Linux NUC and have it update automatically when you merge to `main`.
+This describes how to run the clan bot and the dev bot on your Linux NUC and have them update automatically when you merge.
 
 ## Flow
 
-1. **Develop** on branch `develop`, open a PR to `main`.
-2. **Merge** the PR into `main`.
-3. **GitHub Actions** builds the Docker image and pushes it to GitHub Container Registry (GHCR) as `ghcr.io/<your-org>/osrs-events:latest` (and a short SHA tag).
-4. **On your NUC** the app runs in a container. **Watchtower** periodically checks the registry; when it sees a new `latest` image, it pulls it and restarts the container.
+| Branch | Image | Container on the NUC | Discord server |
+|---|---|---|---|
+| `develop` | `:dev` | `osrs-events-dev` | the private server of the owner |
+| `main` | `:latest` | `osrs-events` | the clan |
+
+1. Open a pull request to `develop`. **GitHub Actions** checks it and test-builds the image, but publishes nothing.
+2. **Merge** it. GitHub Actions publishes the image to GitHub Container Registry (GHCR) as `:dev`, and with the short commit SHA as tag.
+3. **Watchtower** on the NUC sees the new `:dev` image and restarts the dev bot. The clan bot does not change. Try the change in the private server.
+4. [Go live](#go-live): merge `develop` into `main`. The same happens with `:latest` and the clan bot.
+
+Builds of one branch wait for each other, so the newest merge always ends up as `:dev` or `:latest`. If several merges are waiting, only the newest of those is built. Do not use "Re-run" on an old build of `develop` or `main`: that puts the old image back.
+
+### Go live
+
+Open a pull request from `develop` to `main` and merge it with **Create a merge commit**, not with a squash. After a squash Git no longer knows that `main` has the changes of `develop`, and the next pull request shows them again, with conflicts.
+
+After an urgent fix that went straight to `main`, merge `main` back into `develop`. Otherwise the dev bot misses the fix.
 
 ## How secrets and data are handled
 
@@ -24,7 +37,7 @@ Result: you keep one copy of `.env` and `firebase-credentials.json` on the NUC; 
 
 ---
 
-## One-time setup on the NUC
+## One-time setup of the clan bot on the NUC
 
 ### 1. Log in to GHCR (if the image is private)
 
@@ -119,14 +132,73 @@ Otherwise Watchtower usually monitors all running containers. It will pull `ghcr
 
 **Give the bot time to shut down.** On SIGTERM the bot finishes any rollover already in progress before exiting (see `stop_grace_period: 2m` in the compose file). Watchtower stops containers with its own timeout, which defaults to 10s, after which the container is killed. Raise it to match, e.g. `--stop-timeout 2m` or `WATCHTOWER_TIMEOUT=2m` on the Watchtower container. An idle bot still exits immediately, so this does not slow down normal deploys.
 
+## The dev bot
+
+The dev bot is a second bot with its own Discord token, database and logs. `DEV_MODE=true` in `docker-compose.dev.yml` does two things:
+
+- PB proofs keep their Discord link. The bot never uses the R2 bucket of the clan, even if R2 settings are present. Discord links stop working after a while, so old screenshots disappear.
+- Admins get `/dev-jump`, see below.
+
+It reads the same bosses, skills and goals from Firebase as the clan bot. A change there shows on both bots.
+
+### One-time setup
+
+1. In the [Discord developer portal](https://discord.com/developers/applications), create a second application with a bot and copy its token. Invite it to your private server, and only there, with the scopes `bot` and `applications.commands` and the permission Administrator.
+2. On the NUC, create a folder **next to** `~/osrs-events`. Do not reuse the folder of the clan bot: the dev bot would then use the database of the clan.
+
+   ```bash
+   mkdir -p ~/osrs-events-dev/data ~/osrs-events-dev/logs
+   ```
+
+3. Copy `docker-compose.dev.yml` into `~/osrs-events-dev`.
+4. Create `~/osrs-events-dev/.env` with one line:
+
+   ```env
+   DISCORD_TOKEN=token_of_the_dev_bot
+   ```
+
+   The Firebase key is read from `~/osrs-events/firebase-credentials.json`, so there is no second copy.
+5. Start it:
+
+   ```bash
+   cd ~/osrs-events-dev
+   docker compose -f docker-compose.dev.yml up -d
+   ```
+
+6. In Discord, run `/setup-logging-channel`, `/add` an account, and `/start`.
+
+The Watchtower that already runs updates the dev bot too. Do not add a second one.
+
+### Jump to Friday or Sunday
+
+`/dev-jump` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC. From there the clock runs on normally. Within a minute the bot does what is due:
+
+- **Friday**: the polls for the next week open.
+- **Sunday**: the polls close and the new week starts.
+
+Wait until the bot has done that before you jump again. A jump to Friday on a Friday or Saturday goes to the Friday after that: the running week ends first, then the next polls open. The clock only goes forward, and a jump survives a restart and an update.
+
+Discord itself does not jump. Its countdowns, such as the time left on a poll, use the real time, so they look too long after a jump. That is fine: the bot ends the poll itself.
+
+### Start over with an empty dev bot
+
+1. Stop the bot and delete its data. This also deletes the saved jump, so the bot is back at the real time. Check the folder first: `~/osrs-events/data` is the clan.
+
+   ```bash
+   cd ~/osrs-events-dev
+   docker compose -f docker-compose.dev.yml down
+   sudo rm -r ~/osrs-events-dev/data
+   ```
+
+2. In your private server, delete the channels and categories the bot made. It makes new ones and does not reuse the old ones.
+3. Start the bot with `docker compose -f docker-compose.dev.yml up -d`, and do step 6 of the setup again.
+
 ## Summary
 
 | Step | Where |
 |------|--------|
-| PR from `develop` → `main` | GitHub |
-| Build & push image on push to `main` | `.github/workflows/build-and-push.yml` |
-| Run image on NUC | `docker-compose.prod.yml` |
+| PR to `develop`, then `develop` → `main` | GitHub |
+| Check, build and publish the image | `.github/workflows/build-and-push.yml` |
+| Run the clan bot on the NUC | `docker-compose.prod.yml` |
+| Run the dev bot on the NUC | `docker-compose.dev.yml` |
 | Auto-update on new image | Watchtower |
-
-After your first merge to `main`, the image will be at  
-`ghcr.io/<owner>/<repo>:latest`. Use that in `docker-compose.prod.yml` and you’re set.

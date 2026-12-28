@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 
 	"github.com/bwmarrin/discordgo"
@@ -81,7 +82,7 @@ func (b *voteBoard) Poll(ctx context.Context, channelID, messageID string) (*com
 func pollState(poll *discordgo.Poll) *competition.PollState {
 	state := &competition.PollState{}
 	if poll.Expiry != nil {
-		state.EndsAt = *poll.Expiry
+		state.EndsAt = clock.FromReal(*poll.Expiry)
 	}
 	counts := make(map[int]int)
 	if poll.Results != nil {
@@ -107,7 +108,7 @@ func (b *voteBoard) SendAdminLog(ctx context.Context, channelID, message string)
 	embed := &discordgo.MessageEmbed{
 		Description: message,
 		Color:       0x5865F2,
-		Timestamp:   time.Now().UTC().Format(time.RFC3339),
+		Timestamp:   clock.Now().Format(time.RFC3339),
 	}
 	_, err := b.session.ChannelMessageSendEmbed(channelID, embed, discordgo.WithContext(ctx))
 	return err

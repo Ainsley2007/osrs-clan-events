@@ -80,6 +80,8 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 
 Admin-only commands also accept an optional `user` argument on `/add`, `/remove`, `/rename`, `/exit`, and `/tracked` to act on behalf of another member.
 
+In [dev mode](#configuration) there is one more admin command: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
+
 PB moderation uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `pb-proofs` and only by server administrators.
 
 ## Configuration
@@ -97,6 +99,7 @@ Environment variables (typically via `.env` on the host — see [DEPLOY.md](DEPL
 | `R2_BUCKET` | No | Bucket name (default: `pb-challenge`) |
 | `DATABASE_PATH` | No | SQLite path (default: `osrs_events.db`) |
 | `LOG_FILE` | No | Rotating log file path (default: `logs/app.log`) |
+| `DEV_MODE` | No | `true` runs the bot as the dev bot: it adds `/dev-jump`, needs no `R2_*` settings and ignores them, and PB proofs keep their Discord link |
 
 Verify R2 connectivity: `go run cmd/r2-check/main.go`
 
@@ -116,11 +119,13 @@ go test ./...
 go test ./internal/firebase/...
 ```
 
-CI runs `make check` (`go vet`, `staticcheck` and `go test`) on every pull request and every push to `main`. After the checks pass, it also builds the Docker image; pull requests only build it, and it is pushed to GHCR only on push to `main`. The Firebase integration test skips automatically when credentials are not configured.
+CI runs `make check` (`go vet`, `staticcheck` and `go test`) on every pull request and every push to `develop` or `main`. After the checks pass, it also builds the Docker image. A push to `develop` publishes it to GHCR as `:dev`, a push to `main` as `:latest`, both also with the commit as tag. Pull requests only build it. The Firebase integration test skips automatically when credentials are not configured.
+
+Open pull requests against `develop`.
 
 ## Deployment
 
-Production deployment uses Docker on a Linux host with Watchtower for auto-updates. See [DEPLOY.md](DEPLOY.md).
+Both bots run in Docker on a Linux host, and Watchtower updates them. A merge into `develop` updates the dev bot in a private server; a merge of `develop` into `main` updates the clan bot. See [DEPLOY.md](DEPLOY.md).
 
 ## Further reading
 
