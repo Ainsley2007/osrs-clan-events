@@ -1,14 +1,18 @@
 package competition
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
@@ -317,6 +321,27 @@ func TestOpenPollsFailureIsReportedAgainIfTheReportWasLost(t *testing.T) {
 	}
 }
 
+func TestOpenPollsLogsEachNewReasonOnce(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	e := newVoteEnv(t)
+	reasons := []string{"timeout", "Missing Permissions", "Missing Permissions", "Missing Permissions"}
+	for i, reason := range reasons {
+		e.board.postErr = func(string) error { return errors.New(reason) }
+		e.votes.OpenPolls(t.Context(), friday.Add(time.Duration(i)*time.Minute))
+	}
+
+	for _, reason := range []string{"timeout", "Missing Permissions"} {
+		if got := strings.Count(logs.String(), reason); got != 2 {
+			t.Errorf("%q was logged %d times, want 2 (once per poll); log:\n%s", reason, got, logs.String())
+		}
+	}
+	if got := len(e.board.adminLogs); got != 2 {
+		t.Errorf("admin messages = %d (%q), want 2 (one per poll)", got, e.board.adminLogs)
+	}
+}
+
 // A week that ended but has not rolled over yet must not get the next poll.
 func TestOpenPollsWaitsForRollover(t *testing.T) {
 	e := newVoteEnv(t)
@@ -455,8 +480,9 @@ func TestClosePollsDeletedMessage(t *testing.T) {
 		t.Errorf("status = %q, want failed", got)
 	}
 	got := e.prepare(t)
-	if got.Event.PickedBy != database.PickedByRandom || got.PickNote != "the poll could not be read, its message may be deleted" {
-		t.Errorf("rollover = picked by %q, note %q", got.Event.PickedBy, got.PickNote)
+	wantNote := "the poll could not be read, its message may be deleted"
+	if got.Event.PickedBy != database.PickedByRandom || got.PickNote != wantNote {
+		t.Errorf("rollover = picked by %q, note %q, want %q, %q", got.Event.PickedBy, got.PickNote, database.PickedByRandom, wantNote)
 	}
 }
 
@@ -500,9 +526,16 @@ func TestRolloverWhenWinnerLeftThePool(t *testing.T) {
 		e.savePoll(t, &database.MetricPoll{RepeatMetric: "Vorkath", MysteryMetric: "Zulrah", RepeatVotes: 1})
 		e.config.config = votePool("Zulrah").config
 		got := e.prepare(t)
-		if got.MetricName != "Vorkath" || got.Event.PickedBy != database.PickedByRepeat || got.Event.PointsPerKC != 2 ||
-			got.Event.BossesToTrack != `["Vorkath"]` || got.Event.WeekNumber != 2 || got.Event.ID != 0 || !got.Event.StartTime.Equal(sunday) {
-			t.Errorf("next event = %+v, want a new Vorkath week with the old settings", got.Event)
+		if got.MetricName != "Vorkath" {
+			t.Errorf("MetricName = %q, want Vorkath", got.MetricName)
+		}
+		want := &database.Event{
+			GuildID: "g1", Type: database.EventTypeBOTW, WeekNumber: 2, MetricJSONID: "Vorkath", BossesToTrack: `["Vorkath"]`,
+			StartTime: sunday, PointsPerKC: 2, ThresholdKC: 10, XPThreshold: 1000, PickedBy: database.PickedByRepeat,
+		}
+		// CreateEvent sets these two.
+		if diff := cmp.Diff(want, got.Event, cmpopts.IgnoreFields(database.Event{}, "EndTime", "IsActive")); diff != "" {
+			t.Errorf("next event mismatch (-want +got):\n%s", diff)
 		}
 	})
 	t.Run("favourite falls back to a random draw", func(t *testing.T) {
@@ -510,8 +543,10 @@ func TestRolloverWhenWinnerLeftThePool(t *testing.T) {
 		e.savePoll(t, &database.MetricPoll{FavouriteMetric: "Hydra", RepeatMetric: "Vorkath", MysteryMetric: "Zulrah", FavouriteVotes: 1})
 		e.config.config = votePool("Zulrah").config
 		got := e.prepare(t)
-		if got.MetricName != "Zulrah" || got.Event.PickedBy != database.PickedByRandom || got.PickNote != "Hydra was chosen but is no longer in the pool" {
-			t.Errorf("next event = %q picked by %q, note %q", got.MetricName, got.Event.PickedBy, got.PickNote)
+		wantNote := "Hydra was chosen but is no longer in the pool"
+		if got.MetricName != "Zulrah" || got.Event.PickedBy != database.PickedByRandom || got.PickNote != wantNote {
+			t.Errorf("next event = %q picked by %q, note %q, want %q, %q, %q",
+				got.MetricName, got.Event.PickedBy, got.PickNote, "Zulrah", database.PickedByRandom, wantNote)
 		}
 	})
 }

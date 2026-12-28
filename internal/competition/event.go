@@ -99,29 +99,30 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	if len(config.Bosses) == 0 {
 		return nil, "", fmt.Errorf("no bosses configured")
 	}
-	var recentBosses []string
-	if events, err := s.store.AllEventsByGuildAndType(ctx, guildID, database.EventTypeBOTW); err == nil {
-		recentBosses = lastMetricNames(events, recentEventsWeightWindow)
+	weekNumber, err := s.NextWeekNumber(ctx, guildID, database.EventTypeBOTW)
+	if err != nil {
+		return nil, "", fmt.Errorf("get week number: %w", err)
 	}
-	weights, totalWeight := metricPickWeights(config.Bosses, recentBosses, func(b firebase.BossConfig) string { return b.Name })
-	bossConfig, roll := weightedPickFromWeights(config.Bosses, weights, totalWeight)
+	var bossConfig *firebase.BossConfig
 	if bossName != "" {
 		i := slices.IndexFunc(config.Bosses, func(b firebase.BossConfig) bool { return strings.EqualFold(b.Name, bossName) })
 		if i < 0 {
 			return nil, "", fmt.Errorf("boss %s: %w", bossName, ErrMetricNotInPool)
 		}
 		bossConfig = &config.Bosses[i]
+	} else {
+		var recentBosses []string
+		if events, err := s.store.AllEventsByGuildAndType(ctx, guildID, database.EventTypeBOTW); err == nil {
+			recentBosses = lastMetricNames(events, recentEventsWeightWindow)
+		}
+		weights, totalWeight := metricPickWeights(config.Bosses, recentBosses, func(b firebase.BossConfig) string { return b.Name })
+		var roll metricPickRoll
+		bossConfig, roll = weightedPickFromWeights(config.Bosses, weights, totalWeight)
+		s.logMetricSelection(guildID, database.EventTypeBOTW, bossConfig.Name, weekNumber, len(config.Bosses), weights, totalWeight, recentBosses, roll)
 	}
 	bossesToTrackJSON, err := json.Marshal(bossConfig.BossesToTrack)
 	if err != nil {
 		return nil, "", fmt.Errorf("marshal bosses to track: %w", err)
-	}
-	weekNumber, err := s.NextWeekNumber(ctx, guildID, database.EventTypeBOTW)
-	if err != nil {
-		return nil, "", fmt.Errorf("get week number: %w", err)
-	}
-	if bossName == "" {
-		s.logMetricSelection(guildID, database.EventTypeBOTW, bossConfig.Name, weekNumber, len(config.Bosses), weights, totalWeight, recentBosses, roll)
 	}
 	event := &database.Event{
 		GuildID:       guildID,
@@ -165,24 +166,25 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 	if len(config.Skills) == 0 {
 		return nil, "", fmt.Errorf("no skills configured")
 	}
-	var recentSkills []string
-	if events, err := s.store.AllEventsByGuildAndType(ctx, guildID, database.EventTypeSOTW); err == nil {
-		recentSkills = lastMetricNames(events, recentEventsWeightWindow)
+	weekNumber, err := s.NextWeekNumber(ctx, guildID, database.EventTypeSOTW)
+	if err != nil {
+		return nil, "", fmt.Errorf("get week number: %w", err)
 	}
-	weights, totalWeight := metricPickWeights(config.Skills, recentSkills, func(sk firebase.SkillConfig) string { return sk.Name })
-	skillConfig, roll := weightedPickFromWeights(config.Skills, weights, totalWeight)
+	var skillConfig *firebase.SkillConfig
 	if skillName != "" {
 		i := slices.IndexFunc(config.Skills, func(sk firebase.SkillConfig) bool { return strings.EqualFold(sk.Name, skillName) })
 		if i < 0 {
 			return nil, "", fmt.Errorf("skill %s: %w", skillName, ErrMetricNotInPool)
 		}
 		skillConfig = &config.Skills[i]
-	}
-	weekNumber, err := s.NextWeekNumber(ctx, guildID, database.EventTypeSOTW)
-	if err != nil {
-		return nil, "", fmt.Errorf("get week number: %w", err)
-	}
-	if skillName == "" {
+	} else {
+		var recentSkills []string
+		if events, err := s.store.AllEventsByGuildAndType(ctx, guildID, database.EventTypeSOTW); err == nil {
+			recentSkills = lastMetricNames(events, recentEventsWeightWindow)
+		}
+		weights, totalWeight := metricPickWeights(config.Skills, recentSkills, func(sk firebase.SkillConfig) string { return sk.Name })
+		var roll metricPickRoll
+		skillConfig, roll = weightedPickFromWeights(config.Skills, weights, totalWeight)
 		s.logMetricSelection(guildID, database.EventTypeSOTW, skillConfig.Name, weekNumber, len(config.Skills), weights, totalWeight, recentSkills, roll)
 	}
 	event := &database.Event{
@@ -311,7 +313,8 @@ func (s *EventService) PrepareRolloverEvent(ctx context.Context, guildID string,
 	var choices []weekChoice
 	var notes []string
 	if ending != nil {
-		if choices, notes, err = s.weekChoices(ctx, ending); err != nil {
+		choices, notes, err = s.weekChoices(ctx, ending)
+		if err != nil {
 			return nil, err
 		}
 	}

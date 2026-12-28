@@ -335,7 +335,7 @@ func buildBossDisplayName(event *database.Event) string {
 }
 
 // formatPickedBy tells how a week's boss or skill was chosen, or returns ""
-// for weeks without a vote.
+// for PickedByUnknown.
 func formatPickedBy(pickedBy database.PickedBy, metricName string) string {
 	switch pickedBy {
 	case database.PickedByAdmin:

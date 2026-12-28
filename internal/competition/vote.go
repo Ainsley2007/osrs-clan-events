@@ -32,11 +32,17 @@ type PollState struct {
 
 // PollBoard is the Discord side of the weekly vote; package discord implements it.
 type PollBoard interface {
+	// PostPoll posts a single-choice poll. It must not retry: a request that
+	// failed may still have reached Discord, and a retry would post a second poll.
 	PostPoll(ctx context.Context, channelID, question string, answers []string, hours int) (messageID string, err error)
 	// FindPoll returns the bot's recent poll with this question, or "".
 	FindPoll(ctx context.Context, channelID, question string) (messageID string, err error)
+	// Poll returns the poll's current state, or ErrPollGone if its message or
+	// channel is deleted.
 	Poll(ctx context.Context, channelID, messageID string) (*PollState, error)
+	// EndPoll closes the poll now; the final counts may follow a moment later.
 	EndPoll(ctx context.Context, channelID, messageID string) error
+	// SendAdminLog posts a message to a guild's log channel.
 	SendAdminLog(ctx context.Context, channelID, message string) error
 }
 
@@ -47,7 +53,8 @@ type VoteService struct {
 	configProvider OSRSConfigProvider
 	board          PollBoard
 	retryInterval  time.Duration
-	reported       map[string]string // last problem logged per poll, so retries don't repeat it
+	logged         map[string]string // last problem logged per poll, so retries don't repeat it
+	adminTold      map[string]bool   // polls whose posting problem reached the admins
 }
 
 // NewVoteService returns a VoteService.
@@ -57,7 +64,8 @@ func NewVoteService(store VoteStore, configProvider OSRSConfigProvider, board Po
 		configProvider: configProvider,
 		board:          board,
 		retryInterval:  3 * time.Second,
-		reported:       make(map[string]string),
+		logged:         make(map[string]string),
+		adminTold:      make(map[string]bool),
 	}
 }
 
@@ -86,21 +94,27 @@ func (s *VoteService) OpenPolls(ctx context.Context, now time.Time) {
 	}
 }
 
+// openPoll posts one poll if needed. Admins hear about a problem once, however
+// often it is retried; the bot's log also gets every new reason.
 func (s *VoteService) openPoll(ctx context.Context, now time.Time, guildID string, eventType database.EventType, closesAt time.Time) {
 	key := fmt.Sprintf("open/%s/%s/%d", guildID, eventType, closesAt.Unix())
 	posted, err := s.tryOpenPoll(ctx, now, guildID, eventType, closesAt)
+	name := strings.ToUpper(string(eventType))
 	if err != nil {
-		if s.reported[key] == "" && s.adminLog(ctx, guildID, fmt.Sprintf(
-			"⚠️ The %s poll could not be posted: %v. Trying again every minute until Sunday 00:00 UTC. If it never gets posted, the next week starts with a random draw.",
-			strings.ToUpper(string(eventType)), err)) {
-			s.reported[key] = err.Error()
+		if !s.adminTold[key] {
+			message := fmt.Sprintf("⚠️ The %s poll could not be posted: %v. Trying again every minute until Sunday 00:00 UTC. If it never gets posted, the next week starts with a random draw.", name, err)
+			s.adminTold[key] = s.adminLog(ctx, guildID, message) // also writes to the bot's log
+		} else if s.logged[key] != err.Error() {
+			log.Printf("[Guild %s] The %s poll still could not be posted: %v", guildID, name, err)
 		}
+		s.logged[key] = err.Error()
 		return
 	}
-	if posted && s.reported[key] != "" {
-		delete(s.reported, key)
-		s.adminLog(ctx, guildID, fmt.Sprintf("✅ The %s poll is posted now.", strings.ToUpper(string(eventType))))
+	if posted && s.adminTold[key] {
+		s.adminLog(ctx, guildID, fmt.Sprintf("✅ The %s poll is posted now.", name))
 	}
+	delete(s.logged, key)
+	delete(s.adminTold, key)
 }
 
 func (s *VoteService) tryOpenPoll(ctx context.Context, now time.Time, guildID string, eventType database.EventType, closesAt time.Time) (posted bool, err error) {
@@ -129,18 +143,21 @@ func (s *VoteService) tryOpenPoll(ctx context.Context, now time.Time, guildID st
 
 	question := pollQuestion(eventType, closesAt)
 	if poll == nil {
-		if poll, err = s.draftPoll(ctx, current, closesAt); err != nil {
+		poll, err = s.draftPoll(ctx, current, closesAt)
+		if err != nil {
 			return false, err
 		}
 	} else {
 		// An earlier attempt may have reached Discord without the bot knowing.
-		if poll.MessageID, err = s.board.FindPoll(ctx, poll.ChannelID, question); err != nil {
+		poll.MessageID, err = s.board.FindPoll(ctx, poll.ChannelID, question)
+		if err != nil {
 			return false, fmt.Errorf("look for an earlier poll: %w", err)
 		}
 	}
 	if poll.MessageID == "" {
 		hours := int((closesAt.Sub(now) + time.Hour - 1) / time.Hour)
-		if poll.MessageID, err = s.board.PostPoll(ctx, poll.ChannelID, question, pollAnswers(poll), hours); err != nil {
+		poll.MessageID, err = s.board.PostPoll(ctx, poll.ChannelID, question, pollAnswers(poll), hours)
+		if err != nil {
 			return false, err
 		}
 	}
@@ -260,7 +277,13 @@ func (s *VoteService) ClosePolls(ctx context.Context, now time.Time, wait time.D
 	due := slices.DeleteFunc(polls, func(p *database.MetricPoll) bool { return p.ClosesAt.After(now) })
 	deadline := time.Now().Add(wait)
 	for {
-		due = slices.DeleteFunc(due, func(p *database.MetricPoll) bool { return s.closePoll(ctx, now, p) })
+		var unresolved []*database.MetricPoll
+		for _, p := range due {
+			if !s.closePoll(ctx, now, p) {
+				unresolved = append(unresolved, p)
+			}
+		}
+		due = unresolved
 		if len(due) == 0 || time.Now().Add(s.retryInterval).After(deadline) {
 			return
 		}
@@ -272,26 +295,26 @@ func (s *VoteService) ClosePolls(ctx context.Context, now time.Time, wait time.D
 	}
 }
 
-// closePoll reports whether the poll is resolved: its votes are stored, or it
+// closePoll tries to end the poll and store its votes. It reports whether the
+// poll is resolved: its votes are stored, or it
 // is marked as failed.
 func (s *VoteService) closePoll(ctx context.Context, now time.Time, p *database.MetricPoll) bool {
 	key := fmt.Sprintf("close/%d", p.ID)
-	err := s.tryClosePoll(ctx, now, p)
-	if err != nil && s.reported[key] != err.Error() {
-		s.reported[key] = err.Error()
-		log.Printf("[Guild %s] Could not read the %s poll that closed %s: %v", p.GuildID, p.Type, p.ClosesAt.Format("2006-01-02 15:04"), err)
-	}
-	if err != nil && !errors.Is(err, ErrPollGone) && now.Before(p.ClosesAt.Add(pollGiveUpAfter)) {
-		return false
-	}
-	if err != nil {
+	if err := s.tryClosePoll(ctx, now, p); err != nil {
+		if s.logged[key] != err.Error() {
+			s.logged[key] = err.Error()
+			log.Printf("[Guild %s] Could not read the %s poll that closed %s: %v", p.GuildID, p.Type, p.ClosesAt.Format("2006-01-02 15:04"), err)
+		}
+		if !errors.Is(err, ErrPollGone) && now.Before(p.ClosesAt.Add(pollGiveUpAfter)) {
+			return false
+		}
 		p.Status = database.MetricPollFailed
 	}
 	if err := s.store.UpdateMetricPoll(ctx, p); err != nil {
 		log.Printf("[Guild %s] Failed to save the %s poll: %v", p.GuildID, p.Type, err)
 		return false
 	}
-	delete(s.reported, key)
+	delete(s.logged, key)
 	return true
 }
 
@@ -367,7 +390,8 @@ func (s *VoteService) MetricNames(ctx context.Context, eventType database.EventT
 }
 
 // ForceNext makes name next week's boss or skill, whatever the poll says. It
-// replaces an earlier forced pick.
+// replaces an earlier forced pick. It returns ErrMetricNotInPool if name is not
+// in the current pool.
 func (s *VoteService) ForceNext(ctx context.Context, guildID string, eventType database.EventType, name string) (*database.ForcedMetric, error) {
 	current, err := s.store.ActiveEvent(ctx, guildID, eventType)
 	if errors.Is(err, database.ErrNoActiveEvent) {

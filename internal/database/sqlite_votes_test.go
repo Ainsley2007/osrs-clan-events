@@ -34,7 +34,8 @@ func TestVoteMigrationOnExistingDatabase(t *testing.T) {
 	store.Close()
 
 	for range 2 { // the second start must not count anything again
-		if store, err = NewSQLiteStore(path); err != nil {
+		store, err = NewSQLiteStore(path)
+		if err != nil {
 			t.Fatalf("NewSQLiteStore on the old database: %v", err)
 		}
 		t.Cleanup(func() { store.Close() })
@@ -90,7 +91,8 @@ func TestMetricScoresSurviveClearingMembers(t *testing.T) {
 	if err := store.DeleteGuild(ctx, "g1"); err != nil {
 		t.Fatalf("DeleteGuild: %v", err)
 	}
-	if scores, err = store.MetricScores(ctx, "g1", EventTypeBOTW); err != nil || len(scores) != 0 {
+	scores, err = store.MetricScores(ctx, "g1", EventTypeBOTW)
+	if err != nil || len(scores) != 0 {
 		t.Errorf("MetricScores after DeleteGuild = %v, %v, want none", scores, err)
 	}
 }
