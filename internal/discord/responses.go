@@ -7,12 +7,15 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// interactionLabel describes an interaction for logs: the command, guild and
-// user, so an error line can be traced back to who ran what.
+// interactionLabel describes an interaction for logs: the command or button,
+// guild and user, so an error line can be traced back to who ran what.
 func interactionLabel(i *discordgo.Interaction) string {
 	command := "?"
 	if i.Type == discordgo.InteractionApplicationCommand || i.Type == discordgo.InteractionApplicationCommandAutocomplete {
 		command = i.ApplicationCommandData().Name
+	}
+	if i.Type == discordgo.InteractionMessageComponent {
+		command = "button " + i.MessageComponentData().CustomID
 	}
 	userID := ""
 	if i.Member != nil && i.Member.User != nil {

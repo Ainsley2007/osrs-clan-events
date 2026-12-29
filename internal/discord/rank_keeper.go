@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	// rankTimeout limits a round of role changes in one guild. The next round
-	// goes on where it stopped.
+	// rankTimeout limits a round of role changes in one guild, and one of posts.
+	// The next round goes on where it stopped.
 	rankTimeout = time.Minute
 	// memberPause leaves room for the commands, which share Discord's limits.
 	memberPause = 500 * time.Millisecond
@@ -28,8 +28,9 @@ const (
 	announcedRanks    = "ranks-on"
 )
 
-// rankKeeper gives every member who is signed up the Discord role of their rank.
-// It implements scheduler.Ranks. It only touches the roles that it made itself.
+// rankKeeper gives every member who is signed up the Discord role of their rank,
+// and tells the admins about changes of rank. It implements scheduler.Ranks. It
+// only touches the roles that it made itself.
 type rankKeeper struct {
 	store    rankStore
 	api      api
@@ -55,6 +56,11 @@ type rankStore interface {
 	MemberRanks(ctx context.Context, guildID string) ([]*database.MemberRank, error)
 	MembersWithOtherRole(ctx context.Context, guildID string) ([]*database.MemberRank, error)
 	SetRoleRank(ctx context.Context, guildID, discordUserID string, roleRank int) error
+	AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
+	UntoldMemberRanks(ctx context.Context, guildID string) ([]*database.MemberRank, error)
+	BeginRankPost(ctx context.Context, m *database.MemberRank) (bool, error)
+	FinishRankPost(ctx context.Context, guildID, postKey string) error
+	CancelRankPost(ctx context.Context, guildID, postKey string) error
 	RankRoles(ctx context.Context, guildID string) (map[int]*database.RankRole, error)
 	SaveRankRole(ctx context.Context, role *database.RankRole) error
 }
@@ -102,6 +108,7 @@ func (k *rankKeeper) Publish(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		k.limited(ctx, guildID, "rank-up posts", k.postChanges)
 		k.limited(ctx, guildID, "rank roles", k.giveRoles)
 	}
 }

@@ -1,9 +1,13 @@
 package discord
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,6 +20,75 @@ const (
 	unknownRole   = `{"message":"Unknown Role","code":10011}`
 	tooManyRoles  = `{"message":"Maximum number of server roles reached (250)","code":30005}`
 )
+
+// fakeReplyData is the answer to a command or a button.
+type fakeReplyData struct {
+	Content string
+	Embeds  []*discordgo.MessageEmbed
+	Flags   discordgo.MessageFlags
+}
+
+// splitFile takes a multipart request apart.
+func splitFile(r *http.Request, body []byte) (payload, file []byte) {
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || params["boundary"] == "" {
+		return body, nil
+	}
+	form, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).ReadForm(1 << 20)
+	if err != nil {
+		panic(err)
+	}
+	for _, headers := range form.File {
+		opened, err := headers[0].Open()
+		if err != nil {
+			panic(err)
+		}
+		if file, err = io.ReadAll(opened); err != nil {
+			panic(err)
+		}
+	}
+	return []byte(form.Value["payload_json"][0]), file
+}
+
+// checkPicture refuses a card with a picture that is not sent along.
+func checkPicture(cards []*discordgo.MessageEmbed, file []byte) (int, string) {
+	for _, card := range cards {
+		if card.Thumbnail != nil && strings.HasPrefix(card.Thumbnail.URL, "attachment://") && len(file) == 0 {
+			return http.StatusBadRequest, `{"message":"Invalid Form Body","code":50035}`
+		}
+	}
+	return 0, ""
+}
+
+// updateClicked changes the message with the button that was clicked, but only
+// what the bot sent.
+func (d *fakeDiscord) updateClicked(messageID string, body []byte) {
+	var sent struct {
+		Type int
+		Data struct {
+			Content    *string
+			Components *[]any
+			Embeds     *[]*discordgo.MessageEmbed
+		}
+	}
+	_ = json.Unmarshal(body, &sent)
+	for _, channel := range d.channels {
+		for _, message := range channel.messages {
+			if message.id != messageID || sent.Type != 7 {
+				continue
+			}
+			if sent.Data.Content != nil {
+				message.content = *sent.Data.Content
+			}
+			if sent.Data.Components != nil {
+				message.button = ""
+			}
+			if sent.Data.Embeds != nil {
+				message.embeds = *sent.Data.Embeds
+			}
+		}
+	}
+}
 
 func (d *fakeDiscord) guildJSON() string {
 	guild := map[string]any{"id": "g1", "owner_id": "owner", "features": []string{}}

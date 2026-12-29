@@ -249,19 +249,19 @@ func (a api) message(ctx context.Context, channelID, messageID string) (*discord
 
 // latestMessages returns up to 100 messages, newest first.
 func (a api) latestMessages(ctx context.Context, channelID string) ([]*discordgo.Message, error) {
-	return a.messages(ctx, channelID, url.Values{})
+	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{})
 }
 
 // messagesAfter returns up to 100 messages that directly follow messageID.
 func (a api) messagesAfter(ctx context.Context, channelID, messageID string) ([]*discordgo.Message, error) {
-	return a.messages(ctx, channelID, url.Values{"after": {messageID}})
+	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{"after": {messageID}})
 }
 
-func (a api) messages(ctx context.Context, channelID string, query url.Values) ([]*discordgo.Message, error) {
+func (a api) messages(ctx context.Context, channelID, bucketID string, query url.Values) ([]*discordgo.Message, error) {
 	query.Set("limit", strconv.Itoa(100))
 	var messages []*discordgo.Message
 	endpoint := discordgo.EndpointChannelMessages(channelID)
-	err := a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), endpoint, nil, &messages)
+	err := a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), bucketID, nil, &messages)
 	return messages, err
 }
 

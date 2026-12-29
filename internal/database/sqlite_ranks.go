@@ -139,6 +139,39 @@ func (s *SQLiteStore) SetRoleRank(ctx context.Context, guildID, discordUserID st
 	return err
 }
 
+// UntoldMemberRanks returns the participants of a guild with a rank that the
+// admins do not know of, or with a post that may be on Discord already.
+func (s *SQLiteStore) UntoldMemberRanks(ctx context.Context, guildID string) ([]*MemberRank, error) {
+	return s.memberRanks(ctx, `AND signed_up AND (r.rank != r.told_rank OR r.post_key != '')`, guildID)
+}
+
+// BeginRankPost stores the Post fields of m before the post is sent. It returns
+// false if the member does not have the rank PostRank any more.
+func (s *SQLiteStore) BeginRankPost(ctx context.Context, m *MemberRank) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE member_ranks SET post_key = ?, post_rank = ?, post_channel_id = ?, post_after = ?
+		WHERE guild_id = ? AND discord_user_id = ? AND rank = ?`,
+		m.PostKey, m.PostRank, m.PostChannelID, m.PostAfter, m.GuildID, m.DiscordUserID, m.PostRank)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// FinishRankPost stores that the post with a key is on Discord. It does nothing
+// if that is known.
+func (s *SQLiteStore) FinishRankPost(ctx context.Context, guildID, postKey string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE member_ranks SET told_rank = post_rank, post_key = '' WHERE guild_id = ? AND post_key = ?`, guildID, postKey)
+	return err
+}
+
+// CancelRankPost stores that the post with a key is not on Discord and will not come.
+func (s *SQLiteStore) CancelRankPost(ctx context.Context, guildID, postKey string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE member_ranks SET post_key = '' WHERE guild_id = ? AND post_key = ?`, guildID, postKey)
+	return err
+}
+
 // RankRoles returns the roles of a guild by the number of their rank.
 func (s *SQLiteStore) RankRoles(ctx context.Context, guildID string) (map[int]*RankRole, error) {
 	rows, err := s.db.QueryContext(ctx, `

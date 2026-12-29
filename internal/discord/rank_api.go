@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -58,6 +59,40 @@ func (a api) removeRole(ctx context.Context, guildID, userID, roleID string) err
 
 func (a api) changeMemberRole(ctx context.Context, method, guildID, userID, roleID string) error {
 	return a.call(ctx, method, discordgo.EndpointGuildMemberRole(guildID, userID, roleID), rankBucket(discordgo.EndpointGuildMemberRole(guildID, "", "")), nil, nil)
+}
+
+// sendOnce posts a message with files that pings nobody. If Discord already has a
+// message with the same nonce from the last minutes, it does not make another.
+func (a api) sendOnce(ctx context.Context, channelID, nonce string, message *discordgo.MessageSend) error {
+	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+	body := struct {
+		*discordgo.MessageSend
+		Nonce        string `json:"nonce"`
+		EnforceNonce bool   `json:"enforce_nonce"`
+	}{message, nonce, true}
+	endpoint := discordgo.EndpointChannelMessages(channelID)
+	return a.callWithFiles(ctx, http.MethodPost, endpoint, rankBucket(endpoint), body, message.Files, nil)
+}
+
+// rankMessagesAfter returns up to 100 messages that directly follow messageID.
+func (a api) rankMessagesAfter(ctx context.Context, channelID, messageID string) ([]*discordgo.Message, error) {
+	return a.messages(ctx, channelID, rankBucket(discordgo.EndpointChannelMessages(channelID)), url.Values{"after": {messageID}})
+}
+
+// updateClicked answers the click on a button by changing the text above its
+// message and removing its buttons.
+func (a api) updateClicked(ctx context.Context, i *discordgo.Interaction, content string) error {
+	// discordgo.InteractionResponseData would also remove the card.
+	type data struct {
+		Content         string                            `json:"content"`
+		Components      []discordgo.MessageComponent      `json:"components"`
+		AllowedMentions *discordgo.MessageAllowedMentions `json:"allowed_mentions"`
+	}
+	endpoint := discordgo.EndpointInteractionResponse(i.ID, i.Token)
+	return a.call(ctx, http.MethodPost, endpoint, endpoint, map[string]any{
+		"type": discordgo.InteractionResponseUpdateMessage,
+		"data": data{content, []discordgo.MessageComponent{}, &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}},
+	}, nil)
 }
 
 // snowflake returns the ID that Discord gives to something made after d from

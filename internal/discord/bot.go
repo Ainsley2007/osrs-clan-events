@@ -5,6 +5,7 @@ package discord
 import (
 	"context"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -199,6 +200,10 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		b.handleAutocomplete(s, i)
+	case discordgo.InteractionMessageComponent:
+		if postKey, ok := strings.CutPrefix(i.MessageComponentData().CustomID, rankDoneButton); ok {
+			b.handleRankDone(s, i, postKey)
+		}
 	}
 }
 
