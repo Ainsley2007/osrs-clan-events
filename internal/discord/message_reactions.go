@@ -3,7 +3,6 @@ package discord
 import (
 	"log"
 
-	"osrs-events/internal/clock"
 	"osrs-events/internal/pb"
 
 	"github.com/bwmarrin/discordgo"
@@ -63,7 +62,7 @@ func (b *Bot) runPBApprovalFollowUp(guildID, channelID, messageID, userID string
 	if sub := result.Submission; sub != nil {
 		log.Printf("[Guild %s] PB submission %d approved by %s: %s %s by %s", guildID, sub.ID, userID, sub.CategorySlug, derefString(sub.TimeText), sub.DisplayName)
 	}
-	b.pbBoard.RunApprovalFollowUp(channelID, result, userID, clock.Now())
+	b.pbBoard.RunApprovalFollowUp(channelID, result)
 }
 
 // derefString returns *p, or "" when p is nil.

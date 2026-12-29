@@ -78,14 +78,16 @@ func (d *guildWorkDebouncer) stop() {
 
 // RunApprovalFollowUp updates the proof-queue message and leaderboards for
 // an approved submission in the background.
-func (b *pbBoard) RunApprovalFollowUp(channelID string, result *pb.ModerationResult, reviewerDiscordID string, reviewedAt time.Time) {
+func (b *pbBoard) RunApprovalFollowUp(channelID string, result *pb.ModerationResult) {
 	if result == nil || result.Submission == nil {
 		return
 	}
 	guildID := result.Submission.GuildID
 
 	b.wg.Go(func() {
-		if err := b.MarkProofSubmissionAccepted(channelID, result, reviewerDiscordID, reviewedAt); err != nil {
+		ctx, cancel := cmdContext()
+		defer cancel()
+		if err := b.MarkProofSubmissionAccepted(ctx, channelID, result); err != nil {
 			log.Printf("failed to mark accepted pb proof message for submission %d: %v", result.Submission.ID, err)
 		}
 		b.leaderboardRefreshDebouncer.schedule(guildID)
@@ -121,7 +123,5 @@ func (b *pbBoard) runDebouncedGuildLeaderboardRefresh(guildID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), pbModerationFollowUpTimeout)
 	defer cancel()
 
-	if err := b.RefreshAllGroupBundles(ctx, guildID); err != nil {
-		log.Printf("debounced pb leaderboard refresh failed for guild %s: %v", guildID, err)
-	}
+	b.problems.reportPBBoards(ctx, guildID, b.RefreshAllGroupBundles(ctx, guildID))
 }
