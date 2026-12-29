@@ -18,6 +18,8 @@ import (
 	"osrs-events/internal/devplayers"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/pb"
+	"osrs-events/internal/proofstorage"
 )
 
 type fakeMetrics struct{}
@@ -91,6 +93,7 @@ type devBot struct {
 
 	pointsStart time.Time
 	metrics     competition.OSRSConfigProvider // fakeMetrics if nil
+	proofStore  proofstorage.Store             // OriginalLinks if nil
 }
 
 // runDevBot runs test in a bubble where time passes instantly, from Wednesday
@@ -127,7 +130,11 @@ func (b *devBot) start(t *testing.T) {
 	b.build(t)
 	sched := b.Scheduler(b.store)
 	sched.Start(t.Context())
-	b.stop = sched.Stop
+	pbBoard := b.pbBoard
+	b.stop = func() {
+		sched.Stop()
+		pbBoard.stop()
+	}
 }
 
 // build makes a bot whose scheduler does not run.
@@ -150,6 +157,9 @@ func (b *devBot) build(t *testing.T) {
 	if b.metrics == nil {
 		b.metrics = fakeMetrics{}
 	}
+	if b.proofStore == nil {
+		b.proofStore = proofstorage.OriginalLinks{}
+	}
 	snapshots := competition.NewSnapshotService(b.store, hiscoresFor(true, b.hiscores, b.metrics))
 	points := competition.NewPointsService(b.store, b.pointsStart)
 	api := api{session: session}
@@ -162,6 +172,8 @@ func (b *devBot) build(t *testing.T) {
 		running:            running,
 		stopRunning:        stopRunning,
 		pbBoard:            pbBoard,
+		pbService:          pb.NewService(b.store, b.proofStore, pbBoard),
+		reviewLocks:        newGuildLocks(),
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),

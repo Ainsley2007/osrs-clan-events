@@ -17,7 +17,6 @@ import (
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
-	"osrs-events/internal/proofstorage"
 )
 
 // eventsLines describes the messages in #events by their first line.
@@ -391,6 +390,11 @@ func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 // addProof posts a proof in #submissions and returns the submission.
 func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmission {
 	t.Helper()
+	return b.addProofOf(t, "user", created)
+}
+
+func (b *devBot) addProofOf(t *testing.T, user string, created time.Time) *database.PBSubmission {
+	t.Helper()
 	d := b.discord
 	d.mu.Lock()
 	channel := d.channelNamed(submissionsName)
@@ -398,7 +402,7 @@ func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmissio
 	channel.messages = append(channel.messages, message)
 	d.mu.Unlock()
 	timeText, centis := "1:02.40", int64(6240)
-	submission := &database.PBSubmission{GuildID: "g1", CategorySlug: "vorkath", DiscordUserID: "user", DisplayName: "Zezima", LeaderboardDisplayName: "Zezima",
+	submission := &database.PBSubmission{GuildID: "g1", CategorySlug: "vorkath", DiscordUserID: user, DisplayName: "Zezima", LeaderboardDisplayName: "Zezima",
 		TimeText: &timeText, TimeCentiseconds: &centis, ProofURL: "https://proofs.example/1.png", Status: database.PBSubmissionPending, CreatedAt: created, UpdatedAt: created}
 	if err := b.store.CreatePBSubmission(t.Context(), submission); err != nil {
 		t.Fatalf("CreatePBSubmission: %v", err)
@@ -413,11 +417,10 @@ func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmissio
 func TestApprovedAndRejectedProofs(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.pbService = pb.NewService(b.store, proofstorage.OriginalLinks{}, b.pbBoard)
 		approved, rejected := b.addProof(t, time.Now()), b.addProof(t, time.Now())
 		channelID := b.guild(t).PBProofsChannelID
-		b.runPBRejectionFollowUp(b.session, "g1", channelID, *rejected.ProofMessageID, "owner")
-		b.runPBApprovalFollowUp("g1", channelID, *approved.ProofMessageID, "owner")
+		b.review("g1", channelID, *rejected.ProofMessageID, "owner", pb.RejectEmoji)
+		b.review("g1", channelID, *approved.ProofMessageID, "owner", pb.ApproveEmoji)
 		time.Sleep(time.Minute)
 		b.pbBoard.stop()
 		messages := b.discord.messages(t, submissionsName)

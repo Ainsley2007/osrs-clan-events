@@ -1,12 +1,41 @@
 package discord
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log"
+	"strings"
+	"time"
 
+	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
+	"osrs-events/internal/proofstorage"
 
 	"github.com/bwmarrin/discordgo"
 )
+
+const (
+	// afterReviewTimeout limits what Discord must still hear about a decision.
+	afterReviewTimeout = time.Minute
+	shrinkRetryWait    = 5 * time.Second
+)
+
+// proof is something in the proof queue that an admin approves or rejects.
+type proof interface {
+	status() database.PBSubmissionStatus
+	// describe tells the admins what it is and whose.
+	describe() string
+	approve(ctx context.Context, adminID string) (*approval, error)
+	reject(ctx context.Context, adminID string) error
+	// approvedLine replaces the post of a proof that was approved earlier.
+	approvedLine(ctx context.Context) (string, error)
+}
+
+// approval is what an approved proof changes on Discord.
+type approval struct {
+	line string // replaces the post
+}
 
 func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageReactionAdd) {
 	if event == nil || event.GuildID == "" {
@@ -23,46 +52,150 @@ func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageR
 	if !hasAdminPermission(s, event.GuildID, event.UserID) {
 		return
 	}
-
-	guildID := event.GuildID
-	channelID := event.ChannelID
-	messageID := event.MessageID
-	userID := event.UserID
-
-	if emoji == pb.RejectEmoji {
-		b.wg.Go(func() { b.runPBRejectionFollowUp(s, guildID, channelID, messageID, userID) })
-		return
-	}
-
-	b.wg.Go(func() { b.runPBApprovalFollowUp(guildID, channelID, messageID, userID) })
+	b.wg.Go(func() { b.review(event.GuildID, event.ChannelID, event.MessageID, event.UserID, emoji) })
 }
 
-func (b *Bot) runPBApprovalFollowUp(guildID, channelID, messageID, userID string) {
+// review does what an admin decided with a reaction. Clicks on the same post
+// wait for each other.
+func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 	ctx, cancel := cmdContext()
 	defer cancel()
-
-	if _, ok := b.pbService.PendingProofSubmissionForReaction(ctx, guildID, channelID, messageID); !ok {
+	guild, err := b.pbBoard.store.Guild(ctx, guildID)
+	if err != nil {
+		log.Printf("[Guild %s] Failed to load guild for a reaction: %v", guildID, err)
 		return
 	}
-
-	result, err := b.pbService.HandleApproval(ctx, guildID, messageID, userID)
+	if guild.PBProofsChannelID == "" || guild.PBProofsChannelID != channelID {
+		return
+	}
+	unlock, err := b.reviewLocks.lock(ctx, messageID)
 	if err != nil {
-		if pb.IsAlreadyReviewed(err) {
+		log.Printf("[Guild %s] The %s of %s on message %s had to wait too long", guildID, emoji, adminID, messageID)
+		return
+	}
+	defer unlock()
+
+	proof, err := b.findProof(ctx, guildID, messageID)
+	if errors.Is(err, database.ErrNotFound) {
+		return
+	}
+	var approved *approval
+	what := "a post"
+	if err == nil {
+		what = proof.describe()
+		if proof.status() != database.PBSubmissionPending {
+			b.finishReview(channelID, messageID, proof)
 			return
 		}
-		log.Printf("pb approval by %s failed for message %s in guild %s: %v", userID, messageID, guildID, err)
-		// Take the ✅ back off so the queue shows the submission is still
-		// pending (e.g. self-approval, or a time that no longer improves).
-		if rmErr := b.session.MessageReactionRemove(channelID, messageID, pb.ApproveEmoji, userID); rmErr != nil {
-			log.Printf("failed to remove approve reaction after failed pb approval on message %s: %v", messageID, rmErr)
+		if emoji == pb.ApproveEmoji {
+			approved, err = proof.approve(ctx, adminID)
+		} else {
+			err = proof.reject(ctx, adminID)
 		}
-		return
 	}
 
-	if sub := result.Submission; sub != nil {
-		log.Printf("[Guild %s] PB submission %d approved by %s: %s %s by %s", guildID, sub.ID, userID, sub.CategorySlug, derefString(sub.TimeText), sub.DisplayName)
+	// The decision may have used up its time.
+	ctx, cancel = context.WithTimeout(context.Background(), afterReviewTimeout)
+	defer cancel()
+	switch {
+	case err != nil:
+		log.Printf("[Guild %s] The %s of %s on message %s did not count: %v", guildID, emoji, adminID, messageID, err)
+		if err := b.session.MessageReactionRemove(channelID, messageID, emoji, adminID); err != nil {
+			log.Printf("Failed to take off a reaction on message %s: %v", messageID, err)
+		}
+		b.logAction(ctx, guildID, fmt.Sprintf("⚠️ The %s of <@%s> did not count for %s: %s. [Open the post](%s)",
+			emoji, adminID, what, whyNotCounted(err), discordMessageJumpURL(guildID, channelID, messageID)))
+	case approved == nil:
+		log.Printf("[Guild %s] %s rejected message %s", guildID, adminID, messageID)
+		b.removePost(channelID, messageID)
+		b.logAction(ctx, guildID, fmt.Sprintf("❌ <@%s> rejected %s.", adminID, what))
+	default:
+		log.Printf("[Guild %s] %s approved message %s", guildID, adminID, messageID)
+		b.logAction(ctx, guildID, fmt.Sprintf("✅ <@%s> approved %s.", adminID, what))
+		b.shrinkPost(ctx, channelID, messageID, approved.line)
 	}
-	b.pbBoard.RunApprovalFollowUp(channelID, result)
+}
+
+func (b *Bot) findProof(ctx context.Context, guildID, messageID string) (proof, error) {
+	submission, category, err := b.pbService.SubmissionByProofMessage(ctx, guildID, messageID)
+	if err != nil {
+		return nil, err
+	}
+	return &pbProof{bot: b, submission: submission, category: category}, nil
+}
+
+func whyNotCounted(err error) string {
+	switch {
+	case pb.IsAlreadyReviewed(err):
+		return "it was reviewed already"
+	case pb.IsSubmissionNotImproving(err):
+		return "the time is not faster any more than the PB they have now. Reject it with " + pb.RejectEmoji
+	case errors.Is(err, proofstorage.ErrUnavailableProof):
+		return "the screenshot could not be stored. Try again later, or reject it with " + pb.RejectEmoji
+	}
+	return "something went wrong in the bot. Try again"
+}
+
+// finishReview changes the post of a reviewed proof that still looks like it
+// waits, because the bot stopped right after the decision.
+func (b *Bot) finishReview(channelID, messageID string, proof proof) {
+	ctx, cancel := context.WithTimeout(context.Background(), afterReviewTimeout)
+	defer cancel()
+	if proof.status() == database.PBSubmissionRejected {
+		b.removePost(channelID, messageID)
+		return
+	}
+	message, err := b.api.message(ctx, channelID, messageID)
+	if err != nil || len(message.Embeds) == 0 {
+		return
+	}
+	line, err := proof.approvedLine(ctx)
+	if err != nil {
+		log.Printf("Failed to load an approved proof for message %s: %v", messageID, err)
+		return
+	}
+	b.shrinkPost(ctx, channelID, messageID, line)
+}
+
+func (b *Bot) removePost(channelID, messageID string) {
+	if err := b.session.ChannelMessageDelete(channelID, messageID); err != nil {
+		log.Printf("Failed to delete rejected proof message %s: %v", messageID, err)
+	}
+}
+
+// shrinkPost replaces the post of an approved proof by one line without
+// reactions. It keeps trying, because many approvals in a row run into the rate
+// limit of the channel.
+func (b *Bot) shrinkPost(ctx context.Context, channelID, messageID, line string) {
+	for {
+		err := b.api.edit(ctx, channelID, messageID, line, nil)
+		if err == nil {
+			break
+		}
+		if isRefused(err) || ctx.Err() != nil || sleep(b.running, shrinkRetryWait) != nil {
+			log.Printf("Failed to shrink approved proof message %s: %v", messageID, err)
+			return
+		}
+	}
+	if err := b.session.MessageReactionsRemoveAll(channelID, messageID, discordgo.WithContext(ctx)); err != nil {
+		log.Printf("Failed to clear the reactions on message %s: %v", messageID, err)
+	}
+}
+
+// approvedProofLine is what stays in the proof queue: the title and the parts
+// that are not empty.
+func approvedProofLine(title, proofURL string, parts ...string) string {
+	line := []string{"✅ **" + title + "**"}
+	for _, part := range parts {
+		if part != "" {
+			line = append(line, part)
+		}
+	}
+	if proofURL != "" {
+		// The angle brackets keep Discord from showing the picture under the line.
+		line = append(line, "[screenshot](<"+proofURL+">)")
+	}
+	return strings.Join(line, " · ")
 }
 
 // derefString returns *p, or "" when p is nil.
@@ -73,27 +206,36 @@ func derefString(p *string) string {
 	return *p
 }
 
-func (b *Bot) runPBRejectionFollowUp(s *discordgo.Session, guildID, channelID, messageID, userID string) {
-	ctx, cancel := cmdContext()
-	defer cancel()
+// pbProof is a PB in the proof queue.
+type pbProof struct {
+	bot        *Bot
+	submission *database.PBSubmission
+	category   *database.PBCategory
+}
 
-	if _, ok := b.pbService.PendingProofSubmissionForReaction(ctx, guildID, channelID, messageID); !ok {
-		return
-	}
+func (p *pbProof) status() database.PBSubmissionStatus { return p.submission.Status }
 
-	submission, err := b.pbService.HandleRejection(ctx, guildID, messageID, userID)
+func (p *pbProof) describe() string {
+	return fmt.Sprintf("the PB **%s** · %s of %s", p.category.DisplayName, derefString(p.submission.TimeText), memberLabel(p.submission.DiscordUserID))
+}
+
+func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error) {
+	result, err := p.bot.pbService.HandleApproval(ctx, p.submission.GuildID, *p.submission.ProofMessageID, adminID)
 	if err != nil {
-		if pb.IsAlreadyReviewed(err) {
-			return
-		}
-		log.Printf("pb rejection by %s failed for message %s in guild %s: %v", userID, messageID, guildID, err)
-		return
+		return nil, err
 	}
-	log.Printf("[Guild %s] PB submission %d rejected by %s: %s %s by %s", guildID, submission.ID, userID, submission.CategorySlug, derefString(submission.TimeText), submission.DisplayName)
+	p.submission = result.Submission
+	p.bot.pbBoard.refreshSoon(p.submission.GuildID)
+	return &approval{line: p.line()}, nil
+}
 
-	if submission.ProofMessageID != nil {
-		if err := s.ChannelMessageDelete(channelID, *submission.ProofMessageID); err != nil {
-			log.Printf("failed to delete rejected pb proof message %s: %v", *submission.ProofMessageID, err)
-		}
-	}
+func (p *pbProof) reject(ctx context.Context, adminID string) error {
+	_, err := p.bot.pbService.HandleRejection(ctx, p.submission.GuildID, *p.submission.ProofMessageID, adminID)
+	return err
+}
+
+func (p *pbProof) approvedLine(context.Context) (string, error) { return p.line(), nil }
+
+func (p *pbProof) line() string {
+	return approvedProofLine(p.category.DisplayName, p.submission.ProofURL, pb.SubmissionLeaderboardDisplayName(p.submission), derefString(p.submission.TimeText))
 }

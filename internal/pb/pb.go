@@ -23,9 +23,6 @@ import (
 // the user's current PB.
 var ErrSubmissionNotImproving = errors.New("pb submission is not improving")
 
-// ErrSelfApproval is returned when an admin tries to approve their own PB.
-var ErrSelfApproval = errors.New("you cannot approve your own pb submission")
-
 // systemReviewerID is recorded as the reviewer when the bot itself closes a
 // submission that could not be completed (e.g. its proof failed to upload).
 const systemReviewerID = "system"
@@ -59,6 +56,7 @@ type Store interface {
 	PBCategoryBySlug(ctx context.Context, slug string) (*database.PBCategory, error)
 	CreatePBSubmission(ctx context.Context, submission *database.PBSubmission) error
 	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
+	PBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
 	PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
 	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord) error
 	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
@@ -118,9 +116,8 @@ type SubmissionInput struct {
 
 // ModerationResult describes an approved submission.
 type ModerationResult struct {
-	Submission           *database.PBSubmission
-	Category             *database.PBCategory
-	ImprovedPersonalBest bool
+	Submission *database.PBSubmission
+	Category   *database.PBCategory
 }
 
 // ParseTimeStrict parses a time written as MM:SS.xx or H:MM:SS.xx. It
@@ -264,18 +261,19 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 	return submission, category, nil
 }
 
-// PendingProofSubmissionForReaction returns the pending submission behind a
-// reaction, and false if the message is not in the guild's proof queue.
-func (s *Service) PendingProofSubmissionForReaction(ctx context.Context, guildID, channelID, proofMessageID string) (*database.PBSubmission, bool) {
-	guild, err := s.store.Guild(ctx, guildID)
-	if err != nil || guild.PBProofsChannelID == "" || guild.PBProofsChannelID != channelID {
-		return nil, false
-	}
-	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
+// SubmissionByProofMessage returns the submission that a proof queue message is
+// about, also if it is reviewed, with its category. It returns an error wrapping
+// database.ErrNotFound if the message is not about a PB.
+func (s *Service) SubmissionByProofMessage(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, *database.PBCategory, error) {
+	submission, err := s.store.PBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
-		return nil, false
+		return nil, nil, err
 	}
-	return submission, true
+	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load the category of submission %d: %v", submission.ID, err)
+	}
+	return submission, category, nil
 }
 
 // HandleApproval approves the pending submission behind proofMessageID and
@@ -286,10 +284,6 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err
-	}
-
-	if reviewerDiscordID == submission.DiscordUserID {
-		return nil, ErrSelfApproval
 	}
 
 	if submission.TimeText == nil || submission.TimeCentiseconds == nil {
@@ -304,6 +298,10 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 		return nil, fmt.Errorf("proof storage is not configured")
 	}
 
+	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
+	if err != nil {
+		return nil, fmt.Errorf("load pb category: %w", err)
+	}
 	existing, err := s.store.PBRecordByUserAndCategory(ctx, submission.GuildID, submission.CategorySlug, submission.DiscordUserID)
 	if err != nil && !errors.Is(err, database.ErrPBRecordNotFound) {
 		return nil, fmt.Errorf("load existing pb record: %w", err)
@@ -348,18 +346,8 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 		}
 	}
 
-	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
-	if err != nil {
-		return nil, fmt.Errorf("load pb category: %w", err)
-	}
-
 	submission.ProofURL = proofURL
-
-	return &ModerationResult{
-		Submission:           submission,
-		Category:             category,
-		ImprovedPersonalBest: true,
-	}, nil
+	return &ModerationResult{Submission: submission, Category: category}, nil
 }
 
 func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, categorySlug, discordUserID string, timeCS int64, forApproval bool) error {

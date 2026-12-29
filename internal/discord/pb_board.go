@@ -40,7 +40,6 @@ type pbBoard struct {
 	moderationMu                sync.Mutex
 	guildRefreshLocks           map[string]*sync.Mutex
 	leaderboardRefreshDebouncer *guildWorkDebouncer
-	wg                          sync.WaitGroup // approval follow-ups
 }
 
 func newPBBoard(store pbBoardStore, api api, problems *problemLog) *pbBoard {
@@ -507,32 +506,4 @@ func (b *pbBoard) buildLeaderboardEmbed(category *database.PBCategory, records [
 			URL: category.EmbedImageURL,
 		},
 	}
-}
-
-// MarkProofSubmissionAccepted shrinks an approved submission's message in the
-// proof queue to one line and clears its reactions.
-func (b *pbBoard) MarkProofSubmissionAccepted(ctx context.Context, channelID string, result *pb.ModerationResult) error {
-	if result == nil || result.Submission == nil || result.Category == nil || result.Submission.ProofMessageID == nil {
-		return nil
-	}
-	messageID := *result.Submission.ProofMessageID
-	if err := b.api.edit(ctx, channelID, messageID, acceptedProofLine(result), nil); err != nil {
-		return fmt.Errorf("update accepted proof message: %w", err)
-	}
-	if err := b.session.MessageReactionsRemoveAll(channelID, messageID, discordgo.WithContext(ctx)); err != nil {
-		return fmt.Errorf("clear reactions: %w", err)
-	}
-	return nil
-}
-
-func acceptedProofLine(result *pb.ModerationResult) string {
-	parts := []string{"✅ **" + result.Category.DisplayName + "**", pb.SubmissionLeaderboardDisplayName(result.Submission)}
-	if result.Submission.TimeText != nil {
-		parts = append(parts, *result.Submission.TimeText)
-	}
-	if result.Submission.ProofURL != "" {
-		// The angle brackets keep Discord from showing the picture under the line.
-		parts = append(parts, "[screenshot](<"+result.Submission.ProofURL+">)")
-	}
-	return strings.Join(parts, " · ")
 }

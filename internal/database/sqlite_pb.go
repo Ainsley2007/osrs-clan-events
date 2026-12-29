@@ -140,16 +140,23 @@ func (s *SQLiteStore) UpdatePBSubmissionProofMessageID(ctx context.Context, subm
 	return nil
 }
 
+const pbSubmissionByMessageQuery = `
+	SELECT
+		id, guild_id, category_slug, discord_user_id, display_name, leaderboard_display_name,
+		time_text, time_centiseconds, proof_url, proof_message_id, status,
+		reviewed_by_discord_id, reviewed_at, created_at, updated_at
+	FROM pb_submissions
+	WHERE guild_id = ? AND proof_message_id = ? `
+
+// PBSubmissionByProofMessageID returns the submission that a proof-queue message
+// is about, also if it is reviewed.
+func (s *SQLiteStore) PBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*PBSubmission, error) {
+	return s.getPBSubmissionWithArgs(ctx, pbSubmissionByMessageQuery, guildID, proofMessageID)
+}
+
 // PendingPBSubmissionByProofMessageID returns the pending submission shown by a proof-queue message.
 func (s *SQLiteStore) PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*PBSubmission, error) {
-	query := `
-		SELECT
-			id, guild_id, category_slug, discord_user_id, display_name, leaderboard_display_name,
-			time_text, time_centiseconds, proof_url, proof_message_id, status,
-			reviewed_by_discord_id, reviewed_at, created_at, updated_at
-		FROM pb_submissions
-		WHERE guild_id = ? AND proof_message_id = ? AND status = ?`
-	return s.getPBSubmissionWithArgs(ctx, query, guildID, proofMessageID, PBSubmissionPending)
+	return s.getPBSubmissionWithArgs(ctx, pbSubmissionByMessageQuery+`AND status = ?`, guildID, proofMessageID, PBSubmissionPending)
 }
 
 // PendingPBSubmissions returns a guild's submissions that wait for review in the

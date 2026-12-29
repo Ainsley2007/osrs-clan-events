@@ -2,7 +2,6 @@ package pb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -26,17 +25,11 @@ func pendingSubmission(proofURL string) *database.PBSubmission {
 	}
 }
 
-func TestHandleApproval_RefusesSelfApproval(t *testing.T) {
+func TestHandleApproval_AllowsTheSubmitter(t *testing.T) {
 	store := &approvalMockStore{pending: pendingSubmission(mockProofBaseURL + "42.png")}
-	proofStore := &mockProofStore{}
-	service := &Service{store: store, proofStore: proofStore}
-
-	_, err := service.HandleApproval(t.Context(), "g1", "msg-1", "user-1")
-	if !errors.Is(err, ErrSelfApproval) {
-		t.Fatalf("HandleApproval by the submitter: err = %v, want ErrSelfApproval", err)
-	}
-	if store.upsertCalled || store.approved {
-		t.Error("self-approval reached the database")
+	service := &Service{store: store, proofStore: &mockProofStore{}}
+	if _, err := service.HandleApproval(t.Context(), "g1", "msg-1", "user-1"); err != nil || !store.approved {
+		t.Errorf("HandleApproval by the submitter: approved = %v, %v", store.approved, err)
 	}
 }
 

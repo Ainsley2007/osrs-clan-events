@@ -80,6 +80,9 @@ func (m *mockPBStore) CreatePBSubmission(context.Context, *database.PBSubmission
 func (m *mockPBStore) UpdatePBSubmissionProofMessageID(context.Context, int64, string, time.Time) error {
 	return fmt.Errorf("not implemented")
 }
+func (m *mockPBStore) PBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
+	return nil, fmt.Errorf("not implemented")
+}
 func (m *mockPBStore) PendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
 	return nil, fmt.Errorf("not implemented")
 }
@@ -118,62 +121,6 @@ func (m *mockPBStore) ListPBGroupBundleMessagesByGuild(context.Context, string) 
 }
 func (m *mockPBStore) DeletePBGroupBundleMessagesByGuild(context.Context, string) error {
 	return nil
-}
-
-type mockModerationGateStore struct {
-	mockPBStore
-	guild      *database.Guild
-	pending    *database.PBSubmission
-	pendingErr error
-}
-
-func (m *mockModerationGateStore) Guild(context.Context, string) (*database.Guild, error) {
-	return m.guild, nil
-}
-
-func (m *mockModerationGateStore) PendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
-	if m.pendingErr != nil {
-		return nil, m.pendingErr
-	}
-	if m.pending == nil {
-		return nil, fmt.Errorf("pb submission not found")
-	}
-	return m.pending, nil
-}
-
-func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *testing.T) {
-	pending := &database.PBSubmission{ID: 1, GuildID: "g1"}
-	proofsChannel := "proofs-ch"
-
-	t.Run("wrong_channel", func(t *testing.T) {
-		service := &Service{store: &mockModerationGateStore{
-			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
-			pending: pending,
-		}}
-		if _, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", "other-ch", "msg-1"); ok {
-			t.Error("PendingProofSubmissionForReaction(other channel) ok = true, want false")
-		}
-	})
-
-	t.Run("no_pending_submission", func(t *testing.T) {
-		service := &Service{store: &mockModerationGateStore{
-			guild: &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
-		}}
-		if _, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", proofsChannel, "msg-1"); ok {
-			t.Error("PendingProofSubmissionForReaction(no pending submission) ok = true, want false")
-		}
-	})
-
-	t.Run("proof_queue_pending_submission", func(t *testing.T) {
-		service := &Service{store: &mockModerationGateStore{
-			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
-			pending: pending,
-		}}
-		got, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", proofsChannel, "msg-1")
-		if !ok || got == nil || got.ID != 1 {
-			t.Errorf("PendingProofSubmissionForReaction() = %v, %v; want submission 1, true", got, ok)
-		}
-	})
 }
 
 type submitPBMockStore struct {
