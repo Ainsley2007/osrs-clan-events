@@ -206,7 +206,6 @@ type UpdateSnapshotsForEventsResult struct {
 	Duration        time.Duration
 	FetchedStats    map[int64]*osrs.PlayerStats // key = account ID
 	ParkedAccounts  []ParkedAccount             // left out, see parkAccounts
-	LoadError       error                       // why events or accounts were skipped, if the database failed
 }
 
 // UpdateSnapshotsForEventsWithResult refreshes the snapshots of several
@@ -220,8 +219,7 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 		return result, nil
 	}
 
-	work, loadErr := s.collectAccountWork(ctx, events)
-	result.LoadError = loadErr
+	work := s.collectAccountWork(ctx, events)
 	err := s.fetchWork(ctx, work, result, s.applyStats)
 	result.Duration = time.Since(start)
 	return result, err
@@ -285,10 +283,8 @@ func (s *SnapshotService) fetchWork(ctx context.Context, work map[int64]*account
 
 // collectAccountWork lists every account to fetch for events: those with
 // a snapshot in an event, and those in an event's guild without one yet.
-// Snapshots or accounts that fail to load are logged and skipped; the error
-// tells about those, except accounts that no longer exist.
-func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*database.Event) (map[int64]*accountWork, error) {
-	var loadErr error
+// Snapshots or accounts that fail to load are logged and skipped.
+func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*database.Event) map[int64]*accountWork {
 	work := make(map[int64]*accountWork)
 	add := func(account *database.Account, sd snapData) {
 		if work[account.ID] == nil {
@@ -301,18 +297,14 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 		snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
 		if err != nil {
 			log.Printf("Failed to get snapshots for event %d: %v", event.ID, err)
-			loadErr = errors.Join(loadErr, err)
 			continue
 		}
 		hasSnapshot := make(map[int64]struct{}, len(snapshots))
 		for _, snapshot := range snapshots {
 			hasSnapshot[snapshot.AccountID] = struct{}{}
-			account, err := s.accountFor(ctx, work, snapshot.AccountID)
-			if err != nil {
-				if !errors.Is(err, database.ErrNotFound) {
-					loadErr = errors.Join(loadErr, err)
-				}
-				log.Printf("Skipping snapshot update for account %d in event %d: %v", snapshot.AccountID, event.ID, err)
+			account := s.accountFor(ctx, work, snapshot.AccountID)
+			if account == nil {
+				log.Printf("Skipping snapshot update for account %d in event %d: account failed to load", snapshot.AccountID, event.ID)
 				continue
 			}
 			add(account, snapData{snapshot: snapshot, event: event})
@@ -321,7 +313,6 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 		accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
 		if err != nil {
 			log.Printf("Failed to get accounts for guild %s (event %d): %v", event.GuildID, event.ID, err)
-			loadErr = errors.Join(loadErr, err)
 			continue
 		}
 		for _, account := range accounts {
@@ -330,19 +321,21 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 			}
 		}
 	}
-	return work, loadErr
+	return work
 }
 
 // accountFor returns the account with id, reusing one already in work.
-func (s *SnapshotService) accountFor(ctx context.Context, work map[int64]*accountWork, id int64) (*database.Account, error) {
+// It returns nil, after logging, if the account fails to load.
+func (s *SnapshotService) accountFor(ctx context.Context, work map[int64]*accountWork, id int64) *database.Account {
 	if w, ok := work[id]; ok {
-		return w.account, nil
+		return w.account
 	}
 	account, err := s.store.Account(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("load account %d: %w", id, err)
+		log.Printf("Load account %d: %v", id, err)
+		return nil
 	}
-	return account, nil
+	return account
 }
 
 // failuresPerGuild reports a failed fetch once per guild the account is

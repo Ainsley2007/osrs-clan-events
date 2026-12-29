@@ -273,7 +273,7 @@ func TestEnsureGuildLookupErrorSavesNothing(t *testing.T) {
 	}
 }
 
-func TestStartAndStopWeek(t *testing.T) {
+func TestStartWeek(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
 	if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
@@ -283,14 +283,11 @@ func TestStartAndStopWeek(t *testing.T) {
 	if err := store.SaveAccount(ctx, acc); err != nil {
 		t.Fatalf("SaveAccount: %v", err)
 	}
-	stats := func(kc int, xp int64) *osrs.PlayerStats {
-		s := vorkathKC(kc)
-		s.Skills = attackXP(xp).Skills
-		return s
-	}
-	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": stats(100, 5000)}}
+	stats := vorkathKC(100)
+	stats.Skills = attackXP(5000).Skills
+	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": stats}}
 	snapshots := NewSnapshotService(store, hiscores)
-	svc := NewEventService(store, snapshots, NewPointsService(store, alwaysPays), &fakeOSRSConfigProvider{})
+	svc := NewEventService(store, snapshots, &fakeOSRSConfigProvider{})
 
 	botw, sotw, err := svc.StartWeek(ctx, "g1")
 	if err != nil {
@@ -315,26 +312,13 @@ func TestStartAndStopWeek(t *testing.T) {
 		t.Errorf("StartWeek() while running error = %v, want ErrEventAlreadyRunning", err)
 	}
 
-	hiscores.stats["Zezima"] = stats(170, 5100)
-	stopped, err := svc.StopWeek(ctx, "g1")
-	if err != nil {
-		t.Fatalf("StopWeek: %v", err)
-	}
-	var got []string
-	for _, e := range stopped {
-		got = append(got, string(e.Event.Type)+": "+e.String())
-	}
-	if diff := cmp.Diff([]string{"botw: 1 member got points", "sotw: no points, because nobody reached the minimum"}, got); diff != "" {
-		t.Errorf("StopWeek() mismatch (-want +got):\n%s", diff)
-	}
-	if total, err := store.TotalPoints(ctx, "g1", "u1"); err != nil || total != 8000 {
-		t.Errorf("TotalPoints() after StopWeek = %d, %v, want 8000 (minimum and first place)", total, err)
-	}
-	if _, err := svc.StopWeek(ctx, "g1"); !errors.Is(err, ErrNothingToStop) {
-		t.Errorf("second StopWeek() error = %v, want ErrNothingToStop", err)
+	for _, event := range []*database.Event{botw, sotw} {
+		if err := store.DeactivateEvent(ctx, event.ID); err != nil {
+			t.Fatalf("DeactivateEvent: %v", err)
+		}
 	}
 	if botw, _, err := svc.StartWeek(ctx, "g1"); err != nil || botw.WeekNumber != 2 {
-		t.Errorf("StartWeek() after StopWeek = %+v, %v, want week 2", botw, err)
+		t.Errorf("StartWeek() after the week = %+v, %v, want week 2", botw, err)
 	}
 }
 
@@ -360,7 +344,7 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
 	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": vorkathKC(100)}} // without skills
-	svc := NewEventService(store, NewSnapshotService(store, hiscores), nil, &fakeOSRSConfigProvider{})
+	svc := NewEventService(store, NewSnapshotService(store, hiscores), &fakeOSRSConfigProvider{})
 	wantNoStart := func(want string) {
 		t.Helper()
 		if _, _, err := svc.StartWeek(ctx, "g1"); err == nil || !strings.Contains(err.Error(), want) {
@@ -380,19 +364,6 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 		t.Fatalf("SaveAccount: %v", err)
 	}
 	wantNoStart("skill Attack not found")
-}
-
-func TestFetchProblemWhenTheDatabaseFails(t *testing.T) {
-	store := newMemSnapshotStore()
-	store.snapshotsErr = errors.New("database is locked")
-	events := []*database.Event{{ID: 1, GuildID: "g1", Type: database.EventTypeBOTW}}
-	result, err := NewSnapshotService(store, &fakeHiscores{}).UpdateSnapshotsForEventsWithResult(t.Context(), events)
-	if err != nil {
-		t.Fatalf("UpdateSnapshotsForEventsWithResult: %v", err)
-	}
-	if err := fetchProblem(t.Context(), "g1", result, nil); err == nil || !strings.Contains(err.Error(), "database is locked") {
-		t.Errorf("fetchProblem() = %v, want the database error, so nothing is paid on old values", err)
-	}
 }
 
 func TestDeactivateLongMissingAccounts(t *testing.T) {

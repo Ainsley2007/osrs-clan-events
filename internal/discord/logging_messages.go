@@ -27,20 +27,3 @@ func sendCompetitionStartedLog(s *discordgo.Session, channelID string, botwBoss,
 		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
 	}
 }
-
-func sendCompetitionStoppedLog(s *discordgo.Session, channelID, title, description string) {
-	if channelID == "" {
-		return
-	}
-
-	embed := &discordgo.MessageEmbed{
-		Title:       title,
-		Description: description,
-		Color:       0xFF6600,
-		Timestamp:   clock.Now().Format(time.RFC3339),
-	}
-
-	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
-		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
-	}
-}

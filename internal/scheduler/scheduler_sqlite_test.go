@@ -113,7 +113,7 @@ func newE2E(t *testing.T, hiscores fakeHiscores, rsns ...string) (*e2e, map[stri
 	}
 	snapshots := competition.NewSnapshotService(store, hiscores)
 	points := competition.NewPointsService(store, time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC))
-	events := competition.NewEventService(store, snapshots, points, vorkathOnlyConfig{})
+	events := competition.NewEventService(store, snapshots, vorkathOnlyConfig{})
 	discord := &recordingDiscord{}
 	polls := &fakePolls{votes: map[string][]int{}}
 	votes := competition.NewVoteService(store, vorkathOnlyConfig{}, polls)

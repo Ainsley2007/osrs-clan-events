@@ -44,7 +44,7 @@ func (b *Bot) handleStart(s *discordgo.Session, i *discordgo.InteractionCreate) 
 func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	botw, sotw, err := b.eventService.StartWeek(b.running, i.GuildID)
 	if errors.Is(err, competition.ErrEventAlreadyRunning) {
-		editDeferredWithError(s, i.Interaction, errors.New("⏰ the weekly competitions are already running! Use /stop first"))
+		editDeferredWithError(s, i.Interaction, errors.New("⏰ the weekly competitions are already running"))
 		return
 	}
 	if err != nil {

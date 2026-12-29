@@ -75,7 +75,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | PB proof queue / leaderboards | `internal/discord/pb_board.go` (Discord publishing) |
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
-| `/start`, `/stop` | `internal/competition/start_stop.go` (fetch first, then save), `internal/discord/cmd_start.go`, `cmd_stop.go` |
+| `/start` | `internal/competition/start.go` (fetch first, then save), `internal/discord/cmd_start.go` |
 | Points table, payouts, quarters | `internal/competition/points.go`, `internal/competition/quarter.go` |
 | Metric pick | `internal/competition/event.go` |
 | Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |

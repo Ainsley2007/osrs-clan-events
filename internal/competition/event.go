@@ -17,20 +17,18 @@ import (
 	"osrs-events/internal/osrs"
 )
 
-// EventService starts and stops BOTW and SOTW events.
+// EventService starts BOTW and SOTW events.
 type EventService struct {
 	store           EventStore
 	snapshotService SnapshotManager
-	points          WeekPayer
 	configProvider  OSRSConfigProvider
 }
 
 // NewEventService returns an EventService.
-func NewEventService(store EventStore, snapshotService SnapshotManager, points WeekPayer, configProvider OSRSConfigProvider) *EventService {
+func NewEventService(store EventStore, snapshotService SnapshotManager, configProvider OSRSConfigProvider) *EventService {
 	return &EventService{
 		store:           store,
 		snapshotService: snapshotService,
-		points:          points,
 		configProvider:  configProvider,
 	}
 }

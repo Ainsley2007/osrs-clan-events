@@ -13,35 +13,13 @@ import (
 	"osrs-events/internal/osrs"
 )
 
-// WeekChangeTimeout limits how long the week change, StartWeek and StopWeek
-// may take to fetch the hiscores of every account.
+// WeekChangeTimeout limits how long the week change and StartWeek may
+// take to fetch the hiscores of every account.
 const WeekChangeTimeout = 5 * time.Minute
 
 // commitTimeout limits the database work after the fetch. It is not cut short
 // by a shutdown, so it must stay well below the time a shutdown may take.
 const commitTimeout = 30 * time.Second
-
-// ErrNothingToStop is returned by StopWeek if no competition is running.
-var ErrNothingToStop = errors.New("no active competitions to stop")
-
-// StoppedEvent tells what StopWeek did with one competition.
-type StoppedEvent struct {
-	Event  *database.Event
-	Payout WeekPayout
-	Paid   bool  // whether Payout was reached
-	Err    error // why the competition is not stopped
-}
-
-// String tells in plain words who got points and what went wrong.
-func (e StoppedEvent) String() string {
-	switch {
-	case e.Err == nil:
-		return e.Payout.String()
-	case e.Paid:
-		return fmt.Sprintf("%s, but it could not be stopped: %v", e.Payout, e.Err)
-	}
-	return fmt.Sprintf("not stopped and nothing paid: %v", e.Err)
-}
 
 // StartWeek starts a Boss and a Skill of the Week with a start value for every
 // account that is on the hiscores. If it returns an error, nothing was started.
@@ -102,54 +80,6 @@ func (s *EventService) checkNothingRuns(ctx context.Context, guildID string) err
 	return nil
 }
 
-// StopWeek fetches the final values of every running competition of the guild,
-// then pays and ends them. If it returns an error, nothing was paid or ended.
-// Cancelling ctx stops the fetch.
-func (s *EventService) StopWeek(ctx context.Context, guildID string) ([]StoppedEvent, error) {
-	fetch, cancel := context.WithTimeout(ctx, WeekChangeTimeout)
-	defer cancel()
-	events, err := s.runningEvents(fetch, guildID)
-	if err != nil {
-		return nil, err
-	}
-	if len(events) == 0 {
-		return nil, ErrNothingToStop
-	}
-	began := clock.Now()
-
-	result, err := s.snapshotService.UpdateSnapshotsForEventsWithResult(fetch, events)
-	if err := fetchProblem(fetch, guildID, result, err); err != nil {
-		return nil, err
-	}
-
-	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
-	defer cancel()
-	running, err := s.runningEvents(commit, guildID)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.EqualFunc(events, running, func(a, b *database.Event) bool { return a.ID == b.ID }) {
-		return nil, errors.New("the competitions changed in the meantime")
-	}
-	now := clock.Now()
-	if slices.ContainsFunc(events, func(e *database.Event) bool { return began.Before(e.EndTime) && !now.Before(e.EndTime) }) {
-		return nil, errors.New("the week ended in the meantime, so the week change takes over")
-	}
-	var stopped []StoppedEvent
-	for _, event := range events {
-		stopped = append(stopped, s.endEvent(commit, event))
-	}
-	return stopped, nil
-}
-
-func (s *EventService) endEvent(ctx context.Context, event *database.Event) StoppedEvent {
-	payout, err := s.points.PayWeek(ctx, event)
-	if err != nil {
-		return StoppedEvent{Event: event, Err: err}
-	}
-	return StoppedEvent{Event: event, Payout: payout, Paid: true, Err: s.store.DeactivateEvent(ctx, event.ID)}
-}
-
 // runningEvents returns the guild's active Boss events, then its Skill events.
 func (s *EventService) runningEvents(ctx context.Context, guildID string) ([]*database.Event, error) {
 	botw, err := s.store.ActiveEvents(ctx, guildID, database.EventTypeBOTW)
@@ -175,9 +105,6 @@ func fetchProblem(ctx context.Context, guildID string, result *UpdateSnapshotsFo
 	}
 	if err != nil {
 		return err
-	}
-	if result.LoadError != nil {
-		return fmt.Errorf("not every account could be loaded: %w", result.LoadError)
 	}
 	switch ClassifyFailuresByGuild(result)[guildID] {
 	case FetchFailed:

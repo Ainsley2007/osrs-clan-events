@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -106,30 +105,6 @@ func (b *devBot) wantRunning(t *testing.T, startValues int) {
 	}
 }
 
-// wantPaid checks how many members got points for the Boss and the Skill, and
-// that they were paid on the last values.
-func (b *devBot) wantPaid(t *testing.T, members int) {
-	t.Helper()
-	scores, err := b.store.QuarterScores(t.Context(), "g1", "2026-Q4")
-	if err != nil || len(scores) != members {
-		t.Errorf("%d members got points, %v, want %d", len(scores), err, members)
-	}
-	for _, score := range scores {
-		if score.Points != 5000+3000+2000+1500 { // everyone shares the first place
-			t.Errorf("%s got %d points, want 11,500", score.DiscordUserID, score.Points)
-		}
-	}
-}
-
-func (b *devBot) lastAdminLog() string {
-	b.discord.mu.Lock()
-	defer b.discord.mu.Unlock()
-	if len(b.discord.adminLog) == 0 {
-		return ""
-	}
-	return b.discord.adminLog[len(b.discord.adminLog)-1]
-}
-
 func TestStartWithManyAccounts(t *testing.T) {
 	for _, tt := range troubles {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,42 +123,6 @@ func TestStartWithManyAccounts(t *testing.T) {
 				wantContains(t, "second reply", b.command("owner", "start"), "started successfully")
 				b.wantRunning(t, manyAccounts)
 				b.wantOneCallPerAccount(t)
-			})
-		})
-	}
-}
-
-func TestStopWithManyAccounts(t *testing.T) {
-	for _, tt := range troubles {
-		t.Run(tt.name, func(t *testing.T) {
-			runManyAccounts(t, func(t *testing.T, b *devBot) {
-				b.command("owner", "start")
-				b.endTrouble()
-				b.hiscores.gain = 200 // everyone reaches both minimums after the last update
-				b.discord.replies = nil
-
-				tt.begin(b)
-				reply := b.command("owner", "stop")
-				wantContains(t, "first reply", b.discord.replies[0], "can take a few minutes")
-				b.wantPaid(t, tt.found)
-				if tt.why == "" {
-					want := fmt.Sprintf("- BOTW: %d members got points\n- SOTW: %[1]d members got points", tt.found)
-					wantContains(t, "reply", reply, "🛑 Competitions Stopped", want)
-					wantContains(t, "admin log", b.lastAdminLog(), "🛑 Competitions Stopped", want, "Stopped by: <@owner>")
-					b.wantOneCallPerAccount(t)
-					return
-				}
-				for what, text := range map[string]string{"reply": reply, "admin log": b.lastAdminLog()} {
-					wantContains(t, what, text, "Competitions Not Stopped", "Nothing was paid or stopped", tt.why, "keep running", "try `/stop` again")
-					if strings.Contains(text, "**Stopped Competitions:**") {
-						t.Errorf("%s = %q lists stopped competitions", what, text)
-					}
-				}
-				b.wantRunning(t, manyAccounts)
-
-				b.endTrouble()
-				wantContains(t, "second reply", b.command("owner", "stop"), "🛑 Competitions Stopped")
-				b.wantPaid(t, manyAccounts)
 			})
 		})
 	}
@@ -220,49 +159,4 @@ func TestShutdownDuringStart(t *testing.T) {
 		wantContains(t, "reply after the restart", b.command("owner", "start"), "started successfully")
 		b.wantRunning(t, manyAccounts)
 	})
-}
-
-func TestShutdownDuringStop(t *testing.T) {
-	runManyAccounts(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
-		b.endTrouble()
-		b.hiscores.gain = 200
-		b.shutDownDuring(t, "stop")
-		b.wantPaid(t, 0)
-		b.wantRunning(t, manyAccounts)
-		wantContains(t, "admin log", b.lastAdminLog(), "Competitions Not Stopped", "the bot is restarting", "Requested by: <@owner>")
-		b.start(t)
-		wantContains(t, "reply after the restart", b.command("owner", "stop"), "🛑 Competitions Stopped")
-		b.wantPaid(t, manyAccounts)
-	})
-}
-
-func TestStopWhenTheWeekChangesMeanwhile(t *testing.T) {
-	tests := []struct {
-		name    string
-		onFetch func(t *testing.T, b *devBot)
-		why     string
-	}{
-		{"ended", func(t *testing.T, b *devBot) {
-			if _, err := b.devClock.JumpTo(time.Sunday); err != nil {
-				t.Errorf("JumpTo: %v", err)
-			}
-		}, "the week ended in the meantime"},
-		{"already stopped", func(t *testing.T, b *devBot) {
-			if err := b.store.DeactivateEvent(t.Context(), b.event(t, database.EventTypeBOTW).ID); err != nil {
-				t.Errorf("DeactivateEvent: %v", err)
-			}
-		}, "the competitions changed in the meantime"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			runWithBoards(t, func(t *testing.T, b *devBot) {
-				b.command("owner", "start")
-				b.hiscores.gain = 200
-				b.hiscores.onFetch = func() { tt.onFetch(t, b) }
-				wantContains(t, "reply", b.command("owner", "stop"), "Competitions Not Stopped", tt.why)
-				b.wantPaid(t, 0)
-			})
-		})
-	}
 }

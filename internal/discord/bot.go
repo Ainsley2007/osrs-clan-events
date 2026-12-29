@@ -40,7 +40,7 @@ type Bot struct {
 	devClock           *clock.Jumper       // nil unless in dev mode
 	devPlayers         *devplayers.Service // nil unless in dev mode
 
-	running     context.Context // cancelled by Stop; ends the long fetches of /start and /stop
+	running     context.Context // cancelled by Stop; ends the long fetch of /start
 	stopRunning context.CancelFunc
 
 	mu             sync.Mutex
@@ -64,7 +64,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	devMode := devClock != nil
 	snapshotService := competition.NewSnapshotService(store, hiscoresFor(devMode, osrsClient, firebaseClient))
 	pointsService := competition.NewPointsService(store, pointsStart)
-	eventService := competition.NewEventService(store, snapshotService, pointsService, firebaseClient)
+	eventService := competition.NewEventService(store, snapshotService, firebaseClient)
 	leaderboardService := newEventBoard(store, pointsService, dg)
 
 	guildService := competition.NewGuildService(store)
@@ -142,8 +142,8 @@ func (b *Bot) Start() error {
 
 // Stop closes the Discord gateway connection, so no new events arrive, then
 // waits for in-flight handler work and PB follow-ups to finish. Each
-// handler is bounded by its own context timeout; /start and /stop give up if
-// they are still looking up accounts.
+// handler is bounded by its own context timeout; /start gives up if it is
+// still looking up accounts.
 func (b *Bot) Stop() error {
 	b.stopRunning()
 	err := b.session.Close()

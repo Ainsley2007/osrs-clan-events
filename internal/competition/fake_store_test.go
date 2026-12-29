@@ -14,7 +14,6 @@ type fakeEventStore struct {
 	getActiveEventFn             func(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
 	createEventFn                func(ctx context.Context, event *database.Event) error
 	getAllEventsByGuildAndTypeFn func(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
-	deactivateEventFn            func(ctx context.Context, eventID int64) error
 }
 
 func (f *fakeEventStore) ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error) {
@@ -41,13 +40,6 @@ func (f *fakeEventStore) CreateEvent(ctx context.Context, event *database.Event)
 func (f *fakeEventStore) CreateEventsWithSnapshots(context.Context, []*database.EventWithSnapshots) error {
 	return fmt.Errorf("not implemented")
 }
-func (f *fakeEventStore) DeactivateEvent(ctx context.Context, eventID int64) error {
-	if f.deactivateEventFn != nil {
-		return f.deactivateEventFn(ctx, eventID)
-	}
-	return fmt.Errorf("not implemented")
-}
-
 func (f *fakeEventStore) MetricPolls(context.Context, string, database.EventType) ([]*database.MetricPoll, error) {
 	return nil, nil
 }
@@ -83,9 +75,6 @@ func (f *fakeSnapshotManagerForRollover) FetchStatsForNewEvents(context.Context,
 func (f *fakeSnapshotManagerForRollover) InitialSnapshots(context.Context, *database.Event, map[int64]*osrs.PlayerStats) ([]*database.Snapshot, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotManagerForRollover) UpdateSnapshotsForEventsWithResult(context.Context, []*database.Event) (*UpdateSnapshotsForEventsResult, error) {
-	return nil, nil
-}
 
 type fakeOSRSConfigProvider struct {
 	config *firebase.OSRSConfig
@@ -109,6 +98,3 @@ func (f *fakeOSRSConfigProvider) FetchOSRSConfig(context.Context) (*firebase.OSR
 		}},
 	}, nil
 }
-
-// alwaysPays is a start of the points before every test event.
-var alwaysPays = time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC)

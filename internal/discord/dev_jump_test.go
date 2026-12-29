@@ -157,7 +157,6 @@ type fakeHiscores struct {
 
 	limiter *osrs.RateLimiter // if set, every request waits for it
 	delay   time.Duration     // how long a request takes
-	gain    int               // kills, and as many times 10,000 XP
 	errs    map[string]error  // by RSN
 	calls   []string          // RSNs
 }
@@ -189,10 +188,10 @@ func (h *fakeHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.Playe
 	}
 	stats := &osrs.PlayerStats{Name: rsn}
 	for _, name := range []string{"Vorkath", "Zulrah", "Hydra"} {
-		stats.Activities = append(stats.Activities, osrs.Activity{Name: name, Score: 50 + h.gain})
+		stats.Activities = append(stats.Activities, osrs.Activity{Name: name, Score: 50})
 	}
 	for _, name := range []string{"Attack", "Mining", "Fishing"} {
-		stats.Skills = append(stats.Skills, osrs.Skill{Name: name, XP: 5000 + int64(h.gain)*10000})
+		stats.Skills = append(stats.Skills, osrs.Skill{Name: name, XP: 5000})
 	}
 	return stats, nil
 }
@@ -266,7 +265,7 @@ func (b *devBot) start(t *testing.T) {
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
-		eventService:       competition.NewEventService(b.store, snapshots, points, b.metrics),
+		eventService:       competition.NewEventService(b.store, snapshots, b.metrics),
 		voteService:        competition.NewVoteService(b.store, b.metrics, &voteBoard{session}),
 		snapshotService:    snapshots,
 		pointsService:      points,

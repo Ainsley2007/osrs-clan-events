@@ -18,7 +18,6 @@ func (b *Bot) setupCommands() {
 	b.registerCommand(b.trackedCommand())
 	b.registerCommand(b.renameCommand())
 	b.registerCommand(b.startCommand())
-	b.registerCommand(b.stopCommand())
 	b.registerCommand(b.addPointsCommand())
 	b.registerCommand(b.submitPBCommand())
 	b.registerCommand(b.forceNextCommand())
