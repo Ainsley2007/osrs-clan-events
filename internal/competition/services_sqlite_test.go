@@ -3,6 +3,7 @@ package competition
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -272,7 +273,7 @@ func TestEnsureGuildLookupErrorSavesNothing(t *testing.T) {
 	}
 }
 
-func TestStartAndCompleteBOTW(t *testing.T) {
+func TestStartAndStopWeek(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
 	if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
@@ -282,125 +283,58 @@ func TestStartAndCompleteBOTW(t *testing.T) {
 	if err := store.SaveAccount(ctx, acc); err != nil {
 		t.Fatalf("SaveAccount: %v", err)
 	}
-	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": vorkathKC(100)}}
+	stats := func(kc int, xp int64) *osrs.PlayerStats {
+		s := vorkathKC(kc)
+		s.Skills = attackXP(xp).Skills
+		return s
+	}
+	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": stats(100, 5000)}}
 	snapshots := NewSnapshotService(store, hiscores)
 	svc := NewEventService(store, snapshots, NewPointsService(store, alwaysPays), &fakeOSRSConfigProvider{})
 
-	res, err := svc.StartBOTW(ctx, "g1", time.Now().UTC().Add(-time.Minute))
+	botw, sotw, err := svc.StartWeek(ctx, "g1")
 	if err != nil {
-		t.Fatalf("StartBOTW: %v", err)
+		t.Fatalf("StartWeek: %v", err)
 	}
-	if res.MetricName != "Vorkath" || res.Event.WeekNumber != 1 || !res.Event.IsActive {
-		t.Errorf("StartBOTW() = {MetricName: %q, WeekNumber: %d, IsActive: %t}, want {Vorkath, 1, true}",
-			res.MetricName, res.Event.WeekNumber, res.Event.IsActive)
+	if botw.MetricJSONID != "Vorkath" || botw.WeekNumber != 1 || !botw.IsActive || botw.ThresholdKC != 50 {
+		t.Errorf("Boss = %+v, want the Vorkath config in week 1", botw)
 	}
-	if res.SnapshotResult == nil || res.SnapshotResult.SuccessCount != 1 {
-		t.Errorf("StartBOTW().SnapshotResult = %+v, want 1 snapshot", res.SnapshotResult)
+	if sotw.MetricJSONID != "Attack" || sotw.WeekNumber != 1 || !sotw.IsActive || sotw.PointsPerXP != 0.001 || sotw.XPThreshold != 1000 {
+		t.Errorf("Skill = %+v, want the Attack config in week 1", sotw)
 	}
-	if diff := cmp.Diff([]int64{100, 100}, snapshotValues(t, store, res.Event.ID, acc.ID)); diff != "" {
-		t.Errorf("initial snapshot mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]int64{100, 100}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
+		t.Errorf("Boss snapshot mismatch (-want +got):\n%s", diff)
 	}
-	if err := snapshots.ValidateRolloverCommitReadiness(ctx, []*database.Event{res.Event}, "g1"); err != nil {
+	if diff := cmp.Diff([]int64{5000, 5000}, snapshotValues(t, store, sotw.ID, acc.ID)); diff != "" {
+		t.Errorf("Skill snapshot mismatch (-want +got):\n%s", diff)
+	}
+	if err := snapshots.ValidateRolloverCommitReadiness(ctx, []*database.Event{botw}, "g1"); err != nil {
 		t.Errorf("ValidateRolloverCommitReadiness: %v", err)
 	}
-
-	if _, err := svc.StartBOTW(ctx, "g1", time.Now().UTC()); !errors.Is(err, ErrEventAlreadyRunning) {
-		t.Errorf("StartBOTW() while running error = %v, want ErrEventAlreadyRunning", err)
+	if _, _, err := svc.StartWeek(ctx, "g1"); !errors.Is(err, ErrEventAlreadyRunning) {
+		t.Errorf("StartWeek() while running error = %v, want ErrEventAlreadyRunning", err)
 	}
 
-	hiscores.stats["Zezima"] = vorkathKC(170)
-	if payout, err := svc.CompleteEvent(ctx, res.Event); err != nil || payout.Members != 1 {
-		t.Fatalf("CompleteEvent() = %+v, %v, want 1 paid member", payout, err)
+	hiscores.stats["Zezima"] = stats(170, 5100)
+	stopped, err := svc.StopWeek(ctx, "g1")
+	if err != nil {
+		t.Fatalf("StopWeek: %v", err)
+	}
+	var got []string
+	for _, e := range stopped {
+		got = append(got, string(e.Event.Type)+": "+e.String())
+	}
+	if diff := cmp.Diff([]string{"botw: 1 member got points", "sotw: no points, because nobody reached the minimum"}, got); diff != "" {
+		t.Errorf("StopWeek() mismatch (-want +got):\n%s", diff)
 	}
 	if total, err := store.TotalPoints(ctx, "g1", "u1"); err != nil || total != 8000 {
-		t.Errorf("TotalPoints() after CompleteEvent = %d, %v, want 8000 (minimum and first place)", total, err)
+		t.Errorf("TotalPoints() after StopWeek = %d, %v, want 8000 (minimum and first place)", total, err)
 	}
-	if _, err := svc.ActiveEvent(ctx, "g1", database.EventTypeBOTW); !errors.Is(err, database.ErrNoActiveEvent) {
-		t.Errorf("ActiveEvent() after CompleteEvent error = %v, want ErrNoActiveEvent", err)
+	if _, err := svc.StopWeek(ctx, "g1"); !errors.Is(err, ErrNothingToStop) {
+		t.Errorf("second StopWeek() error = %v, want ErrNothingToStop", err)
 	}
-
-	// A future start creates the event but takes no snapshots yet.
-	next, err := svc.StartBOTW(ctx, "g1", time.Now().UTC().Add(time.Hour))
-	if err != nil {
-		t.Fatalf("StartBOTW(future): %v", err)
-	}
-	if next.Event.WeekNumber != 2 || next.SnapshotResult != nil {
-		t.Errorf("StartBOTW(future) = {WeekNumber: %d, SnapshotResult: %+v}, want {2, nil}", next.Event.WeekNumber, next.SnapshotResult)
-	}
-	active, err := svc.ActiveEvents(ctx, "g1", database.EventTypeBOTW)
-	if err != nil {
-		t.Fatalf("ActiveEvents: %v", err)
-	}
-	if len(active) != 1 || active[0].ID != next.Event.ID {
-		t.Errorf("ActiveEvents() = %+v, want only the new event", active)
-	}
-}
-
-func TestStartSOTWRecordsFailures(t *testing.T) {
-	ctx := t.Context()
-	store := newSQLiteStore(t, "g1")
-	for _, u := range []string{"u1", "u2"} {
-		if err := store.EnsureParticipant(ctx, u, "g1"); err != nil {
-			t.Fatalf("EnsureParticipant: %v", err)
-		}
-	}
-	for _, a := range []*database.Account{
-		{RSN: "Found", DiscordUserID: "u1", IsActive: true},
-		{RSN: "Renamed", DiscordUserID: "u2", IsActive: true},
-	} {
-		if err := store.SaveAccount(ctx, a); err != nil {
-			t.Fatalf("SaveAccount: %v", err)
-		}
-	}
-	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Found": attackXP(5000)}}
-	svc := NewEventService(store, NewSnapshotService(store, hiscores), nil, &fakeOSRSConfigProvider{})
-
-	res, err := svc.StartSOTW(ctx, "g1", time.Now().UTC().Add(-time.Minute))
-	if err != nil {
-		t.Fatalf("StartSOTW: %v", err)
-	}
-	if res.MetricName != "Attack" || res.Event.PointsPerXP != 0.001 || res.Event.XPThreshold != 1000 {
-		t.Errorf("StartSOTW() = %+v, want the Attack config", res.Event)
-	}
-	if res.SnapshotResult.SuccessCount != 1 {
-		t.Errorf("SnapshotResult.SuccessCount = %d, want 1", res.SnapshotResult.SuccessCount)
-	}
-	if diff := cmp.Diff([]string{"Renamed"}, res.SnapshotResult.FailedRSNs); diff != "" {
-		t.Errorf("SnapshotResult.FailedRSNs mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestUpdateSnapshotsForEvent(t *testing.T) {
-	ctx := t.Context()
-	store := newSQLiteStore(t, "g1")
-	event := activeVorkathEvent(t, store, "g1", time.Now().UTC().Add(-time.Hour))
-	ok := &database.Account{RSN: "Ok", DiscordUserID: "u1", IsActive: true}
-	gone := &database.Account{RSN: "Gone", DiscordUserID: "u2", IsActive: true}
-	for _, a := range []*database.Account{ok, gone} {
-		if err := store.SaveAccount(ctx, a); err != nil {
-			t.Fatalf("SaveAccount: %v", err)
-		}
-		if err := store.CreateSnapshot(ctx, &database.Snapshot{EventID: event.ID, AccountID: a.ID, StartValue: 1, CurrentValue: 1}); err != nil {
-			t.Fatalf("CreateSnapshot: %v", err)
-		}
-	}
-	svc := NewSnapshotService(store, &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Ok": vorkathKC(9)}})
-
-	failed, err := svc.UpdateSnapshotsForEvent(ctx, event)
-	if err != nil {
-		t.Fatalf("UpdateSnapshotsForEvent: %v", err)
-	}
-	if diff := cmp.Diff([]string{"Gone: not on hiscores"}, failedRSNs(failed)); diff != "" {
-		t.Errorf("failed RSNs mismatch (-want +got):\n%s", diff)
-	}
-	if failed[0].GuildID != "g1" || failed[0].DiscordUserID != "u2" {
-		t.Errorf("failed[0] = %+v, want guild g1 and user u2", failed[0])
-	}
-	if diff := cmp.Diff([]int64{1, 9}, snapshotValues(t, store, event.ID, ok.ID)); diff != "" {
-		t.Errorf("Ok snapshot mismatch (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]int64{1, 1}, snapshotValues(t, store, event.ID, gone.ID)); diff != "" {
-		t.Errorf("Gone snapshot mismatch (-want +got):\n%s", diff)
+	if botw, _, err := svc.StartWeek(ctx, "g1"); err != nil || botw.WeekNumber != 2 {
+		t.Errorf("StartWeek() after StopWeek = %+v, %v, want week 2", botw, err)
 	}
 }
 
@@ -421,28 +355,43 @@ func TestCreateSnapshotsForAccountLoadError(t *testing.T) {
 	}
 }
 
-// TestFailedStartLeavesNoActiveEvent is a regression test: when the initial
-// snapshots failed (here: nobody has joined yet), StartBOTW returned an error
-// but left the new event active, so the next /start said "already running".
+// A week that cannot start for one of the two starts neither.
 func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
-	svc := NewEventService(store, NewSnapshotService(store, &fakeHiscores{}), nil, &fakeOSRSConfigProvider{})
-
-	for _, start := range []func(context.Context, string, time.Time) (*StartEventResult, error){svc.StartBOTW, svc.StartSOTW} {
-		if _, err := start(ctx, "g1", time.Now().UTC()); err == nil {
-			t.Fatal("start with no participants error = nil, want an error")
+	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": vorkathKC(100)}} // without skills
+	svc := NewEventService(store, NewSnapshotService(store, hiscores), nil, &fakeOSRSConfigProvider{})
+	wantNoStart := func(want string) {
+		t.Helper()
+		if _, _, err := svc.StartWeek(ctx, "g1"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("StartWeek() error = %v, want it to contain %q", err, want)
+		}
+		for _, typ := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+			if events, err := store.AllEventsByGuildAndType(ctx, "g1", typ); err != nil || len(events) != 0 {
+				t.Errorf("%d %s events after a failed start, %v, want none", len(events), typ, err)
+			}
 		}
 	}
-	for _, typ := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
-		if _, err := svc.ActiveEvent(ctx, "g1", typ); !errors.Is(err, database.ErrNoActiveEvent) {
-			t.Errorf("ActiveEvent(%s) after failed start error = %v, want ErrNoActiveEvent", typ, err)
-		}
+	wantNoStart("no participants found")
+	if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
+		t.Fatalf("EnsureParticipant: %v", err)
 	}
+	if err := store.SaveAccount(ctx, &database.Account{RSN: "Zezima", DiscordUserID: "u1", IsActive: true}); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+	wantNoStart("skill Attack not found")
+}
 
-	// Retrying fails for the same reason, not because an event is running.
-	if _, err := svc.StartBOTW(ctx, "g1", time.Now().UTC()); errors.Is(err, ErrEventAlreadyRunning) {
-		t.Errorf("retried StartBOTW() error = %v, want the original error", err)
+func TestFetchProblemWhenTheDatabaseFails(t *testing.T) {
+	store := newMemSnapshotStore()
+	store.snapshotsErr = errors.New("database is locked")
+	events := []*database.Event{{ID: 1, GuildID: "g1", Type: database.EventTypeBOTW}}
+	result, err := NewSnapshotService(store, &fakeHiscores{}).UpdateSnapshotsForEventsWithResult(t.Context(), events)
+	if err != nil {
+		t.Fatalf("UpdateSnapshotsForEventsWithResult: %v", err)
+	}
+	if err := fetchProblem(t.Context(), "g1", result, nil); err == nil || !strings.Contains(err.Error(), "database is locked") {
+		t.Errorf("fetchProblem() = %v, want the database error, so nothing is paid on old values", err)
 	}
 }
 

@@ -192,6 +192,12 @@ type SnapshotWithAccount struct {
 	Account  *Account
 }
 
+// EventWithSnapshots is a new event with the snapshots it starts with.
+type EventWithSnapshots struct {
+	Event     *Event
+	Snapshots []*Snapshot
+}
+
 // MissingAccountNotification tracks an account whose hiscore lookups keep
 // failing, and whether its owner has been sent a DM about it.
 type MissingAccountNotification struct {

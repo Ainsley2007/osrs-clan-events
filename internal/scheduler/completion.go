@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"errors"
 	"log"
 	"sort"
 	"strings"
@@ -232,7 +231,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		s.votes.ClosePolls(shutdown, clock.Now(), s.pollResultWait)
 	}
 
-	ctx, cancel := detached(shutdown, 5*time.Minute)
+	ctx, cancel := detached(shutdown, competition.WeekChangeTimeout)
 	defer cancel()
 
 	var snapshotResult *competition.UpdateSnapshotsForEventsResult
@@ -261,14 +260,14 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		s.processMissingAccountNotifications(ctx, clock.Now(), snapshotResult)
 	}
 
-	decisions := classifyFailuresByGuild(snapshotResult)
+	decisions := competition.ClassifyFailuresByGuild(snapshotResult)
 
 	for guildID, guildEvents := range groupEventsByGuild(events) {
 		switch decisions[guildID] {
-		case guildSkipTransient:
+		case competition.FetchFailed:
 			log.Printf("[Guild %s] Deferring rollover: transient snapshot failures (429/5xx)", guildID)
 			continue
-		case guildSkipAll404:
+		case competition.FetchTooFewFound:
 			log.Printf("[Guild %s] Deferring rollover: too few successful hiscores fetches (likely API issue)", guildID)
 			continue
 		}
@@ -387,88 +386,6 @@ func (s *Scheduler) unresolvedMissingAccountRSNs(ctx context.Context, guildID st
 		rsns = append(rsns, notification.RSN)
 	}
 	return rsns
-}
-
-type guildRolloverDecision int
-
-const (
-	guildProceed guildRolloverDecision = iota
-	guildSkipTransient
-	guildSkipAll404
-)
-
-// minSuccessFraction is the minimum share of accounts that must fetch successfully
-// before rollover proceeds when some accounts returned 404. Below this threshold,
-// a handful of successes amid mass 404s is treated as a flaky API, not real renames.
-const minSuccessFraction = 0.5
-
-// classifyFailuresByGuild assigns a rollover decision to each guild based on its snapshot failures.
-// Guilds with transient errors (429/5xx/other non-404) are deferred for the entire tick.
-// Guilds where too few accounts fetched successfully (including all-404) are deferred.
-// Guilds with no failures, or 404s among a majority of successes, proceed to rollover.
-func classifyFailuresByGuild(result *competition.UpdateSnapshotsForEventsResult) map[string]guildRolloverDecision {
-	decisions := make(map[string]guildRolloverDecision)
-	if result == nil || len(result.FailedUpdates) == 0 {
-		return decisions
-	}
-
-	successCount := countUniqueAccountsByGuild(result.SuccessfulPairs)
-	notFoundCount := make(map[string]int)
-	seenNotFound := make(map[string]map[int64]struct{})
-
-	for _, failed := range result.FailedUpdates {
-		if decisions[failed.GuildID] == guildSkipTransient {
-			continue
-		}
-		var notFoundErr *osrs.PlayerNotFoundError
-		if !errors.As(failed.Error, &notFoundErr) {
-			decisions[failed.GuildID] = guildSkipTransient
-			continue
-		}
-		if failed.AccountID == 0 {
-			continue
-		}
-		if seenNotFound[failed.GuildID] == nil {
-			seenNotFound[failed.GuildID] = make(map[int64]struct{})
-		}
-		if _, ok := seenNotFound[failed.GuildID][failed.AccountID]; ok {
-			continue
-		}
-		seenNotFound[failed.GuildID][failed.AccountID] = struct{}{}
-		notFoundCount[failed.GuildID]++
-	}
-
-	for guildID, nf := range notFoundCount {
-		if decisions[guildID] == guildSkipTransient {
-			continue
-		}
-		sc := successCount[guildID]
-		total := sc + nf
-		if total == 0 || float64(sc)/float64(total) <= minSuccessFraction {
-			decisions[guildID] = guildSkipAll404
-		}
-	}
-
-	return decisions
-}
-
-func countUniqueAccountsByGuild(pairs []competition.SuccessfulAccountUpdate) map[string]int {
-	counts := make(map[string]int)
-	seen := make(map[string]map[int64]struct{})
-	for _, p := range pairs {
-		if p.AccountID == 0 {
-			continue
-		}
-		if seen[p.GuildID] == nil {
-			seen[p.GuildID] = make(map[int64]struct{})
-		}
-		if _, ok := seen[p.GuildID][p.AccountID]; ok {
-			continue
-		}
-		seen[p.GuildID][p.AccountID] = struct{}{}
-		counts[p.GuildID]++
-	}
-	return counts
 }
 
 func groupEventsByGuild(events []*database.Event) map[string][]*database.Event {

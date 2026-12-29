@@ -47,9 +47,7 @@ func hasPointPayout(ctx context.Context, q interface {
 	return paid, err
 }
 
-func insertPointPayout(ctx context.Context, e interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}, p *PointPayout) error {
+func insertPointPayout(ctx context.Context, e execer, p *PointPayout) error {
 	_, err := e.ExecContext(ctx, `
 		INSERT INTO point_payouts (guild_id, discord_user_id, source, amount, quarter, once_key, reason, paid_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

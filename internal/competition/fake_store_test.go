@@ -38,6 +38,9 @@ func (f *fakeEventStore) CreateEvent(ctx context.Context, event *database.Event)
 	}
 	return fmt.Errorf("not implemented")
 }
+func (f *fakeEventStore) CreateEventsWithSnapshots(context.Context, []*database.EventWithSnapshots) error {
+	return fmt.Errorf("not implemented")
+}
 func (f *fakeEventStore) DeactivateEvent(ctx context.Context, eventID int64) error {
 	if f.deactivateEventFn != nil {
 		return f.deactivateEventFn(ctx, eventID)
@@ -74,10 +77,13 @@ func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsForEventsFromStat
 	return nil
 }
 
-func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsWithResult(context.Context, int64, string, string) (*InitialSnapshotResult, error) {
+func (f *fakeSnapshotManagerForRollover) FetchStatsForNewEvents(context.Context, string, []*database.Event) (*UpdateSnapshotsForEventsResult, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotManagerForRollover) UpdateSnapshotsForEvent(context.Context, *database.Event) ([]FailedAccountUpdate, error) {
+func (f *fakeSnapshotManagerForRollover) InitialSnapshots(context.Context, *database.Event, map[int64]*osrs.PlayerStats) ([]*database.Snapshot, error) {
+	return nil, nil
+}
+func (f *fakeSnapshotManagerForRollover) UpdateSnapshotsForEventsWithResult(context.Context, []*database.Event) (*UpdateSnapshotsForEventsResult, error) {
 	return nil, nil
 }
 

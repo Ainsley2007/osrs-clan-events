@@ -47,6 +47,7 @@ type EventStore interface {
 	ActiveEvents(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	CreateEvent(ctx context.Context, event *database.Event) error
+	CreateEventsWithSnapshots(ctx context.Context, events []*database.EventWithSnapshots) error
 	DeactivateEvent(ctx context.Context, eventID int64) error
 	MetricPolls(ctx context.Context, guildID string, eventType database.EventType) ([]*database.MetricPoll, error)
 	ForcedMetric(ctx context.Context, guildID string, eventType database.EventType) (*database.ForcedMetric, error)
@@ -82,9 +83,10 @@ type OSRSConfigProvider interface {
 
 // SnapshotManager abstracts snapshot operations used by EventService.
 type SnapshotManager interface {
-	CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName string) (*InitialSnapshotResult, error)
+	FetchStatsForNewEvents(ctx context.Context, guildID string, events []*database.Event) (*UpdateSnapshotsForEventsResult, error)
+	InitialSnapshots(ctx context.Context, event *database.Event, statsByAccountID map[int64]*osrs.PlayerStats) ([]*database.Snapshot, error)
 	CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error
-	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error)
+	UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*UpdateSnapshotsForEventsResult, error)
 }
 
 // WeekPayer pays the points of an event that ends. PointsService implements it.

@@ -237,7 +237,17 @@ func TestStopLogTellsWhatFailed(t *testing.T) {
 		}
 		b.command("owner", "stop")
 		wantContains(t, "log channel", strings.Join(b.discord.adminLog, "\n"),
-			"**Points:**\n- BOTW: could not be stopped, see the log of the bot\n- SOTW: 5 members got points\n\nStopped by: <@owner>")
+			"⚠️ Not Every Competition Stopped **Stopped Competitions:**\n**SOTW:** Mining (Week 1)\n\n**Points:**\n- BOTW: not stopped and nothing paid: save payouts:",
+			"\n- SOTW: 5 members got points\n\nYou can try `/stop` again.\n\nStopped by: <@owner>")
+
+		if _, err := db.Exec(`DROP TRIGGER fail; CREATE TRIGGER fail BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'fail'); END`); err != nil {
+			t.Fatal(err)
+		}
+		wantContains(t, "reply", b.command("owner", "stop"), "Not Every Competition Stopped", "- BOTW: 5 members got points, but it could not be stopped:")
+		if _, err := db.Exec(`DROP TRIGGER fail`); err != nil {
+			t.Fatal(err)
+		}
+		wantContains(t, "reply", b.command("owner", "stop"), "🛑 Competitions Stopped", "**BOTW:** Vorkath (Week 1)", "- BOTW: no points, because the points of this week were already paid")
 	})
 }
 

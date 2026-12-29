@@ -3,7 +3,6 @@ package discord
 import (
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"osrs-events/internal/clock"
@@ -29,19 +28,13 @@ func sendCompetitionStartedLog(s *discordgo.Session, channelID string, botwBoss,
 	}
 }
 
-func sendCompetitionStoppedLog(s *discordgo.Session, channelID string, stoppedEvents, points []string, stoppedBy string) {
+func sendCompetitionStoppedLog(s *discordgo.Session, channelID, title, description string) {
 	if channelID == "" {
 		return
 	}
 
-	description := "**Stopped Competitions:**\n"
-	for _, eventDesc := range stoppedEvents {
-		description += eventDesc + "\n"
-	}
-	description += fmt.Sprintf("\n**Points:**\n- %s\n\nStopped by: <@%s>", strings.Join(points, "\n- "), stoppedBy)
-
 	embed := &discordgo.MessageEmbed{
-		Title:       "🛑 Competitions Stopped",
+		Title:       title,
 		Description: description,
 		Color:       0xFF6600,
 		Timestamp:   clock.Now().Format(time.RFC3339),

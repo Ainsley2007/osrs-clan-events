@@ -89,9 +89,40 @@ func (s *SQLiteStore) AllEventsByGuildAndType(ctx context.Context, guildID strin
 
 // CreateEvent inserts an event and sets its ID.
 func (s *SQLiteStore) CreateEvent(ctx context.Context, e *Event) error {
+	return insertEvent(ctx, s.db, e)
+}
+
+// CreateEventsWithSnapshots inserts events and their snapshots, all or none,
+// and sets their IDs.
+func (s *SQLiteStore) CreateEventsWithSnapshots(ctx context.Context, events []*EventWithSnapshots) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, e := range events {
+		if err := insertEvent(ctx, tx, e.Event); err != nil {
+			return fmt.Errorf("create %s event: %w", e.Event.Type, err)
+		}
+		for _, snap := range e.Snapshots {
+			snap.EventID = e.Event.ID
+			if err := insertSnapshot(ctx, tx, snap); err != nil {
+				return fmt.Errorf("create %s snapshot for account %d: %w", e.Event.Type, snap.AccountID, err)
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// execer is a database or a transaction.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func insertEvent(ctx context.Context, db execer, e *Event) error {
 	query := `INSERT INTO events (guild_id, type, week_number, metric_json_id, bosses_to_track, start_time, end_time, is_active, points_per_kc, points_per_xp, threshold_kc, xp_threshold, picked_by)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	res, err := s.db.ExecContext(ctx, query, e.GuildID, e.Type, e.WeekNumber, e.MetricJSONID, e.BossesToTrack, e.StartTime, e.EndTime, e.IsActive, e.PointsPerKC, e.PointsPerXP, e.ThresholdKC, e.XPThreshold, e.PickedBy)
+	res, err := db.ExecContext(ctx, query, e.GuildID, e.Type, e.WeekNumber, e.MetricJSONID, e.BossesToTrack, e.StartTime, e.EndTime, e.IsActive, e.PointsPerKC, e.PointsPerXP, e.ThresholdKC, e.XPThreshold, e.PickedBy)
 	if err != nil {
 		return err
 	}

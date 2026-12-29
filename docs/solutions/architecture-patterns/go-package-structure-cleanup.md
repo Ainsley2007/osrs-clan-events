@@ -59,9 +59,9 @@ The bot had grown a wide public `Bot` API, handlers calling `database.Store` dir
 
 ### Partial /start failure
 
-If BOTW starts but SOTW fails, call `EventService.AbortStartedEvent` on the BOTW row and `AbortActiveEventIfPresent` for `sotw` in case SOTW was persisted before snapshot seeding failed.
+There is none: `EventService.StartWeek` looks up every account first and then saves both events with their start values in one transaction. `StopWeek` also pays and ends nothing until every account is looked up, by the rule of the week change (`ClassifyFailuresByGuild`).
 
-Pre-check `/start` with `ActiveEvents` (any `is_active` row), not `IsEventRunning` (end time in the future), so expired-but-active competitions still block until `/stop` or rollover.
+`StartWeek` checks with `ActiveEvents` (any `is_active` row), not `IsEventRunning` (end time in the future), so expired-but-active competitions still block until `/stop` or rollover.
 
 ## Key files
 

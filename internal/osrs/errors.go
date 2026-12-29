@@ -1,6 +1,13 @@
 package osrs
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrOutOfTime is returned when the rate limit leaves no time for a request
+// before the deadline.
+var ErrOutOfTime = errors.New("no time left for the request")
 
 // PlayerNotFoundError is returned when a player is not on the hiscores.
 type PlayerNotFoundError struct {

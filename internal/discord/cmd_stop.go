@@ -4,12 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
 
-	"osrs-events/internal/database"
+	"osrs-events/internal/competition"
 )
 
 func (b *Bot) stopCommand() Command {
@@ -28,73 +27,59 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		return
 	}
 
+	respondSuccess(s, i.Interaction, "⏳ Stopping the weekly competitions. Looking up every account can take a few minutes...")
+	b.wg.Go(func() { b.runStopAndReport(s, i) })
+}
+
+func (b *Bot) runStopAndReport(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	stopped, err := b.eventService.StopWeek(b.running, i.GuildID)
+	if errors.Is(err, competition.ErrNothingToStop) {
+		editDeferredWithError(s, i.Interaction, err)
+		return
+	}
+	title, description := stopReport(stopped, err)
+	log.Printf("[Guild %s] /stop: %s %s", i.GuildID, title, description)
+	editDeferredContent(s, i.Interaction, fmt.Sprintf("**%s**\n%s", title, description))
+
 	ctx, cancel := cmdContext()
 	defer cancel()
+	by := "Requested by"
+	if len(stopped) > 0 {
+		by = "Stopped by"
+	}
+	if actor, ok := interactionActor(i); ok {
+		description += fmt.Sprintf("\n\n%s: <@%s>", by, actor.ID)
+	}
+	if guild, err := b.guildService.Guild(ctx, i.GuildID); err != nil {
+		log.Printf("[Guild %s] No admin log for /stop: %v", i.GuildID, err)
+	} else {
+		sendCompetitionStoppedLog(s, guild.LogChannelID, title, description)
+	}
+	if len(stopped) > 0 {
+		b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
+	}
+}
 
-	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeBOTW)
+// stopReport tells the result of StopWeek, for the admin and for the admin log.
+func stopReport(stopped []competition.StoppedEvent, err error) (title, description string) {
+	const tryAgain = "You can try `/stop` again."
 	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("get BOTW events: %w", err))
-		return
+		return "⚠️ Competitions Not Stopped", fmt.Sprintf("Nothing was paid or stopped, because %v. The competitions keep running. %s", err, tryAgain)
 	}
-
-	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeSOTW)
-	if err != nil {
-		respondError(s, i.Interaction, fmt.Errorf("get SOTW events: %w", err))
-		return
-	}
-
-	if len(activeBOTWEvents) == 0 && len(activeSOTWEvents) == 0 {
-		respondError(s, i.Interaction, errors.New("no active competitions to stop"))
-		return
-	}
-
-	// Build stopped events for logging (detailed info goes to logging channel only)
-	var stoppedEvents []string
-	for _, event := range activeBOTWEvents {
-		stoppedEvents = append(stoppedEvents, fmt.Sprintf("**BOTW:** %s (Week %d)", event.MetricJSONID, event.WeekNumber))
-	}
-	for _, event := range activeSOTWEvents {
-		stoppedEvents = append(stoppedEvents, fmt.Sprintf("**SOTW:** %s (Week %d)", event.MetricJSONID, event.WeekNumber))
-	}
-
-	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{
-			Content: "✅ Weekly competitions stopped successfully!",
-			Flags:   discordgo.MessageFlagsEphemeral,
-		},
-	}); err != nil {
-		log.Printf("Failed to respond to interaction: %v", err)
-	}
-
-	// Do heavy work asynchronously (completing events, leaderboard updates, logging)
-	b.wg.Go(func() {
-		ctx, cancel := cmdContext()
-		defer cancel()
-		var points []string
-		for _, event := range slices.Concat(activeBOTWEvents, activeSOTWEvents) {
-			name := strings.ToUpper(string(event.Type))
-			payout, err := b.eventService.CompleteEvent(ctx, event)
-			if err != nil {
-				log.Printf("Failed to complete %s event: %v", name, err)
-				points = append(points, name+": could not be stopped, see the log of the bot")
-				continue
-			}
-			points = append(points, name+": "+payout.String())
+	var names, points []string
+	for _, e := range stopped {
+		kind := strings.ToUpper(string(e.Event.Type))
+		if e.Err == nil {
+			names = append(names, fmt.Sprintf("**%s:** %s (Week %d)", kind, e.Event.MetricJSONID, e.Event.WeekNumber))
 		}
-
-		if len(activeBOTWEvents) > 0 || len(activeSOTWEvents) > 0 {
-			b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
-		}
-
-		stoppedBy := ""
-		if actor, ok := interactionActor(i); ok {
-			stoppedBy = actor.ID
-		}
-
-		guild, err := b.guildService.Guild(ctx, i.GuildID)
-		if err == nil && guild.LogChannelID != "" {
-			sendCompetitionStoppedLog(s, guild.LogChannelID, stoppedEvents, points, stoppedBy)
-		}
-	})
+		points = append(points, fmt.Sprintf("- %s: %s", kind, e))
+	}
+	description = "**Points:**\n" + strings.Join(points, "\n")
+	if len(names) > 0 {
+		description = "**Stopped Competitions:**\n" + strings.Join(names, "\n") + "\n\n" + description
+	}
+	if len(names) < len(stopped) {
+		return "⚠️ Not Every Competition Stopped", description + "\n\n" + tryAgain
+	}
+	return "🛑 Competitions Stopped", description
 }

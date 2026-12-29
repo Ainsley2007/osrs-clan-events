@@ -2,12 +2,11 @@ package discord
 
 import (
 	"errors"
-	"fmt"
 	"log"
 
 	"github.com/bwmarrin/discordgo"
 
-	"osrs-events/internal/clock"
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 )
 
@@ -27,15 +26,15 @@ func (b *Bot) handleStart(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		return
 	}
 
-	// Defer immediately so Discord gets a response within the 3s window; all other work runs in the goroutine.
+	// Respond at once, within the 3s window of Discord; all other work runs in the goroutine.
 	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
-			Content: "⏳ Starting BOTW and SOTW...",
+			Content: "⏳ Starting BOTW and SOTW. Looking up every account can take a few minutes...",
 			Flags:   discordgo.MessageFlagsEphemeral,
 		},
 	}); err != nil {
-		log.Printf("Failed to defer start interaction: %v", err)
+		log.Printf("Failed to respond to start interaction: %v", err)
 		return
 	}
 
@@ -43,54 +42,26 @@ func (b *Bot) handleStart(s *discordgo.Session, i *discordgo.InteractionCreate) 
 }
 
 func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	botw, sotw, err := b.eventService.StartWeek(b.running, i.GuildID)
+	if errors.Is(err, competition.ErrEventAlreadyRunning) {
+		editDeferredWithError(s, i.Interaction, errors.New("⏰ the weekly competitions are already running! Use /stop first"))
+		return
+	}
+	if err != nil {
+		editDeferredFailure(s, i.Interaction, "Nothing was started, you can try again", err)
+		return
+	}
+
 	ctx, cancel := cmdContext()
 	defer cancel()
-
-	activeBOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeBOTW)
-	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("check BOTW status: %w", err))
-		return
-	}
-	if len(activeBOTWEvents) > 0 {
-		editDeferredWithError(s, i.Interaction, errors.New("⏰ BOTW competition is already running! Use /stop first"))
-		return
-	}
-	activeSOTWEvents, err := b.eventService.ActiveEvents(ctx, i.GuildID, database.EventTypeSOTW)
-	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("check SOTW status: %w", err))
-		return
-	}
-	if len(activeSOTWEvents) > 0 {
-		editDeferredWithError(s, i.Interaction, errors.New("⏰ SOTW competition is already running! Use /stop first"))
-		return
-	}
-
-	startTime := clock.Now()
-
-	botwResult, err := b.eventService.StartBOTW(ctx, i.GuildID, startTime)
-	if err != nil {
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("start BOTW: %w", err))
-		return
-	}
-
-	sotwResult, err := b.eventService.StartSOTW(ctx, i.GuildID, startTime)
-	if err != nil {
-		// StartSOTW cleans up its own event; undo the BOTW so both start together.
-		if abortErr := b.eventService.AbortStartedEvent(ctx, botwResult.Event); abortErr != nil {
-			log.Printf("Failed to roll back BOTW after SOTW start failed: %v", abortErr)
-		}
-		editDeferredWithError(s, i.Interaction, fmt.Errorf("start SOTW: %w", err))
-		return
-	}
-
 	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
 
 	guild, err := b.guildService.Guild(ctx, i.GuildID)
 	if err == nil {
-		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeBOTW, botwResult.Event); err != nil {
+		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeBOTW, botw); err != nil {
 			log.Printf("Failed to rename BOTW category: %v", err)
 		}
-		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeSOTW, sotwResult.Event); err != nil {
+		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeSOTW, sotw); err != nil {
 			log.Printf("Failed to rename SOTW category: %v", err)
 		}
 		if guild.LogChannelID != "" {
@@ -98,8 +69,8 @@ func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.Interactio
 			if actor, ok := interactionActor(i); ok {
 				startedBy = actor.ID
 			}
-			sendCompetitionStartedLog(s, guild.LogChannelID, botwResult.MetricName, sotwResult.MetricName,
-				botwResult.Event.WeekNumber, sotwResult.Event.WeekNumber, botwResult.Event.EndTime, startedBy)
+			sendCompetitionStartedLog(s, guild.LogChannelID, botw.MetricJSONID, sotw.MetricJSONID,
+				botw.WeekNumber, sotw.WeekNumber, botw.EndTime, startedBy)
 		}
 
 	}

@@ -88,3 +88,49 @@ func TestPayoutsAreSavedOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateEventsWithSnapshotsSavesAllOrNone(t *testing.T) {
+	ctx := t.Context()
+	store, err := NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	defer store.Close()
+	if err := store.SaveGuild(ctx, &Guild{GuildID: "g1"}); err != nil {
+		t.Fatalf("SaveGuild: %v", err)
+	}
+	account := &Account{RSN: "Zezima", DiscordUserID: "u1", IsActive: true}
+	if err := store.SaveAccount(ctx, account); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+	start := func(accountID int64) error {
+		var events []*EventWithSnapshots
+		for _, eventType := range []EventType{EventTypeBOTW, EventTypeSOTW} {
+			events = append(events, &EventWithSnapshots{
+				Event:     &Event{GuildID: "g1", Type: eventType, StartTime: time.Now(), EndTime: time.Now().Add(time.Hour), IsActive: true},
+				Snapshots: []*Snapshot{{AccountID: account.ID, StartValue: 5, CurrentValue: 5}},
+			})
+		}
+		events[1].Snapshots[0].AccountID = accountID
+		return store.CreateEventsWithSnapshots(ctx, events)
+	}
+	count := func() (events, snapshots int) {
+		t.Helper()
+		if err := store.db.QueryRow(`SELECT (SELECT COUNT(*) FROM events), (SELECT COUNT(*) FROM snapshots)`).Scan(&events, &snapshots); err != nil {
+			t.Fatal(err)
+		}
+		return events, snapshots
+	}
+	if err := start(999); err == nil {
+		t.Error("CreateEventsWithSnapshots() with an unknown account succeeded")
+	}
+	if events, snapshots := count(); events != 0 || snapshots != 0 {
+		t.Errorf("%d events and %d snapshots after a failure, want none", events, snapshots)
+	}
+	if err := start(account.ID); err != nil {
+		t.Fatalf("CreateEventsWithSnapshots: %v", err)
+	}
+	if events, snapshots := count(); events != 2 || snapshots != 2 {
+		t.Errorf("%d events and %d snapshots, want 2 of each", events, snapshots)
+	}
+}

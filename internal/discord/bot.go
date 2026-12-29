@@ -3,6 +3,7 @@
 package discord
 
 import (
+	"context"
 	"log"
 	"sync"
 	"time"
@@ -39,6 +40,9 @@ type Bot struct {
 	devClock           *clock.Jumper       // nil unless in dev mode
 	devPlayers         *devplayers.Service // nil unless in dev mode
 
+	running     context.Context // cancelled by Stop; ends the long fetches of /start and /stop
+	stopRunning context.CancelFunc
+
 	mu             sync.Mutex
 	initInProgress map[string]bool
 	wg             sync.WaitGroup // handler work started with b.wg.Go
@@ -69,7 +73,10 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
 
+	running, stopRunning := context.WithCancel(context.Background())
 	bot := &Bot{
+		running:            running,
+		stopRunning:        stopRunning,
 		session:            dg,
 		guildService:       guildService,
 		accountService:     accountService,
@@ -135,8 +142,10 @@ func (b *Bot) Start() error {
 
 // Stop closes the Discord gateway connection, so no new events arrive, then
 // waits for in-flight handler work and PB follow-ups to finish. Each
-// handler is bounded by its own context timeout.
+// handler is bounded by its own context timeout; /start and /stop give up if
+// they are still looking up accounts.
 func (b *Bot) Stop() error {
+	b.stopRunning()
 	err := b.session.Close()
 	b.wg.Wait()
 	b.pbBoard.stop()

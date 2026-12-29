@@ -8,8 +8,12 @@ import (
 
 // CreateSnapshot inserts a snapshot and sets its ID.
 func (s *SQLiteStore) CreateSnapshot(ctx context.Context, snap *Snapshot) error {
+	return insertSnapshot(ctx, s.db, snap)
+}
+
+func insertSnapshot(ctx context.Context, db execer, snap *Snapshot) error {
 	query := `INSERT INTO snapshots (event_id, account_id, start_value, current_value) VALUES (?, ?, ?, ?)`
-	res, err := s.db.ExecContext(ctx, query, snap.EventID, snap.AccountID, snap.StartValue, snap.CurrentValue)
+	res, err := db.ExecContext(ctx, query, snap.EventID, snap.AccountID, snap.StartValue, snap.CurrentValue)
 	if err != nil {
 		return err
 	}

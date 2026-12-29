@@ -101,25 +101,6 @@ func errNoActiveEvent() error {
 	return database.ErrNoActiveEvent
 }
 
-func TestAbortStartedEvent_DeactivatesEvent(t *testing.T) {
-	var deactivatedID int64
-	store := &fakeEventStore{
-		deactivateEventFn: func(_ context.Context, eventID int64) error {
-			deactivatedID = eventID
-			return nil
-		},
-	}
-	svc := NewEventService(store, nil, nil, nil)
-
-	err := svc.AbortStartedEvent(t.Context(), &database.Event{ID: 42})
-	if err != nil {
-		t.Fatalf("AbortStartedEvent() error = %v", err)
-	}
-	if deactivatedID != 42 {
-		t.Errorf("AbortStartedEvent(event 42) deactivated event %d, want 42", deactivatedID)
-	}
-}
-
 func TestPrepareAndCommitRolloverEvent(t *testing.T) {
 	ctx := t.Context()
 	startTime := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)

@@ -154,12 +154,28 @@ type fakeHiscores struct {
 	onFetch func()
 	mu      sync.Mutex
 	asked   map[string]bool // RSNs
+
+	limiter *osrs.RateLimiter // if set, every request waits for it
+	delay   time.Duration     // how long a request takes
+	gain    int               // kills, and as many times 10,000 XP
+	errs    map[string]error  // by RSN
+	calls   []string          // RSNs
 }
 
-func (h *fakeHiscores) PlayerStats(_ context.Context, rsn string) (*osrs.PlayerStats, error) {
+func (h *fakeHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error) {
 	if run := h.onFetch; run != nil {
 		h.onFetch = nil
 		run()
+	}
+	if h.limiter != nil {
+		if err := h.limiter.Wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	select {
+	case <-time.After(h.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -167,12 +183,16 @@ func (h *fakeHiscores) PlayerStats(_ context.Context, rsn string) (*osrs.PlayerS
 		h.asked = map[string]bool{}
 	}
 	h.asked[rsn] = true
+	h.calls = append(h.calls, rsn)
+	if err := h.errs[rsn]; err != nil {
+		return nil, err
+	}
 	stats := &osrs.PlayerStats{Name: rsn}
 	for _, name := range []string{"Vorkath", "Zulrah", "Hydra"} {
-		stats.Activities = append(stats.Activities, osrs.Activity{Name: name, Score: 50})
+		stats.Activities = append(stats.Activities, osrs.Activity{Name: name, Score: 50 + h.gain})
 	}
 	for _, name := range []string{"Attack", "Mining", "Fishing"} {
-		stats.Skills = append(stats.Skills, osrs.Skill{Name: name, XP: 5000})
+		stats.Skills = append(stats.Skills, osrs.Skill{Name: name, XP: 5000 + int64(h.gain)*10000})
 	}
 	return stats, nil
 }
@@ -238,7 +258,11 @@ func (b *devBot) start(t *testing.T) {
 	snapshots := competition.NewSnapshotService(b.store, hiscoresFor(true, b.hiscores, b.metrics))
 	points := competition.NewPointsService(b.store, b.pointsStart)
 	board := newEventBoard(b.store, points, session)
+	running, stopRunning := context.WithCancel(context.Background())
 	b.Bot = &Bot{
+		running:            running,
+		stopRunning:        stopRunning,
+		pbBoard:            newPBBoard(b.store, session),
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
