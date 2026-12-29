@@ -14,7 +14,7 @@ This describes how to run the clan bot and the dev bot on your Linux NUC and hav
 3. **Watchtower** on the NUC sees the new `:dev` image and restarts the dev bot. The clan bot does not change. Try the change in the private server.
 4. [Go live](#go-live): merge `develop` into `main`. The same happens with `:latest` and the clan bot.
 
-Builds of one branch wait for each other, so the newest merge always ends up as `:dev` or `:latest`. If several merges are waiting, only the newest of those is built. Do not use "Re-run" on an old build of `develop` or `main`: that puts the old image back.
+Builds of one branch wait for each other, so the newest merge normally ends up as `:dev` or `:latest`. If several merges are waiting, only the newest of those is built. GitHub does not promise the order of merges that are only seconds apart, so leave some time between them or check which commit was built last. Do not use "Re-run" on an old build of `develop` or `main`: that puts the old image back.
 
 ### Go live
 
@@ -143,18 +143,41 @@ It reads the same bosses, skills and goals from Firebase as the clan bot. A chan
 
 ### One-time setup
 
-1. In the [Discord developer portal](https://discord.com/developers/applications), create a second application with a bot and copy its token. Invite it to your private server, and only there, with the scopes `bot` and `applications.commands` and the permission Administrator.
+1. In the [Discord developer portal](https://discord.com/developers/applications), create a second application with a bot and copy its token. Invite it to your private server, and only there, with this link. Fill in the application ID from the portal:
+
+   ```
+   https://discord.com/oauth2/authorize?client_id=<application id>&scope=bot%20applications.commands&permissions=562950221982800
+   ```
+
+   The number stands for only the rights the bot needs: Manage Channels, Add Reactions, View Channels, Send Messages, Manage Messages, Embed Links, Attach Files, Read Message History, Manage Roles and Send Polls. Do not give it Administrator: then a missing right shows up on the dev bot before it does on the clan server.
 2. On the NUC, create a folder **next to** `~/osrs-events`. Do not reuse the folder of the clan bot: the dev bot would then use the database of the clan.
 
    ```bash
    mkdir -p ~/osrs-events-dev/data ~/osrs-events-dev/logs
    ```
 
-3. Copy `docker-compose.dev.yml` into `~/osrs-events-dev`.
-4. Create `~/osrs-events-dev/.env` with one line:
+3. Copy `docker-compose.dev.yml` into that folder. On your PC, in the folder of this repo (`nuc` is the SSH name of the NUC):
+
+   ```bash
+   scp docker-compose.dev.yml nuc:~/osrs-events-dev/
+   ```
+
+4. On the NUC, create `.env` in an editor. Do not use `echo`: the token would end up in the shell history.
+
+   ```bash
+   nano ~/osrs-events-dev/.env
+   ```
+
+   Put in one line and save:
 
    ```env
    DISCORD_TOKEN=token_of_the_dev_bot
+   ```
+
+   Then make the file readable only for you:
+
+   ```bash
+   chmod 600 ~/osrs-events-dev/.env
    ```
 
    The Firebase key is read from `~/osrs-events/firebase-credentials.json`, so there is no second copy.
@@ -165,7 +188,7 @@ It reads the same bosses, skills and goals from Firebase as the clan bot. A chan
    docker compose -f docker-compose.dev.yml up -d
    ```
 
-6. In Discord, run `/setup-logging-channel`, `/add` an account, and `/start`.
+6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it. Then run `/setup-logging-channel` with that channel, `/add` an account, and `/start`.
 
 The Watchtower that already runs updates the dev bot too. Do not add a second one.
 

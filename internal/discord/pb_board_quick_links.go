@@ -79,7 +79,7 @@ func (b *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string,
 		if err != nil {
 			return fmt.Errorf("post quick links message: %w", err)
 		}
-		return b.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
+		return b.store.UpsertPBGroupBundleMessage(context.WithoutCancel(ctx), &database.PBLeaderboardMessage{
 			GuildID:   guildID,
 			GroupName: pb.QuickLinksStateGroupName,
 			ChannelID: channelID,

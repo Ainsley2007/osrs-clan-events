@@ -136,7 +136,8 @@ func (b *pbBoard) RefreshGroupBundle(ctx context.Context, guildID, groupName str
 	return b.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
 }
 
-// RefreshAllGroupBundles redraws every leaderboard group's message.
+// RefreshAllGroupBundles redraws every leaderboard group's message. If an
+// earlier rebuild stopped halfway, it posts the groups that are still missing.
 func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) error {
 	guild, err := b.store.Guild(ctx, guildID)
 	if err != nil {
@@ -166,8 +167,11 @@ func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) er
 		stateByGroup[state.GroupName] = state
 	}
 
-	for _, group := range groups {
+	for i, group := range groups {
 		state := stateByGroup[group.Name]
+		if state == nil && len(states) == i {
+			return b.postGroupBundles(ctx, guildID, guild.PBLeaderboardChannelID, groups, groupMessageIDsFromStates(states))
+		}
 		if state == nil {
 			return b.GlobalRebuildGroupBundles(ctx, guildID)
 		}
@@ -242,14 +246,22 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 	if err != nil {
 		return err
 	}
+	return b.postGroupBundles(ctx, guildID, guild.PBLeaderboardChannelID, groups, make(map[string]string, len(groups)))
+}
+
+// postGroupBundles posts the groups that have no message in groupMessageIDs
+// yet, in order, and then Quick Links.
+func (b *pbBoard) postGroupBundles(ctx context.Context, guildID, channelID string, groups []*pbCategoryGroup, groupMessageIDs map[string]string) error {
 	now := clock.Now()
-	groupMessageIDs := make(map[string]string, len(groups))
 	for _, group := range groups {
+		if groupMessageIDs[group.Name] != "" {
+			continue
+		}
 		embeds, err := b.buildEmbedsForGroup(ctx, guildID, group)
 		if err != nil {
 			return err
 		}
-		msg, err := b.session.ChannelMessageSendComplex(guild.PBLeaderboardChannelID, &discordgo.MessageSend{
+		msg, err := b.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
 			Content: b.buildGroupBundleContent(group.Name),
 			Embeds:  embeds,
 		})
@@ -257,17 +269,18 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 			return fmt.Errorf("create pb group bundle %s: %w", group.Name, err)
 		}
 		groupMessageIDs[group.Name] = msg.ID
-		if err := b.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
+		// Save it even if ctx has timed out: the message exists on Discord.
+		if err := b.store.UpsertPBGroupBundleMessage(context.WithoutCancel(ctx), &database.PBLeaderboardMessage{
 			GuildID:   guildID,
 			GroupName: group.Name,
-			ChannelID: guild.PBLeaderboardChannelID,
+			ChannelID: channelID,
 			MessageID: msg.ID,
 			UpdatedAt: now,
 		}); err != nil {
 			return err
 		}
 	}
-	return b.syncQuickLinks(ctx, guildID, guild.PBLeaderboardChannelID, groups, groupMessageIDs)
+	return b.syncQuickLinks(ctx, guildID, channelID, groups, groupMessageIDs)
 }
 
 func (b *pbBoard) allLeaderboardGroups(ctx context.Context) ([]*pbCategoryGroup, error) {
