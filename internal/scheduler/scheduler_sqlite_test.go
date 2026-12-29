@@ -213,7 +213,8 @@ func TestRolloverEndToEnd(t *testing.T) {
 
 	wantLog := []rolloverLog{{
 		channelID: "logs",
-		completed: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1}},
+		completed: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1,
+			Payout: competition.WeekPayout{Members: 1, Start: time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC)}}},
 		next: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 2,
 			PickedBy: database.PickedByRandom, PickNote: "no poll was posted"}},
 		unresolvedRSNs: []string{"Renamed"},

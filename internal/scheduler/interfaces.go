@@ -40,7 +40,7 @@ type Snapshots interface {
 
 // Points is the part of competition.PointsService the scheduler uses.
 type Points interface {
-	PayWeek(ctx context.Context, event *database.Event) error
+	PayWeek(ctx context.Context, event *database.Event) (competition.WeekPayout, error)
 	SettleQuarters(ctx context.Context) (guildIDs []string, err error)
 }
 

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
+	"strings"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -69,32 +71,16 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	b.wg.Go(func() {
 		ctx, cancel := cmdContext()
 		defer cancel()
-		var botwPointsAwarded, sotwPointsAwarded int
-
-		for _, event := range activeBOTWEvents {
-			if err := b.eventService.CompleteEvent(ctx, event); err != nil {
-				log.Printf("Failed to complete BOTW event: %v", err)
+		var points []string
+		for _, event := range slices.Concat(activeBOTWEvents, activeSOTWEvents) {
+			name := strings.ToUpper(string(event.Type))
+			payout, err := b.eventService.CompleteEvent(ctx, event)
+			if err != nil {
+				log.Printf("Failed to complete %s event: %v", name, err)
+				points = append(points, name+": could not be stopped, see the log of the bot")
 				continue
 			}
-			count, err := b.snapshotService.CountSnapshotsForEvent(ctx, event.ID)
-			if err != nil {
-				log.Printf("Failed to count BOTW snapshots for event %d: %v", event.ID, err)
-			} else {
-				botwPointsAwarded = count
-			}
-		}
-
-		for _, event := range activeSOTWEvents {
-			if err := b.eventService.CompleteEvent(ctx, event); err != nil {
-				log.Printf("Failed to complete SOTW event: %v", err)
-				continue
-			}
-			count, err := b.snapshotService.CountSnapshotsForEvent(ctx, event.ID)
-			if err != nil {
-				log.Printf("Failed to count SOTW snapshots for event %d: %v", event.ID, err)
-			} else {
-				sotwPointsAwarded = count
-			}
+			points = append(points, name+": "+payout.String())
 		}
 
 		if len(activeBOTWEvents) > 0 || len(activeSOTWEvents) > 0 {
@@ -108,7 +94,7 @@ func (b *Bot) handleStop(s *discordgo.Session, i *discordgo.InteractionCreate) {
 
 		guild, err := b.guildService.Guild(ctx, i.GuildID)
 		if err == nil && guild.LogChannelID != "" {
-			sendCompetitionStoppedLog(s, guild.LogChannelID, stoppedEvents, botwPointsAwarded, sotwPointsAwarded, stoppedBy)
+			sendCompetitionStoppedLog(s, guild.LogChannelID, stoppedEvents, points, stoppedBy)
 		}
 	})
 }

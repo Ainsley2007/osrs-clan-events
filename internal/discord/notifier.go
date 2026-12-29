@@ -98,6 +98,7 @@ func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent,
 		description.WriteString("**Completed Competitions:**\n")
 		for _, event := range completedEvents {
 			description.WriteString(fmt.Sprintf("- %s: %s (Week %d)\n", eventDisplayName(event.EventType), event.MetricName, event.WeekNumber))
+			description.WriteString(fmt.Sprintf("  - Points: %s\n", event.Payout))
 		}
 		description.WriteString("\n")
 	}
@@ -116,7 +117,7 @@ func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent,
 		description.WriteString("\n")
 	}
 
-	description.WriteString("Points have been calculated and awarded. Competitions rolled over automatically.")
+	description.WriteString("Competitions rolled over automatically.")
 
 	if len(unresolvedRSNs) > 0 {
 		description.WriteString("\n\n")

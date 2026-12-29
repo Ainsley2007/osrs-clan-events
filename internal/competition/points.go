@@ -180,15 +180,40 @@ func top3Points(top3 [3]int, place int) int {
 // weekKey names a week in point_payouts.once_key.
 func weekKey(weekStart time.Time) string { return weekStart.Format(time.DateOnly) }
 
+// WeekPayout is the result of PayWeek.
+type WeekPayout struct {
+	Status  WeekStatus
+	Members int       // how many got points
+	Start   time.Time // when the first week that pays starts; zero if not decided
+}
+
+// String tells in plain words who got points, or why nobody did.
+func (p WeekPayout) String() string {
+	switch {
+	case p.Status == WeekBeforeStart && p.Start.IsZero():
+		return "no points, because points have not started yet"
+	case p.Status == WeekBeforeStart:
+		return "no points, because the first week that pays starts on " + p.Start.Format("Monday 2 January 2006")
+	case p.Status == WeekAlreadyPaid:
+		return "no points, because the points of this week were already paid"
+	case p.Members == 0:
+		return "no points, because nobody reached the minimum"
+	case p.Members == 1:
+		return "1 member got points"
+	}
+	return fmt.Sprintf("%d members got points", p.Members)
+}
+
 // PayWeek pays the points of an event that ends. Calling it again for the same
 // week and event type pays nothing.
-func (s *PointsService) PayWeek(ctx context.Context, event *database.Event) error {
+func (s *PointsService) PayWeek(ctx context.Context, event *database.Event) (WeekPayout, error) {
 	standings, status, err := s.WeekStandings(ctx, event)
 	if err != nil {
-		return err
+		return WeekPayout{}, err
 	}
+	result := WeekPayout{Status: status, Start: s.start}
 	if status != WeekPays {
-		return nil
+		return result, nil
 	}
 	prize := weekPrizes[event.Type]
 	week := weekStartOf(event.StartTime)
@@ -212,11 +237,17 @@ func (s *PointsService) PayWeek(ctx context.Context, event *database.Event) erro
 			payouts = append(payouts, &top3)
 		}
 	}
-	if _, err := s.store.SavePointPayoutsOnce(ctx, event.GuildID, prize.minimumSource, weekKey(week), payouts); err != nil {
-		return fmt.Errorf("save payouts: %w", err)
+	saved, err := s.store.SavePointPayoutsOnce(ctx, event.GuildID, prize.minimumSource, weekKey(week), payouts)
+	if err != nil {
+		return WeekPayout{}, fmt.Errorf("save payouts: %w", err)
 	}
-	log.Printf("[Guild %s] Paid the %s week of %s to %d members", event.GuildID, event.Type, weekKey(week), len(standings))
-	return nil
+	if saved {
+		result.Members = len(standings)
+	} else {
+		result.Status = WeekAlreadyPaid
+	}
+	log.Printf("[Guild %s] %s week of %s: %s", event.GuildID, event.Type, weekKey(week), result)
+	return result, nil
 }
 
 // SettleQuarters pays the bonuses of every quarter that is over and has no

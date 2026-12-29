@@ -76,9 +76,9 @@ func (m *mockCompletionSnapshots) CreateInitialSnapshots(context.Context, int64,
 	return 0, nil
 }
 func (m *mockCompletionSnapshots) SettleQuarters(context.Context) ([]string, error) { return nil, nil }
-func (m *mockCompletionSnapshots) PayWeek(context.Context, *database.Event) error {
+func (m *mockCompletionSnapshots) PayWeek(context.Context, *database.Event) (competition.WeekPayout, error) {
 	m.calcCount++
-	return nil
+	return competition.WeekPayout{Members: 7}, nil
 }
 func (m *mockCompletionSnapshots) ValidateRolloverCommitReadiness(context.Context, []*database.Event, string) error {
 	return nil

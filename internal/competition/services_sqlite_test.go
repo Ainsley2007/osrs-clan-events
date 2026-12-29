@@ -300,9 +300,6 @@ func TestStartAndCompleteBOTW(t *testing.T) {
 	if diff := cmp.Diff([]int64{100, 100}, snapshotValues(t, store, res.Event.ID, acc.ID)); diff != "" {
 		t.Errorf("initial snapshot mismatch (-want +got):\n%s", diff)
 	}
-	if n, err := snapshots.CountSnapshotsForEvent(ctx, res.Event.ID); err != nil || n != 1 {
-		t.Errorf("CountSnapshotsForEvent() = %d, %v, want 1, nil", n, err)
-	}
 	if err := snapshots.ValidateRolloverCommitReadiness(ctx, []*database.Event{res.Event}, "g1"); err != nil {
 		t.Errorf("ValidateRolloverCommitReadiness: %v", err)
 	}
@@ -312,8 +309,8 @@ func TestStartAndCompleteBOTW(t *testing.T) {
 	}
 
 	hiscores.stats["Zezima"] = vorkathKC(170)
-	if err := svc.CompleteEvent(ctx, res.Event); err != nil {
-		t.Fatalf("CompleteEvent: %v", err)
+	if payout, err := svc.CompleteEvent(ctx, res.Event); err != nil || payout.Members != 1 {
+		t.Fatalf("CompleteEvent() = %+v, %v, want 1 paid member", payout, err)
 	}
 	if total, err := store.TotalPoints(ctx, "g1", "u1"); err != nil || total != 8000 {
 		t.Errorf("TotalPoints() after CompleteEvent = %d, %v, want 8000 (minimum and first place)", total, err)

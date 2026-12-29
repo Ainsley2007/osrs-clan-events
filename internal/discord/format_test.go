@@ -8,6 +8,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/go-cmp/cmp"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 	"osrs-events/internal/scheduler"
@@ -86,22 +87,22 @@ func TestFormatUnresolvedMissingAccounts(t *testing.T) {
 
 func TestRolloverCompleteEmbed(t *testing.T) {
 	embed := rolloverCompleteEmbed(
-		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 3}},
+		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 3, Payout: competition.WeekPayout{Members: 8}}},
 		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Zulrah", WeekNumber: 4,
 			PickedBy: database.PickedByRandom, PickNote: "no poll was posted"}},
 		[]string{"Renamed"},
 	)
-	want := "**Completed Competitions:**\n- Boss of the Week: Vorkath (Week 3)\n\n" +
+	want := "**Completed Competitions:**\n- Boss of the Week: Vorkath (Week 3)\n  - Points: 8 members got points\n\n" +
 		"**New Competitions Started:**\n- Boss of the Week: Zulrah (Week 4)\n" +
 		"  - Picked by: 🎲 Random draw\n  - ⚠️ no poll was posted\n\n" +
-		"Points have been calculated and awarded. Competitions rolled over automatically." +
+		"Competitions rolled over automatically." +
 		"\n\n**Unresolved Missing Accounts:** 1\n\nRenamed"
 	if diff := cmp.Diff(want, embed.Description); diff != "" {
 		t.Errorf("rolloverCompleteEmbed().Description mismatch (-want +got):\n%s", diff)
 	}
 
 	embed = rolloverCompleteEmbed(nil, nil, nil)
-	if want := "Points have been calculated and awarded. Competitions rolled over automatically."; embed.Description != want {
+	if want := "Competitions rolled over automatically."; embed.Description != want {
 		t.Errorf("rolloverCompleteEmbed(nothing).Description = %q, want %q", embed.Description, want)
 	}
 }

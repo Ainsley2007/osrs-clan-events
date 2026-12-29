@@ -265,26 +265,27 @@ func (s *EventService) NextWeekNumber(ctx context.Context, guildID string, event
 }
 
 // CompleteEvent takes final snapshots, awards points and ends the event.
-func (s *EventService) CompleteEvent(ctx context.Context, event *database.Event) error {
+func (s *EventService) CompleteEvent(ctx context.Context, event *database.Event) (WeekPayout, error) {
 	_, err := s.snapshotService.UpdateSnapshotsForEvent(ctx, event)
 	if err != nil {
-		return fmt.Errorf("update final snapshots: %w", err)
+		return WeekPayout{}, fmt.Errorf("update final snapshots: %w", err)
 	}
 
 	return s.CompleteEventWithoutSnapshotUpdate(ctx, event)
 }
 
 // CompleteEventWithoutSnapshotUpdate completes an event without updating snapshots (assumes they're already updated)
-func (s *EventService) CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error {
-	if err := s.points.PayWeek(ctx, event); err != nil {
-		return fmt.Errorf("pay points: %w", err)
+func (s *EventService) CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) (WeekPayout, error) {
+	payout, err := s.points.PayWeek(ctx, event)
+	if err != nil {
+		return WeekPayout{}, fmt.Errorf("pay points: %w", err)
 	}
 
 	if err := s.store.DeactivateEvent(ctx, event.ID); err != nil {
-		return fmt.Errorf("deactivate event: %w", err)
+		return WeekPayout{}, fmt.Errorf("deactivate event: %w", err)
 	}
 
-	return nil
+	return payout, nil
 }
 
 // AbortStartedEvent deactivates a freshly created event when a paired start fails.

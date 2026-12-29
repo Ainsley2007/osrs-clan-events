@@ -203,7 +203,7 @@ The shared start and end instant for a guild's active BOTW and SOTW in the same 
 _Avoid_: Staggered rollover, per-type schedule, partial rollover
 
 **Rollover Log**:
-The single guild log-channel message that reports completed and newly started BOTW and SOTW together after Rollover, and when any remain unresolved lists Missing Account Notifications for admin visibility.
+The single guild log-channel message that reports completed and newly started BOTW and SOTW together after Rollover, tells per completed competition how many members got points or why nobody did, and when any remain unresolved lists Missing Account Notifications for admin visibility.
 _Avoid_: Per-competition completion message, separate weekly missing-accounts message, per-account log embed
 
 **Missing Account Notification**:

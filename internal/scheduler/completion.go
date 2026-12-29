@@ -197,7 +197,8 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 				oldEvent.ID, oldEvent.WeekNumber, oldEvent.StartTime.Format("2006-01-02 15:04"))
 
 			// Calculate and award points (do NOT start a new event)
-			if err := s.points.PayWeek(ctx, oldEvent); err != nil {
+			payout, err := s.points.PayWeek(ctx, oldEvent)
+			if err != nil {
 				log.Printf("  Failed to calculate points for stale event %d: %v", oldEvent.ID, err)
 				continue
 			}
@@ -210,7 +211,7 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 			if err := s.store.DeactivateEvent(ctx, oldEvent.ID); err != nil {
 				log.Printf("  Failed to deactivate stale event %d: %v", oldEvent.ID, err)
 			} else {
-				log.Printf("  Successfully completed stale event %d (points awarded, deactivated)", oldEvent.ID)
+				log.Printf("  Successfully completed stale event %d (%s)", oldEvent.ID, payout)
 			}
 		}
 	}
@@ -311,7 +312,8 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 
 	var completedEvents, newEvents []RolloverEvent
 	for i, event := range events {
-		if err := s.points.PayWeek(ctx, event); err != nil {
+		payout, err := s.points.PayWeek(ctx, event)
+		if err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to award points for event %d (%s): %v — aborting rollover", guildID, event.ID, event.Type, err)
 			return
 		}
@@ -330,6 +332,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 			EventType:  event.Type,
 			MetricName: event.MetricJSONID,
 			WeekNumber: event.WeekNumber,
+			Payout:     payout,
 		})
 		newEvents = append(newEvents, RolloverEvent{
 			EventType:  event.Type,

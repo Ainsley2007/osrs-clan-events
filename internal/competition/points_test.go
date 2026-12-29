@@ -87,14 +87,16 @@ func (p *pointsTest) begin(eventType database.EventType, start time.Time, gains 
 	return event
 }
 
-func (p *pointsTest) end(event *database.Event) {
+func (p *pointsTest) end(event *database.Event) WeekPayout {
 	p.Helper()
-	if err := p.points.PayWeek(p.Context(), event); err != nil {
+	payout, err := p.points.PayWeek(p.Context(), event)
+	if err != nil {
 		p.Fatalf("PayWeek: %v", err)
 	}
 	if err := p.store.DeactivateEvent(p.Context(), event.ID); err != nil {
 		p.Fatalf("DeactivateEvent: %v", err)
 	}
+	return payout
 }
 
 func (p *pointsTest) play(eventType database.EventType, start time.Time, gains map[string][]int64) {
@@ -189,6 +191,27 @@ func TestWeekPayoutsFollowTheTable(t *testing.T) {
 	})
 }
 
+func TestPayWeekTellsWhoGotPoints(t *testing.T) {
+	week := day(2027, 2, 7)
+	pay := func(start time.Time, gains map[string][]int64, want ...string) {
+		t.Helper()
+		runPoints(t, start, func(p *pointsTest) {
+			event := p.begin(boss, week, gains)
+			for _, want := range want {
+				if got := p.end(event).String(); got != want {
+					p.Errorf("PayWeek() = %q, want %q", got, want)
+				}
+			}
+		})
+	}
+	const paid = "no points, because the points of this week were already paid"
+	pay(week, map[string][]int64{"a": {100, 0}, "b": {60, 60}, "c": {99}}, "2 members got points", paid)
+	pay(week, map[string][]int64{"a": {100}}, "1 member got points", paid)
+	pay(week, map[string][]int64{"a": {99}}, "no points, because nobody reached the minimum")
+	pay(week.AddDate(0, 0, 7), map[string][]int64{"a": {100}}, "no points, because the first week that pays starts on Sunday 14 February 2027")
+	pay(time.Time{}, map[string][]int64{"a": {100}}, "no points, because points have not started yet")
+}
+
 func TestTopThreeNeedsTheMinimum(t *testing.T) {
 	week := day(2027, 2, 7)
 	runPoints(t, week, func(p *pointsTest) {
@@ -245,7 +268,7 @@ func TestACrashDuringAPayoutLeavesNothingHalf(t *testing.T) {
 		gains := map[string][]int64{"a": {300}, "b": {200}, "c": {100}}
 		event := p.begin(boss, week, gains)
 		failFor("c")
-		if err := p.points.PayWeek(p.Context(), event); err == nil {
+		if _, err := p.points.PayWeek(p.Context(), event); err == nil {
 			p.Fatal("PayWeek succeeded, want the crash")
 		}
 		p.wantRows("1")

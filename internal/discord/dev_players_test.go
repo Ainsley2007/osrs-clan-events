@@ -96,6 +96,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		// The week started in the old quarter, so the new one starts empty.
 		b.jump("owner", "sunday")
 		letSchedulerRun()
+		wantPointsLog(t, b, "Weekly Rollover Complete", "  - Points: 7 members got points", "  - Points: 8 members got points")
 		wantPoints(t, b, "2026-Q4", map[string]int{"Ada": 8000 + 3000, "Bram": 7000 + 3500, "Cleo": 7000 + 2500, "Dirk": 5000 + 2500,
 			"Eva": 7000, "Finn": 7000, "Gwen": 7000, "Kim": 2000})
 		if got := b.board(t, "overall/messages/92", "🎯 Quarter 1"); len(got) != 0 {
@@ -107,6 +108,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		letSchedulerRun()
 		b.jump("owner", "sunday")
 		letSchedulerRun()
+		wantPointsLog(t, b, "Weekly Rollover Complete", "  - Points: 9 members got points", "  - Points: 10 members got points")
 		wantPoints(t, b, "2027-Q1", map[string]int{
 			"Ada":  5000 + 3000 + 2000 + 1000,
 			"Bram": 5000 + 2000 + 2000 + 1500, // shares the second place with Cleo
@@ -145,6 +147,97 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		b.wantWeek(t, 4, "2027-01-17 00:00:00", database.PickedByMystery)
+	})
+}
+
+// wantPointsLog checks what the last message with title in the log channel says
+// about the points of Boss and Skill.
+func wantPointsLog(t *testing.T, b *devBot, title string, want ...string) {
+	t.Helper()
+	b.discord.mu.Lock()
+	defer b.discord.mu.Unlock()
+	var got []string
+	for _, message := range b.discord.adminLog {
+		if !strings.Contains(message, title) {
+			continue
+		}
+		got = nil
+		for line := range strings.Lines(message) {
+			if strings.Contains(line, "points") {
+				got = append(got, strings.TrimSuffix(line, "\n"))
+			}
+		}
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("points in the last %q (-want +got):\n%s", title, diff)
+	}
+}
+
+func TestAdminLogTellsWhoGotPoints(t *testing.T) {
+	week := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	both := func(points string) [2]string { return [2]string{points, points} }
+	tests := []struct {
+		name        string
+		pointsStart time.Time
+		players     bool
+		stopFirst   bool      // the week was already paid by an earlier /stop
+		stop        [2]string // Boss and Skill, stopped on Friday
+		rollover    [2]string // the same week on Sunday
+	}{
+		{"paid", week, true, false, both("5 members got points"), [2]string{"7 members got points", "8 members got points"}},
+		{"start not set", time.Time{}, true, false, both("no points, because points have not started yet"), both("no points, because points have not started yet")},
+		{"before the start", week.AddDate(0, 0, 7), true, false, both("no points, because the first week that pays starts on Sunday 3 January 2027"), both("no points, because the first week that pays starts on Sunday 3 January 2027")},
+		{"already paid", week, true, true, both("no points, because the points of this week were already paid"), both("no points, because the points of this week were already paid")},
+		{"nobody reached the minimum", week, false, false, both("no points, because nobody reached the minimum"), both("no points, because nobody reached the minimum")},
+	}
+	for _, tt := range tests {
+		for _, end := range []string{"stop", "rollover"} {
+			t.Run(tt.name+"/"+end, func(t *testing.T) {
+				runWithBoards(t, func(t *testing.T, b *devBot) {
+					b.stop()
+					b.pointsStart = tt.pointsStart
+					b.start(t)
+					if tt.players {
+						b.players("owner", "add")
+					}
+					b.command("owner", "start")
+					b.jump("owner", "friday")
+					letSchedulerRun()
+					if tt.stopFirst {
+						b.command("owner", "stop")
+						b.command("owner", "start")
+					}
+					if end == "stop" {
+						b.command("owner", "stop")
+						wantPointsLog(t, b, "Competitions Stopped", "- BOTW: "+tt.stop[0], "- SOTW: "+tt.stop[1])
+						return
+					}
+					b.jump("owner", "sunday")
+					letSchedulerRun()
+					wantPointsLog(t, b, "Weekly Rollover Complete", "  - Points: "+tt.rollover[0], "  - Points: "+tt.rollover[1])
+				})
+			})
+		}
+	}
+}
+
+func TestStopLogTellsWhatFailed(t *testing.T) {
+	runWithBoards(t, func(t *testing.T, b *devBot) {
+		b.players("owner", "add")
+		b.command("owner", "start")
+		b.jump("owner", "friday")
+		letSchedulerRun()
+		db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(b.clock), "dev.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`CREATE TRIGGER fail BEFORE INSERT ON point_payouts WHEN NEW.source = 'botw_minimum' BEGIN SELECT RAISE(ABORT, 'fail'); END`); err != nil {
+			t.Fatal(err)
+		}
+		b.command("owner", "stop")
+		wantContains(t, "log channel", strings.Join(b.discord.adminLog, "\n"),
+			"**Points:**\n- BOTW: could not be stopped, see the log of the bot\n- SOTW: 5 members got points\n\nStopped by: <@owner>")
 	})
 }
 

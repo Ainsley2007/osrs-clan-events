@@ -144,7 +144,7 @@ func TestWeeklyBoardWithoutPoints(t *testing.T) {
 	if diff := cmp.Diff(fmt.Sprintf(board, "", " - points: `3,500`"), description(start)); diff != "" {
 		t.Errorf("board of a week that pays (-want +got):\n%s", diff)
 	}
-	if err := competition.NewPointsService(store, start).PayWeek(ctx, event); err != nil {
+	if _, err := competition.NewPointsService(store, start).PayWeek(ctx, event); err != nil {
 		t.Fatalf("PayWeek: %v", err)
 	}
 	if diff := cmp.Diff(fmt.Sprintf(board, "The points of this week are already paid.\n", ""), description(start)); diff != "" {

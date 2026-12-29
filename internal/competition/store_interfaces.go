@@ -89,5 +89,5 @@ type SnapshotManager interface {
 
 // WeekPayer pays the points of an event that ends. PointsService implements it.
 type WeekPayer interface {
-	PayWeek(ctx context.Context, event *database.Event) error
+	PayWeek(ctx context.Context, event *database.Event) (WeekPayout, error)
 }

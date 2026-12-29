@@ -200,15 +200,6 @@ type SuccessfulAccountUpdate struct {
 	GuildID       string
 }
 
-// CountSnapshotsForEvent returns how many snapshots an event has.
-func (s *SnapshotService) CountSnapshotsForEvent(ctx context.Context, eventID int64) (int, error) {
-	snapshots, err := s.store.SnapshotsWithAccounts(ctx, eventID)
-	if err != nil {
-		return 0, err
-	}
-	return len(snapshots), nil
-}
-
 // UpdateSnapshotsForEvent refreshes every snapshot of an event and returns
 // the accounts that failed.
 func (s *SnapshotService) UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error) {
