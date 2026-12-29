@@ -229,6 +229,7 @@ func TestLostReplyDoesNotGiveASecondPost(t *testing.T) {
 
 func TestBrokenWeeklyPostIsReportedOnceAndWhenSolved(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
+		b.skipRanksLine(t)
 		b.mustInitialize(t)
 		b.command("owner", "start")
 		b.discord.takeAdminLog()
@@ -432,6 +433,7 @@ func TestApprovedAndRejectedProofs(t *testing.T) {
 
 func TestWaitingProofsGiveOneReminderADay(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.skipRanksLine(t)
 		b.mustInitialize(t)
 		first := b.addProof(t, time.Now())
 		time.Sleep(20 * time.Hour)

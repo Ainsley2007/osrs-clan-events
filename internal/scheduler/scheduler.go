@@ -28,6 +28,7 @@ type Scheduler struct {
 	votes            Votes
 	publisher        Publisher
 	proofs           ProofReminder
+	ranks            Ranks
 	problems         competition.ProblemLog
 	notifier         Notifier
 	clock            Clock
@@ -35,6 +36,7 @@ type Scheduler struct {
 	pollResultWait   time.Duration           // how long a rollover waits for final poll results
 	clockAhead       time.Duration           // clock.Ahead when the running events were last refreshed for it
 	toPublish        map[string]*guildChange // by guild; only used by the week change, never at the same time
+	ranksDue         chan struct{}           // asks runRanks for a round
 
 	cancel   context.CancelFunc // cancels the context derived in Start
 	wg       sync.WaitGroup     // tracks goroutines started by Start
@@ -42,12 +44,12 @@ type Scheduler struct {
 }
 
 // New returns a Scheduler that uses the real clock.
-func New(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, problems competition.ProblemLog, notifier Notifier) *Scheduler {
-	return NewWithClock(store, events, snapshots, points, votes, publisher, proofs, problems, notifier, realClock{})
+func New(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, ranks Ranks, problems competition.ProblemLog, notifier Notifier) *Scheduler {
+	return NewWithClock(store, events, snapshots, points, votes, publisher, proofs, ranks, problems, notifier, realClock{})
 }
 
 // NewWithClock is like New but takes the clock to use, for tests.
-func NewWithClock(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, problems competition.ProblemLog, notifier Notifier, clock Clock) *Scheduler {
+func NewWithClock(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, ranks Ranks, problems competition.ProblemLog, notifier Notifier, clock Clock) *Scheduler {
 	return &Scheduler{
 		store:          store,
 		events:         events,
@@ -56,8 +58,10 @@ func NewWithClock(store Store, events Events, snapshots Snapshots, points Points
 		votes:          votes,
 		publisher:      publisher,
 		proofs:         proofs,
+		ranks:          ranks,
 		problems:       problems,
 		toPublish:      make(map[string]*guildChange),
+		ranksDue:       make(chan struct{}, 1),
 		notifier:       notifier,
 		clock:          clock,
 		pollResultWait: 30 * time.Second,
@@ -90,6 +94,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 	})
 	s.wg.Go(func() { s.runCompletionCheck(ctx) })
 	s.wg.Go(func() { s.runHourlyUpdates(ctx) })
+	s.wg.Go(func() { s.runRanks(ctx) })
 }
 
 // Stop cancels in-flight refresh work and blocks until every background

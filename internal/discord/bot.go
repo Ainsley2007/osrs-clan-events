@@ -39,6 +39,7 @@ type Bot struct {
 	api                api
 	problems           *problemLog
 	proofReminder      *proofReminder
+	ranks              *rankKeeper
 	notifier           scheduler.Notifier
 	devClock           *clock.Jumper       // nil unless in dev mode
 	devPlayers         *devplayers.Service // nil unless in dev mode
@@ -90,6 +91,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		api:                api,
 		problems:           problems,
 		proofReminder:      &proofReminder{store: store, problems: problems},
+		ranks:              newRankKeeper(store, api, problems),
 		eventService:       eventService,
 		voteService:        voteService,
 		snapshotService:    snapshotService,
@@ -129,7 +131,7 @@ func hiscoresFor(devMode bool, real competition.Hiscores, pools competition.OSRS
 
 // Scheduler wires background jobs to the bot's services and Discord notifier.
 func (b *Bot) Scheduler(store scheduler.Store) *scheduler.Scheduler {
-	return scheduler.New(store, b.eventService, b.snapshotService, b.pointsService, b.voteService, b.initializer, b.proofReminder, b.problems, b.notifier)
+	return scheduler.New(store, b.eventService, b.snapshotService, b.pointsService, b.voteService, b.initializer, b.proofReminder, b.ranks, b.problems, b.notifier)
 }
 
 // RegisterCommands replaces the bot's slash commands in a guild. An empty
@@ -266,6 +268,7 @@ func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.Interacti
 
 func (b *Bot) guildCreate(s *discordgo.Session, event *discordgo.GuildCreate) {
 	log.Printf("Guild event received: %s (%s)", event.Guild.Name, event.Guild.ID)
+	b.ranks.CheckAll(event.Guild.ID)
 	b.wg.Go(func() { b.initializeGuildAsync(event.Guild.ID) })
 }
 

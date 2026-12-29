@@ -64,7 +64,7 @@ func TestStopCancelsRefreshAndWaits(t *testing.T) {
 		started:                 make(chan struct{}),
 	}
 	s := NewWithClock(store, &mockCompletionEvents{}, snapshot, snapshot, noopVotes{},
-		noopDiscord{}, noopDiscord{}, noopDiscord{}, noopDiscord{}, realClock{})
+		noopDiscord{}, noopDiscord{}, noopRanks{}, noopDiscord{}, noopDiscord{}, realClock{})
 
 	s.Start(t.Context())
 	select {

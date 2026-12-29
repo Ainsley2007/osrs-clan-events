@@ -165,6 +165,7 @@ func (b *devBot) build(t *testing.T) {
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
+		accountService:     competition.NewAccountService(b.store, snapshots, board),
 		eventService:       competition.NewEventService(b.store, snapshots, b.metrics),
 		voteService:        votes,
 		snapshotService:    snapshots,
@@ -174,10 +175,11 @@ func (b *devBot) build(t *testing.T) {
 		api:                api,
 		problems:           problems,
 		proofReminder:      &proofReminder{store: b.store, problems: problems},
+		ranks:              newRankKeeper(b.store, api, problems),
 		notifier:           NewSessionNotifier(api),
 		initInProgress:     make(map[string]bool),
 	}
-	b.devPlayers = devplayers.NewService(competition.NewAccountService(b.store, snapshots, board), b.store)
+	b.devPlayers = devplayers.NewService(b.accountService, b.store)
 	b.setupCommands()
 	b.stop = func() {}
 }

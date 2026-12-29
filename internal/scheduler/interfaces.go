@@ -62,6 +62,16 @@ type Publisher interface {
 	Publish(ctx context.Context, guildID string, startOrWeekChange bool) error
 }
 
+// Ranks gives members their rank; package discord implements it.
+type Ranks interface {
+	// Settle gives every member the rank of their points, without Discord.
+	Settle(ctx context.Context) error
+	// CheckAll makes the next Publish compare all members of a guild with Discord.
+	CheckAll(guildID string)
+	// Publish shows the ranks on Discord. It can take minutes.
+	Publish(ctx context.Context)
+}
+
 // ProofReminder reminds admins of proofs that wait for review; package discord
 // implements it.
 type ProofReminder interface {

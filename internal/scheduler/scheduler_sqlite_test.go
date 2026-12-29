@@ -138,7 +138,7 @@ func newE2E(t *testing.T, hiscores fakeHiscores, rsns ...string) (*e2e, map[stri
 	discord := &recordingDiscord{}
 	polls := &fakePolls{votes: map[string][]int{}}
 	votes := competition.NewVoteService(store, vorkathOnlyConfig{}, polls, discord)
-	s := New(store, events, snapshots, points, votes, discord, discord, discord, discord)
+	s := New(store, events, snapshots, points, votes, discord, discord, noopRanks{}, discord, discord)
 	s.pollResultWait = 0
 	return &e2e{store, discord, polls, votes, s}, accounts
 }

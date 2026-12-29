@@ -21,7 +21,7 @@ import (
 // Discord posts a message about them by itself.
 type fakeDiscord struct {
 	mu       sync.Mutex
-	lastID   int
+	lastID   int64
 	channels []*fakeChannel // all that exist
 	made     []string       // names of the channels and messages the bot made, in order
 	changes  []string       // "METHOD path" of every request that changes the server
@@ -30,6 +30,14 @@ type fakeDiscord struct {
 	adminLog []string       // embeds in the channel "logs"
 	colors   []int          // of the embeds in adminLog
 	dms      int
+
+	roles         []*discordgo.Role   // without @everyone
+	members       map[string][]string // role IDs; someone who is not in it has none
+	gone          map[string]bool     // users who are not in the server
+	roleIcons     map[string]string   // data URI by role ID
+	hasIcons      bool                // the server has ROLE_ICONS
+	newRolesOnTop bool                // a new role comes above the others, not at the bottom
+	roleChanges   []string            // "+role user", "-role user" and what was done to a role itself
 
 	// gateway is what the bot knows from the gateway. It hears about new channels,
 	// but not in time about those that it moves or deletes itself.
@@ -57,6 +65,9 @@ type fakeMessage struct {
 	poll       *fakePoll
 	resultOf   string // ID of the poll that this message is about
 	reactions  int
+	button     string // custom ID
+	nonce      string
+	file       []byte
 }
 
 type fakePoll struct {
@@ -79,13 +90,14 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000}
+	d := &fakeDiscord{lastID: 1000, members: map[string][]string{}, gone: map[string]bool{}, roleIcons: map[string]string{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }
 
+// newID returns an ID that holds the time, as on Discord.
 func (d *fakeDiscord) newID() string {
-	d.lastID++
+	d.lastID = max(d.lastID+1, (time.Now().UnixMilli()-1420070400000)<<22)
 	return fmt.Sprint(d.lastID)
 }
 
@@ -235,9 +247,11 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	case parts[0] == "users":
 		return http.StatusOK, fmt.Sprintf(`{"id":%q}`, parts[1])
 	case path == "/guilds/g1":
-		return http.StatusOK, `{"id":"g1","owner_id":"owner","roles":[{"id":"admins","name":"Admin"}]}`
+		return http.StatusOK, d.guildJSON()
 	case strings.HasPrefix(path, "/guilds/g1/members/"):
-		return http.StatusOK, `{"user":{"id":"user"},"roles":[]}`
+		return d.answerMember(r.Method, parts[3:])
+	case strings.HasPrefix(path, "/guilds/g1/roles"):
+		return d.answerRoles(r.Method, parts[3:], body)
 	case path == "/guilds/g1/channels":
 		return d.answerGuildChannels(r.Method, body, sent)
 	case parts[0] == "channels" && parts[1] == "dm":

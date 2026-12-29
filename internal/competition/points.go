@@ -11,6 +11,7 @@ import (
 
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
+	"osrs-events/internal/ranks"
 )
 
 // The points table. Top 3 points come on top of the minimum.
@@ -48,7 +49,7 @@ type PointsStore interface {
 	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
 	ActiveEvents(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	SavePointPayout(ctx context.Context, p *database.PointPayout) error
+	SaveCorrection(ctx context.Context, p *database.PointPayout, rankOf func(points int) int) error
 	SavePointPayoutsOnce(ctx context.Context, guildID string, source database.PointSource, onceKey string, payouts []*database.PointPayout) (bool, error)
 	HasPointPayout(ctx context.Context, guildID string, source database.PointSource, onceKey string) (bool, error)
 	SettleQuarter(ctx context.Context, guildID, quarter string, bonuses []*database.PointPayout, settledAt time.Time) (bool, error)
@@ -402,7 +403,7 @@ func rankQuarter(scores []database.QuarterScore) []QuarterStanding {
 }
 
 // AddCorrection adds points to a participant, or subtracts them if amount is
-// negative. It returns ErrParticipantNotFound if the user does not take part.
+// negative, which can lower their rank. It returns ErrParticipantNotFound if the user does not take part.
 func (s *PointsService) AddCorrection(ctx context.Context, guildID, discordUserID, adminID string, amount int) error {
 	if _, err := s.store.Participant(ctx, discordUserID, guildID); err != nil {
 		if errors.Is(err, database.ErrNotFound) {
@@ -411,7 +412,7 @@ func (s *PointsService) AddCorrection(ctx context.Context, guildID, discordUserI
 		return fmt.Errorf("look up participant: %w", err)
 	}
 	now := clock.Now()
-	return s.store.SavePointPayout(ctx, &database.PointPayout{
+	return s.store.SaveCorrection(ctx, &database.PointPayout{
 		GuildID:       guildID,
 		DiscordUserID: discordUserID,
 		Source:        database.PointSourceCorrection,
@@ -419,5 +420,5 @@ func (s *PointsService) AddCorrection(ctx context.Context, guildID, discordUserI
 		Quarter:       QuarterOf(now).String(),
 		Reason:        "correction by admin " + adminID,
 		PaidAt:        now,
-	})
+	}, ranks.For)
 }

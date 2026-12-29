@@ -9,6 +9,7 @@ import (
 
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
+	"osrs-events/internal/ranks"
 )
 
 // LeaderboardRefresher redraws a guild's leaderboards after its accounts
@@ -56,6 +57,10 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 	// member keeps their accumulated points.
 	if err := s.store.EnsureParticipant(ctx, discordUserID, guildID); err != nil {
 		return nil, fmt.Errorf("create participant: %w", err)
+	}
+	// From here on every other rank is a rank-up.
+	if err := s.store.SettleNewMemberRank(ctx, guildID, discordUserID, ranks.For); err != nil {
+		return nil, fmt.Errorf("save first rank: %w", err)
 	}
 
 	if existing != nil {

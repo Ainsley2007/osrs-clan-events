@@ -1,0 +1,521 @@
+package discord
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+	"github.com/google/go-cmp/cmp"
+
+	"osrs-events/internal/clock"
+	"osrs-events/internal/database"
+	"osrs-events/internal/ranks"
+)
+
+var rolesFromTheTop = []string{"Myth", "Legend", "Hero", "Zenyte", "Onyx", "Dragonstone", "Diamond", "Ruby", "Emerald", "Sapphire"}
+
+const ranksLine = " 🏅 The ranks are on: "
+
+// skipRanksLine lets the bot think that it told the admins about the ranks.
+func (b *devBot) skipRanksLine(t *testing.T) {
+	t.Helper()
+	if err := b.store.SaveAdminProblem(t.Context(), "g1", announcedRanks, clock.Now()); err != nil {
+		t.Fatalf("SaveAdminProblem: %v", err)
+	}
+}
+
+// member signs up a member with one account and points.
+func (b *devBot) member(t *testing.T, user string, points int) {
+	t.Helper()
+	if err := b.store.EnsureParticipant(t.Context(), user, "g1"); err != nil {
+		t.Fatalf("EnsureParticipant: %v", err)
+	}
+	if err := b.store.SaveAccount(t.Context(), &database.Account{RSN: "Acc " + user, DiscordUserID: user, IsActive: true}); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+	if points != 0 {
+		b.pay(t, user, points)
+	}
+}
+
+func (b *devBot) pay(t *testing.T, user string, points int) {
+	t.Helper()
+	if err := b.store.SavePointPayout(t.Context(), &database.PointPayout{GuildID: "g1", DiscordUserID: user, Source: database.PointSourceBOTWMinimum, Amount: points, Quarter: "2026-Q4", PaidAt: clock.Now()}); err != nil {
+		t.Fatalf("SavePointPayout: %v", err)
+	}
+}
+
+func (b *devBot) addPoints(user string, amount int) string {
+	return b.command("owner", "addpoints",
+		&discordgo.ApplicationCommandInteractionDataOption{Name: "user", Type: discordgo.ApplicationCommandOptionUser, Value: user},
+		&discordgo.ApplicationCommandInteractionDataOption{Name: "amount", Type: discordgo.ApplicationCommandOptionInteger, Value: float64(amount)})
+}
+
+func (b *devBot) restart(t *testing.T) {
+	t.Helper()
+	b.stop()
+	b.start(t)
+	letSchedulerRun()
+}
+
+// wantRoles checks the roles of members, given as "user: Role Role".
+func (b *devBot) wantRoles(t *testing.T, want ...string) {
+	t.Helper()
+	var got []string
+	for _, line := range want {
+		user, _, _ := strings.Cut(line, ":")
+		got = append(got, strings.TrimSpace(user+": "+b.discord.rolesOf(user)))
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("roles of the members (-want +got):\n%s", diff)
+	}
+}
+
+func (b *devBot) wantAdminLog(t *testing.T, want ...string) {
+	t.Helper()
+	if diff := cmp.Diff(want, b.discord.takeAdminLog()); diff != "" {
+		t.Errorf("admin log (-want +got):\n%s", diff)
+	}
+}
+
+func (b *devBot) wantRoleChanges(t *testing.T, want ...string) {
+	t.Helper()
+	got := b.discord.takeRoleChanges()
+	slices.Sort(got)
+	slices.Sort(want)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("changes of roles (-want +got):\n%s", diff)
+	}
+}
+
+func (b *devBot) rankRole(t *testing.T, number int) *discordgo.Role {
+	t.Helper()
+	saved, err := b.store.RankRoles(t.Context(), "g1")
+	if err != nil || saved[number] == nil {
+		t.Fatalf("RankRoles() = %v, %v, want a role for rank %d", saved, err, number)
+	}
+	return b.discord.role(saved[number].RoleID)
+}
+
+// giveByHand does what an admin can do in Discord.
+func (d *fakeDiscord) giveByHand(user string, roles ...*discordgo.Role) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.members[user] = nil
+	for _, role := range roles {
+		d.members[user] = append(d.members[user], role.ID)
+	}
+}
+
+func TestFirstStartWithRanks(t *testing.T) {
+	for _, onTop := range []bool{false, true} {
+		t.Run(fmt.Sprintf("new roles on top %v", onTop), func(t *testing.T) {
+			runDevBot(t, func(t *testing.T, b *devBot) {
+				b.discord.newRolesOnTop = onTop
+				goblin, adminRuby := b.discord.addRole("Goblin"), b.discord.addRole("Ruby")
+				b.discord.giveByHand("rich", goblin, adminRuby)
+				b.member(t, "rich", 2_000_000)
+				b.member(t, "edge", 12_500)
+				b.member(t, "under", 12_499)
+				b.member(t, "away", 80_000)
+				b.discord.gone["away"] = true
+				b.players("owner", "add")
+				b.discord.takeAdminLog()
+				letSchedulerRun()
+
+				b.wantRoles(t, "user: Sapphire", "rich: Goblin Myth Ruby", "edge: Emerald", "under: Sapphire")
+				b.wantAdminLog(t, ranksLine+"17 members got their rank.")
+				got := b.discord.roleNames()
+				want := append([]string{"Ruby", "Goblin"}, rolesFromTheTop...)
+				if !slices.Equal(got, want) && !slices.Equal(got, append([]string{"Goblin", "Ruby"}, rolesFromTheTop...)) {
+					t.Errorf("roles from the top = %q, want %q", got, want)
+				}
+				for number := range ranks.All {
+					if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != 0 || role.Hoist || role.Mentionable {
+						t.Errorf("role = %+v, want no rights, no color, not listed separately and no pings", role)
+					}
+				}
+				for _, change := range b.discord.takeRoleChanges() {
+					if strings.Contains(change, "test:") {
+						t.Errorf("the bot asked Discord about a test player: %s", change)
+					}
+				}
+
+				b.restart(t)
+				b.wantRoleChanges(t, "asked away")
+				b.wantAdminLog(t)
+			})
+		})
+	}
+}
+
+func TestRolesFollowThePoints(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		letSchedulerRun()
+		b.discord.takeRoleChanges()
+		b.discord.giveByHand("user", b.discord.addRole("Champion"), b.rankRole(t, 1))
+
+		b.pay(t, "user", 40_000)
+		letSchedulerRun()
+		if diff := cmp.Diff([]string{"+Ruby user", "-Sapphire user"}, b.discord.takeRoleChanges()); diff != "" {
+			t.Errorf("the new role must come first (-want +got):\n%s", diff)
+		}
+		b.addPoints("user", 35_000)
+		letSchedulerRun()
+		b.wantRoles(t, "user: Champion Diamond")
+		b.addPoints("user", -50_000)
+		letSchedulerRun()
+		b.wantRoles(t, "user: Champion Emerald")
+
+		b.command("user", "exit")
+		letSchedulerRun()
+		b.wantRoles(t, "user: Champion")
+		b.command("user", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Zezima"})
+		letSchedulerRun()
+		b.wantRoles(t, "user: Champion Emerald")
+		if n := len(b.discord.takeRoleChanges()); n != 6 {
+			t.Errorf("%d changes, want only those of the four steps", n)
+		}
+	})
+}
+
+func TestRolesAreRepaired(t *testing.T) {
+	for _, when := range []string{"start", "week change"} {
+		t.Run(when, func(t *testing.T) {
+			runDevBot(t, func(t *testing.T, b *devBot) {
+				b.member(t, "robbed", 0)
+				b.member(t, "gifted", 0)
+				b.member(t, "back", 0)
+				b.discord.gone["back"] = true
+				b.command("owner", "start")
+				letSchedulerRun()
+				b.discord.giveByHand("robbed")
+				b.discord.giveByHand("gifted", b.rankRole(t, 1), b.rankRole(t, 10))
+				b.discord.gone["back"] = false
+				b.discord.takeRoleChanges()
+
+				if when == "start" {
+					b.restart(t)
+				} else {
+					b.jump("owner", "sunday")
+					letSchedulerRun()
+				}
+				b.wantRoles(t, "robbed: Sapphire", "gifted: Sapphire", "back: Sapphire", "user: Sapphire")
+				b.wantRoleChanges(t, "+Sapphire robbed", "-Myth gifted", "+Sapphire back")
+			})
+		})
+	}
+}
+
+func TestDeletedRoleComesBack(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.member(t, "e1", 12_500)
+		b.member(t, "e2", 12_500)
+		b.member(t, "r", 40_000)
+		letSchedulerRun()
+		b.discord.deleteRole(b.rankRole(t, 2).ID)
+		b.discord.takeRoleChanges()
+
+		b.pay(t, "user", 13_000) // needs the deleted role
+		for range 3 {
+			letSchedulerRun()
+		}
+		b.wantRoles(t, "e1: Emerald", "e2: Emerald", "r: Ruby", "user: Emerald")
+		if got := b.discord.roleNames(); !slices.Equal(got, rolesFromTheTop) {
+			t.Errorf("roles from the top = %q", got)
+		}
+		b.wantRoleChanges(t, "make Emerald", "order", "+Emerald e1", "+Emerald e2", "+Emerald user", "-Sapphire user")
+	})
+}
+
+// loseAnswer lets the next request with a method and the end of a path get no
+// answer. If arrives is set, it does reach Discord.
+func (b *devBot) loseAnswer(method, pathEnd string, arrives bool) {
+	b.discord.mu.Lock()
+	defer b.discord.mu.Unlock()
+	b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+		if r.Method != method || !strings.HasSuffix(r.URL.Path, pathEnd) {
+			return nil, nil
+		}
+		b.discord.intercept = nil
+		if arrives {
+			if _, err := b.discord.RoundTrip(r); err != nil {
+				return nil, err
+			}
+		}
+		return nil, errors.New("connection reset")
+	}
+}
+
+func TestLostAnswerDoesNotGiveASecondRole(t *testing.T) {
+	for _, arrives := range []bool{true, false} {
+		t.Run(fmt.Sprintf("arrives %v", arrives), func(t *testing.T) {
+			runDevBot(t, func(t *testing.T, b *devBot) {
+				b.stop()
+				mine := b.discord.addRole("Myth") // of an admin, just before
+				b.start(t)
+				b.loseAnswer(http.MethodPost, "/guilds/g1/roles", arrives)
+				letSchedulerRun()
+				late := b.discord.addRole("Myth") // of an admin, with rights
+				late.Permissions = 8
+				b.restart(t)
+				var made int
+				for _, name := range b.discord.roleNames() {
+					if name == "Myth" {
+						made++
+					}
+				}
+				if made != 3 {
+					t.Errorf("%d roles named Myth, want two of admins and one of the bot", made)
+				}
+				if id := b.rankRole(t, 10).ID; id == mine.ID || id == late.ID {
+					t.Error("the bot took the role of an admin")
+				}
+				b.wantRoles(t, "user: Sapphire")
+			})
+		})
+	}
+}
+
+// Every second or third change is cut off, and the bot restarts every time.
+func TestCrashesHalfwayLeaveNothingDoubleOrLost(t *testing.T) {
+	for _, every := range []int{2, 3} {
+		for _, arrives := range []bool{true, false} {
+			t.Run(fmt.Sprintf("every %d, arrives %v", every, arrives), func(t *testing.T) {
+				runDevBot(t, func(t *testing.T, b *devBot) {
+					b.member(t, "a", 13_000)
+					b.member(t, "b", 40_000)
+					requests := 0
+					cutOff := func(r *http.Request) (*http.Response, error) {
+						if r.Method == http.MethodGet || !strings.Contains(r.URL.Path, "/roles") {
+							return nil, nil
+						}
+						if requests++; requests%every != 0 {
+							return nil, nil
+						}
+						if arrives {
+							body, _ := r.GetBody()
+							copied := r.Clone(r.Context())
+							copied.Body = body
+							path := strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion)
+							data := make([]byte, r.ContentLength)
+							_, _ = body.Read(data)
+							b.discord.answer(copied, path, data)
+						}
+						return nil, errors.New("connection reset")
+					}
+					b.discord.intercept = cutOff
+					for range 20 {
+						b.restart(t)
+					}
+					b.pay(t, "a", 1_000_000)
+					b.command("user", "exit")
+					for range 10 {
+						b.restart(t)
+					}
+					b.discord.intercept = nil
+					b.restart(t)
+					if got := b.discord.roleNames(); !slices.Equal(got, rolesFromTheTop) {
+						t.Errorf("roles from the top = %q", got)
+					}
+					b.wantRoles(t, "a: Legend", "b: Ruby", "user:")
+					log := strings.Join(b.discord.takeAdminLog(), "\n")
+					if n := strings.Count(log, ranksLine); n != 1 || strings.Contains(log, "⚠️") {
+						t.Errorf("admin log = %s, want the line about the ranks once and no problems", log)
+					}
+				})
+			})
+		}
+	}
+}
+
+// changeList changes the list of ranks for this test.
+func changeList(t *testing.T, change func(list []ranks.Rank)) {
+	t.Helper()
+	old := slices.Clone(ranks.All)
+	t.Cleanup(func() { copy(ranks.All, old) })
+	change(ranks.All)
+}
+
+func TestChangesInTheListChangeTheRoles(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.discord.hasIcons = true
+		b.member(t, "r", 40_000)
+		letSchedulerRun()
+		ruby, emerald := b.rankRole(t, 3), b.rankRole(t, 2)
+		id := ruby.ID
+		b.discord.mu.Lock()
+		ruby.Color, ruby.Hoist, ruby.Position = 0xFF0000, true, 50
+		emerald.Name = "Name by an admin"
+		b.discord.mu.Unlock()
+		b.discord.takeRoleChanges()
+
+		b.stop()
+		changeList(t, func(list []ranks.Rank) {
+			list[2].Name = "Red Ruby"
+			list[3].Picture = "01-Sapphire.png"
+			list[2].Points = 60_000 // more expensive
+		})
+		b.start(t)
+		letSchedulerRun()
+		b.wantRoleChanges(t, "rename Ruby", "icon Diamond")
+		if ruby := b.rankRole(t, 3); ruby.ID != id || ruby.Name != "Red Ruby" || ruby.Color != 0xFF0000 || !ruby.Hoist || ruby.Position != 50 {
+			t.Errorf("role = %+v, want the same role with only a new name", ruby)
+		}
+		b.wantRoles(t, "r: Red Ruby")
+		b.addPoints("r", -100) // not below a border, so the old rank stays
+		letSchedulerRun()
+		b.wantRoles(t, "r: Red Ruby")
+		b.restart(t)
+		b.wantRoleChanges(t)
+	})
+}
+
+func TestIconsNeedBoosts(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		letSchedulerRun()
+		b.wantAdminLog(t, ranksLine+"1 member got their rank.")
+		b.discord.mu.Lock()
+		if len(b.discord.roleIcons) != 0 {
+			t.Error("icons without the feature")
+		}
+		b.discord.hasIcons = true
+		b.discord.mu.Unlock()
+		b.discord.takeRoleChanges()
+		b.restart(t)
+		if icon := b.discord.roleIcons[b.rankRole(t, 3).ID]; len(b.discord.roleIcons) != 10 || !strings.HasPrefix(icon, "data:image/png;base64,iVBOR") {
+			t.Errorf("%d icons, the one of Ruby is %.40q, want 10 PNG files", len(b.discord.roleIcons), icon)
+		}
+		b.wantAdminLog(t)
+	})
+}
+
+func TestRefusedRolesAreReportedOnceAndWhenSolved(t *testing.T) {
+	for _, tt := range []struct {
+		name, method, path, body string
+		want, solved             string
+	}{
+		{"no Manage Roles", http.MethodPost, "/guilds/g1/roles", missingPermissions, "Missing Permissions. In the server settings under Roles, give the bot **Manage Roles**, and put its own role above", "✅ The bot can make and give the rank roles again."},
+		{"role of the bot too low", http.MethodPut, "/guilds/g1/members/", missingPermissions, "Missing Permissions. In the server settings under Roles", "✅ The bot can make and give the rank roles again."},
+		{"250 roles", http.MethodPost, "/guilds/g1/roles", tooManyRoles, "Maximum number of server roles reached (250)", "✅ The rank roles are up to date again."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runDevBot(t, func(t *testing.T, b *devBot) {
+				b.member(t, "r", 40_000)
+				b.discord.setFail(func(method, path, _ string) (int, string) {
+					if method == tt.method && strings.HasPrefix(path, tt.path) {
+						return http.StatusForbidden, tt.body
+					}
+					return 0, ""
+				})
+				b.command("owner", "start")
+				b.jump("owner", "sunday")
+				b.discord.takeAdminLog()
+				for range 5 {
+					letSchedulerRun()
+				}
+				b.restart(t)
+				b.wantWeek(t, 2, "2027-01-03 00:00:00", database.PickedByRandom) // the rest of the bot goes on
+				got := slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool { return strings.Contains(line, "Rollover") })
+				if len(got) != 1 || !strings.Contains(got[0], tt.want) {
+					t.Errorf("admin log = %q, want one message with %q", got, tt.want)
+				}
+
+				b.discord.setFail(nil)
+				letSchedulerRun()
+				letSchedulerRun()
+				b.wantAdminLog(t, " "+tt.solved, ranksLine+"2 members got their rank.")
+				b.wantRoles(t, "user: Sapphire", "r: Ruby")
+			})
+		})
+	}
+}
+
+func TestRateLimitsAreWaitedFor(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		for i := range 12 {
+			b.member(t, fmt.Sprintf("m%d", i), 13_000)
+		}
+		b.skipRanksLine(t)
+		limited := map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset-After": "20"}
+		requests := 0
+		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPut {
+				return nil, nil
+			}
+			if requests++; requests%5 == 0 {
+				return fakeReply(r, http.StatusTooManyRequests, `{"message":"You are being rate limited.","retry_after":20,"global":false}`, limited), nil
+			}
+			return nil, nil
+		}
+		time.Sleep(4 * time.Minute)
+		synctest.Wait()
+		for i := range 12 {
+			b.wantRoles(t, fmt.Sprintf("m%d: Emerald", i))
+		}
+		b.wantAdminLog(t)
+	})
+}
+
+func TestRemovedMembersStayRemoved(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.players("owner", "add")
+		b.discord.mu.Lock()
+		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPut { // while the bot gives a role
+				b.discord.intercept = nil
+				if _, err := b.devPlayers.Remove(t.Context(), "g1"); err != nil {
+					t.Errorf("Remove: %v", err)
+				}
+				if err := b.store.DeleteParticipant(t.Context(), "user", "g1"); err != nil {
+					t.Errorf("DeleteParticipant: %v", err)
+				}
+			}
+			return nil, nil
+		}
+		b.discord.mu.Unlock()
+		letSchedulerRun()
+		letSchedulerRun()
+		wantNoTestPlayers(t, b)
+		b.wantRoles(t, "user:")
+		if members, err := b.store.MemberRanks(t.Context(), "g1"); err != nil || len(members) != 0 {
+			t.Errorf("MemberRanks() = %v, %v, want nobody", members, err)
+		}
+
+		if err := b.guildService.DeleteGuild(t.Context(), "g1"); err != nil {
+			t.Fatalf("DeleteGuild: %v", err)
+		}
+		if roles, err := b.store.RankRoles(t.Context(), "g1"); err != nil || len(roles) != 0 {
+			t.Errorf("RankRoles() after the bot left = %v, %v, want none", roles, err)
+		}
+		if _, err := b.store.MemberRank(t.Context(), "g1", "user"); !errors.Is(err, database.ErrNotFound) {
+			t.Errorf("MemberRank() after the bot left: %v, want ErrNotFound", err)
+		}
+	})
+}
+
+// A new role goes next to the ranks around it, wherever admins put those.
+func TestNewPositions(t *testing.T) {
+	role := func(id string, position int) *discordgo.Role { return &discordgo.Role{ID: id, Position: position} }
+	saved := map[int]*database.RankRole{}
+	existing := []*discordgo.Role{role("0", 0), role("2", 1), role("1", 2), role("other", 3), role("3", 4), role("bot", 5)}
+	for number := 1; number <= 3; number++ {
+		saved[number] = &database.RankRole{Rank: number, RoleID: fmt.Sprint(number), Placed: number != 2}
+	}
+	want := []rolePosition{{"1", 1}, {"other", 2}, {"2", 3}} // directly under rank 3
+	if diff := cmp.Diff(want, newPositions(existing, saved)); diff != "" {
+		t.Errorf("newPositions() (-want +got):\n%s", diff)
+	}
+	for _, role := range saved {
+		role.Placed = true
+	}
+	if got := newPositions(existing, saved); got != nil {
+		t.Errorf("newPositions() without a new role = %v, want nothing", got)
+	}
+}
