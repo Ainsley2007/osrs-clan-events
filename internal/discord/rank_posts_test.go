@@ -394,3 +394,22 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestQuarterBonusGivesARank(t *testing.T) {
+	runPaying(t, func(t *testing.T, b *devBot) {
+		letSchedulerRun()
+		for week := range 4 {
+			key := time.Date(2026, 11, 1+7*week, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+			payout := &database.PointPayout{GuildID: "g1", DiscordUserID: "user", Source: database.PointSourceBOTWMinimum, Amount: 1_000, Quarter: "2026-Q4", OnceKey: key}
+			if _, err := b.store.SavePointPayoutsOnce(t.Context(), "g1", payout.Source, key, []*database.PointPayout{payout}); err != nil {
+				t.Fatalf("SavePointPayoutsOnce: %v", err)
+			}
+		}
+		letSchedulerRun()
+		b.wantRankPosts(t)
+		b.jump("owner", "sunday")
+		letSchedulerRun()
+		b.wantRankPosts(t, emeraldPost("user", "Zezima")) // 4,000 and the bonus of 30,000
+		b.wantRoles(t, "user: Emerald")
+	})
+}
