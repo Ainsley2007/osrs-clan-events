@@ -17,7 +17,7 @@ import (
 	"osrs-events/internal/osrs"
 )
 
-// EventService starts and completes BOTW and SOTW events.
+// EventService starts BOTW and SOTW events.
 type EventService struct {
 	store           EventStore
 	snapshotService SnapshotManager
@@ -34,43 +34,6 @@ func NewEventService(store EventStore, snapshotService SnapshotManager, configPr
 }
 
 const recentEventsWeightWindow = 52 // 52 weeks in a year
-
-// StartEventResult describes a newly started event.
-type StartEventResult struct {
-	Event          *database.Event
-	MetricName     string
-	SnapshotResult *InitialSnapshotResult
-}
-
-// StartBOTW picks a boss and starts a Boss of the Week event.
-func (s *EventService) StartBOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
-	event, metricName, err := s.prepareBOTWEvent(ctx, guildID, startTime, "")
-	if err != nil {
-		return nil, err
-	}
-	return s.start(ctx, event, metricName, startTime)
-}
-
-// start saves a prepared event and takes its initial snapshots. If the
-// snapshots fail, the event is deactivated again, so a failed start does not
-// leave a running event behind.
-func (s *EventService) start(ctx context.Context, event *database.Event, metricName string, startTime time.Time) (*StartEventResult, error) {
-	if err := s.CreateEvent(ctx, event); err != nil {
-		return nil, fmt.Errorf("create event: %w", err)
-	}
-	snapshotResult, err := s.createSnapshotsIfStarted(ctx, event, startTime, metricName)
-	if err != nil {
-		if abortErr := s.store.DeactivateEvent(ctx, event.ID); abortErr != nil {
-			return nil, fmt.Errorf("%w (deactivating the new event also failed: %v)", err, abortErr)
-		}
-		return nil, err
-	}
-	return &StartEventResult{
-		Event:          event,
-		MetricName:     metricName,
-		SnapshotResult: snapshotResult,
-	}, nil
-}
 
 // ErrEventAlreadyRunning is returned when starting an event while one of
 // the same type is still active in the guild.
@@ -138,15 +101,6 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	return event, bossConfig.Name, nil
 }
 
-// StartSOTW picks a skill and starts a Skill of the Week event.
-func (s *EventService) StartSOTW(ctx context.Context, guildID string, startTime time.Time) (*StartEventResult, error) {
-	event, metricName, err := s.prepareSOTWEvent(ctx, guildID, startTime, "")
-	if err != nil {
-		return nil, err
-	}
-	return s.start(ctx, event, metricName, startTime)
-}
-
 // prepareSOTWEvent builds a SOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
 // An empty skillName draws a random skill.
 func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, startTime time.Time, skillName string) (*database.Event, string, error) {
@@ -200,19 +154,6 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 	return event, skillConfig.Name, nil
 }
 
-// createSnapshotsIfStarted creates initial snapshots when the event's start time is now or in the past.
-// During rollover the new event starts at the old event's end time, so this fires immediately.
-func (s *EventService) createSnapshotsIfStarted(ctx context.Context, event *database.Event, startTime time.Time, metricName string) (*InitialSnapshotResult, error) {
-	if startTime.UTC().After(clock.Now()) {
-		return nil, nil
-	}
-	result, err := s.snapshotService.CreateInitialSnapshotsWithResult(ctx, event.ID, event.GuildID, metricName)
-	if err != nil {
-		return nil, fmt.Errorf("create initial snapshots: %w", err)
-	}
-	return result, nil
-}
-
 // IsEventRunning reports whether the guild has an active event of the given type.
 func (s *EventService) IsEventRunning(ctx context.Context, guildID string, eventType database.EventType) (bool, error) {
 	event, err := s.store.ActiveEvent(ctx, guildID, eventType)
@@ -260,38 +201,6 @@ func (s *EventService) NextWeekNumber(ctx context.Context, guildID string, event
 	}
 
 	return maxWeek + 1, nil
-}
-
-// CompleteEvent takes final snapshots, awards points and ends the event.
-func (s *EventService) CompleteEvent(ctx context.Context, event *database.Event) error {
-	_, err := s.snapshotService.UpdateSnapshotsForEvent(ctx, event)
-	if err != nil {
-		return fmt.Errorf("update final snapshots: %w", err)
-	}
-
-	return s.CompleteEventWithoutSnapshotUpdate(ctx, event)
-}
-
-// CompleteEventWithoutSnapshotUpdate completes an event without updating snapshots (assumes they're already updated)
-func (s *EventService) CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error {
-	if err := s.snapshotService.CalculateAndAwardPoints(ctx, event); err != nil {
-		return fmt.Errorf("calculate points: %w", err)
-	}
-
-	if err := s.store.DeactivateEvent(ctx, event.ID); err != nil {
-		return fmt.Errorf("deactivate event: %w", err)
-	}
-
-	return nil
-}
-
-// AbortStartedEvent deactivates a freshly created event when a paired start fails.
-// It does not award points or update snapshots.
-func (s *EventService) AbortStartedEvent(ctx context.Context, event *database.Event) error {
-	if event == nil {
-		return nil
-	}
-	return s.store.DeactivateEvent(ctx, event.ID)
 }
 
 // PreparedRolloverEvent holds a validated but not-yet-persisted next-week event.

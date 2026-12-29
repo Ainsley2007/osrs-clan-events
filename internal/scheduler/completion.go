@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"errors"
 	"log"
 	"sort"
 	"strings"
@@ -21,12 +20,43 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 	for {
 		select {
 		case <-ticker.C():
+			ahead := clock.Ahead()
 			s.processEventCompletions(ctx)
+			s.settleQuarters(ctx)
 			s.processPendingEventStarts(ctx)
 			s.processPolls(ctx)
+			s.refreshAfterJump(ctx, ahead)
 		case <-ctx.Done():
 			log.Println("Completion checker stopped")
 			return
+		}
+	}
+}
+
+// refreshAfterJump updates the running events and their boards if the bot's
+// clock jumped, because the hourly update runs on the real time.
+func (s *Scheduler) refreshAfterJump(ctx context.Context, ahead time.Duration) {
+	if ahead == s.clockAhead {
+		return
+	}
+	s.clockAhead = ahead
+	s.updateActiveSnapshots(ctx)
+}
+
+// settleQuarters pays the bonuses of quarters whose last week is paid.
+func (s *Scheduler) settleQuarters(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	work, cancel := detached(ctx, time.Minute)
+	defer cancel()
+	guildIDs, err := s.points.SettleQuarters(work)
+	if err != nil {
+		log.Printf("Failed to settle quarters: %v", err)
+	}
+	for _, guildID := range guildIDs {
+		if err := s.leaderboards.UpdateQuarterLeaderboard(work, guildID); err != nil {
+			log.Printf("[Guild %s] Failed to update the quarter leaderboard: %v", guildID, err)
 		}
 	}
 }
@@ -166,21 +196,21 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 				oldEvent.ID, oldEvent.WeekNumber, oldEvent.StartTime.Format("2006-01-02 15:04"))
 
 			// Calculate and award points (do NOT start a new event)
-			if err := s.snapshots.CalculateAndAwardPoints(ctx, oldEvent); err != nil {
+			payout, err := s.points.PayWeek(ctx, oldEvent)
+			if err != nil {
 				log.Printf("  Failed to calculate points for stale event %d: %v", oldEvent.ID, err)
 				continue
 			}
 
-			// Update overall leaderboard
-			if err := s.leaderboards.UpdateOverallLeaderboard(ctx, oldEvent.GuildID, oldEvent.Type); err != nil {
-				log.Printf("  WARNING: Failed to update overall leaderboard: %v", err)
+			if err := s.leaderboards.UpdateQuarterLeaderboard(ctx, oldEvent.GuildID); err != nil {
+				log.Printf("  WARNING: Failed to update the quarter leaderboard: %v", err)
 			}
 
 			// Deactivate the event
 			if err := s.store.DeactivateEvent(ctx, oldEvent.ID); err != nil {
 				log.Printf("  Failed to deactivate stale event %d: %v", oldEvent.ID, err)
 			} else {
-				log.Printf("  Successfully completed stale event %d (points awarded, deactivated)", oldEvent.ID)
+				log.Printf("  Successfully completed stale event %d (%s)", oldEvent.ID, payout)
 			}
 		}
 	}
@@ -201,7 +231,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		s.votes.ClosePolls(shutdown, clock.Now(), s.pollResultWait)
 	}
 
-	ctx, cancel := detached(shutdown, 5*time.Minute)
+	ctx, cancel := detached(shutdown, competition.WeekChangeTimeout)
 	defer cancel()
 
 	var snapshotResult *competition.UpdateSnapshotsForEventsResult
@@ -230,14 +260,14 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		s.processMissingAccountNotifications(ctx, clock.Now(), snapshotResult)
 	}
 
-	decisions := classifyFailuresByGuild(snapshotResult)
+	decisions := competition.ClassifyFailuresByGuild(snapshotResult)
 
 	for guildID, guildEvents := range groupEventsByGuild(events) {
 		switch decisions[guildID] {
-		case guildSkipTransient:
+		case competition.FetchFailed:
 			log.Printf("[Guild %s] Deferring rollover: transient snapshot failures (429/5xx)", guildID)
 			continue
-		case guildSkipAll404:
+		case competition.FetchTooFewFound:
 			log.Printf("[Guild %s] Deferring rollover: too few successful hiscores fetches (likely API issue)", guildID)
 			continue
 		}
@@ -281,7 +311,8 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 
 	var completedEvents, newEvents []RolloverEvent
 	for i, event := range events {
-		if err := s.snapshots.CalculateAndAwardPoints(ctx, event); err != nil {
+		payout, err := s.points.PayWeek(ctx, event)
+		if err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to award points for event %d (%s): %v — aborting rollover", guildID, event.ID, event.Type, err)
 			return
 		}
@@ -300,6 +331,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 			EventType:  event.Type,
 			MetricName: event.MetricJSONID,
 			WeekNumber: event.WeekNumber,
+			Payout:     payout,
 		})
 		newEvents = append(newEvents, RolloverEvent{
 			EventType:  event.Type,
@@ -312,8 +344,8 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
 			log.Printf("[Guild %s] Failed to update weekly leaderboard for %s: %v", guildID, event.Type, err)
 		}
-		if err := s.leaderboards.UpdateOverallLeaderboard(ctx, event.GuildID, event.Type); err != nil {
-			log.Printf("[Guild %s] Failed to update overall leaderboard for %s: %v", guildID, event.Type, err)
+		if err := s.leaderboards.UpdateQuarterLeaderboard(ctx, event.GuildID); err != nil {
+			log.Printf("[Guild %s] Failed to update the quarter leaderboard: %v", guildID, err)
 		}
 		if guild != nil {
 			if err := s.categoryRenamer.RenameCategoryForEvent(ctx, guild, event.Type, prepared[i].Event); err != nil {
@@ -354,88 +386,6 @@ func (s *Scheduler) unresolvedMissingAccountRSNs(ctx context.Context, guildID st
 		rsns = append(rsns, notification.RSN)
 	}
 	return rsns
-}
-
-type guildRolloverDecision int
-
-const (
-	guildProceed guildRolloverDecision = iota
-	guildSkipTransient
-	guildSkipAll404
-)
-
-// minSuccessFraction is the minimum share of accounts that must fetch successfully
-// before rollover proceeds when some accounts returned 404. Below this threshold,
-// a handful of successes amid mass 404s is treated as a flaky API, not real renames.
-const minSuccessFraction = 0.5
-
-// classifyFailuresByGuild assigns a rollover decision to each guild based on its snapshot failures.
-// Guilds with transient errors (429/5xx/other non-404) are deferred for the entire tick.
-// Guilds where too few accounts fetched successfully (including all-404) are deferred.
-// Guilds with no failures, or 404s among a majority of successes, proceed to rollover.
-func classifyFailuresByGuild(result *competition.UpdateSnapshotsForEventsResult) map[string]guildRolloverDecision {
-	decisions := make(map[string]guildRolloverDecision)
-	if result == nil || len(result.FailedUpdates) == 0 {
-		return decisions
-	}
-
-	successCount := countUniqueAccountsByGuild(result.SuccessfulPairs)
-	notFoundCount := make(map[string]int)
-	seenNotFound := make(map[string]map[int64]struct{})
-
-	for _, failed := range result.FailedUpdates {
-		if decisions[failed.GuildID] == guildSkipTransient {
-			continue
-		}
-		var notFoundErr *osrs.PlayerNotFoundError
-		if !errors.As(failed.Error, &notFoundErr) {
-			decisions[failed.GuildID] = guildSkipTransient
-			continue
-		}
-		if failed.AccountID == 0 {
-			continue
-		}
-		if seenNotFound[failed.GuildID] == nil {
-			seenNotFound[failed.GuildID] = make(map[int64]struct{})
-		}
-		if _, ok := seenNotFound[failed.GuildID][failed.AccountID]; ok {
-			continue
-		}
-		seenNotFound[failed.GuildID][failed.AccountID] = struct{}{}
-		notFoundCount[failed.GuildID]++
-	}
-
-	for guildID, nf := range notFoundCount {
-		if decisions[guildID] == guildSkipTransient {
-			continue
-		}
-		sc := successCount[guildID]
-		total := sc + nf
-		if total == 0 || float64(sc)/float64(total) <= minSuccessFraction {
-			decisions[guildID] = guildSkipAll404
-		}
-	}
-
-	return decisions
-}
-
-func countUniqueAccountsByGuild(pairs []competition.SuccessfulAccountUpdate) map[string]int {
-	counts := make(map[string]int)
-	seen := make(map[string]map[int64]struct{})
-	for _, p := range pairs {
-		if p.AccountID == 0 {
-			continue
-		}
-		if seen[p.GuildID] == nil {
-			seen[p.GuildID] = make(map[int64]struct{})
-		}
-		if _, ok := seen[p.GuildID][p.AccountID]; ok {
-			continue
-		}
-		seen[p.GuildID][p.AccountID] = struct{}{}
-		counts[p.GuildID]++
-	}
-	return counts
 }
 
 func groupEventsByGuild(events []*database.Event) map[string][]*database.Event {

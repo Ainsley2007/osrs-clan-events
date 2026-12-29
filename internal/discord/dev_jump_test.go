@@ -18,6 +18,7 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 )
@@ -28,10 +29,13 @@ import (
 type pollDiscord struct {
 	mu       sync.Mutex
 	polls    []*fakePoll
-	replies  []string // what the admin sees
-	adminLog []string // embeds in the log channel
+	replies  []string                           // what the admin sees
+	embeds   map[string]*discordgo.MessageEmbed // by path, of edited messages
+	dms      int                                // direct message channels opened
+	adminLog []string                           // embeds in the log channel
 
-	setup *fakeServer // if set, answers for channels and messages the bot makes
+	setup  *fakeServer                                   // if set, answers for channels and messages the bot makes
+	rename func(r *http.Request) (*http.Response, error) // if set, answers renames
 }
 
 type fakePoll struct {
@@ -50,6 +54,9 @@ func (d *pollDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion)
+	if d.rename != nil && r.Method == http.MethodPatch && strings.HasPrefix(path, "/channels/category-") && !strings.Contains(path, "/messages/") {
+		return d.rename(r)
+	}
 	if d.setup != nil {
 		status, reply := d.setup.answer(r.Method, path, body)
 		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
@@ -78,6 +85,15 @@ func (d *pollDiscord) answer(method, path string, body []byte) string {
 		d.replies = append(d.replies, sent.Data.Content)
 	case strings.HasPrefix(path, "/webhooks/"):
 		d.replies = append(d.replies, sent.Content)
+	case path == "/users/@me/channels":
+		d.dms++
+	case strings.HasPrefix(path, "/users/"):
+		return fmt.Sprintf(`{"id":%q}`, strings.TrimPrefix(path, "/users/"))
+	case method == "PATCH" && len(sent.Embeds) > 0:
+		if d.embeds == nil {
+			d.embeds = map[string]*discordgo.MessageEmbed{}
+		}
+		d.embeds[path] = sent.Embeds[0]
 	case method == "POST" && path == "/channels/logs/messages":
 		for _, embed := range sent.Embeds {
 			d.adminLog = append(d.adminLog, embed.Title+" "+embed.Description)
@@ -134,12 +150,41 @@ func (fakeMetrics) FetchOSRSConfig(context.Context) (*firebase.OSRSConfig, error
 }
 
 // fakeHiscores ranks everyone in everything. onFetch, if set, runs once.
-type fakeHiscores struct{ onFetch func() }
+type fakeHiscores struct {
+	onFetch func()
+	mu      sync.Mutex
+	asked   map[string]bool // RSNs
 
-func (h *fakeHiscores) PlayerStats(_ context.Context, rsn string) (*osrs.PlayerStats, error) {
+	limiter *osrs.RateLimiter // if set, every request waits for it
+	delay   time.Duration     // how long a request takes
+	errs    map[string]error  // by RSN
+	calls   []string          // RSNs
+}
+
+func (h *fakeHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error) {
 	if run := h.onFetch; run != nil {
 		h.onFetch = nil
 		run()
+	}
+	if h.limiter != nil {
+		if err := h.limiter.Wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	select {
+	case <-time.After(h.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.asked == nil {
+		h.asked = map[string]bool{}
+	}
+	h.asked[rsn] = true
+	h.calls = append(h.calls, rsn)
+	if err := h.errs[rsn]; err != nil {
+		return nil, err
 	}
 	stats := &osrs.PlayerStats{Name: rsn}
 	for _, name := range []string{"Vorkath", "Zulrah", "Hydra"} {
@@ -159,6 +204,9 @@ type devBot struct {
 	hiscores *fakeHiscores
 	clock    string // file with the saved jump
 	stop     func()
+
+	pointsStart time.Time
+	metrics     competition.OSRSConfigProvider // fakeMetrics if nil
 }
 
 // runDevBot runs test in a bubble where time passes instantly, from Wednesday
@@ -203,20 +251,30 @@ func (b *devBot) start(t *testing.T) {
 	session.Client = &http.Client{Transport: b.discord}
 	session.State.User = &discordgo.User{ID: "bot"}
 
-	snapshots := competition.NewSnapshotService(b.store, b.hiscores)
-	board := newEventBoard(b.store, session)
+	if b.metrics == nil {
+		b.metrics = fakeMetrics{}
+	}
+	snapshots := competition.NewSnapshotService(b.store, hiscoresFor(true, b.hiscores, b.metrics))
+	points := competition.NewPointsService(b.store, b.pointsStart)
+	board := newEventBoard(b.store, points, session)
+	running, stopRunning := context.WithCancel(context.Background())
 	b.Bot = &Bot{
+		running:            running,
+		stopRunning:        stopRunning,
+		pbBoard:            newPBBoard(b.store, session),
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
-		eventService:       competition.NewEventService(b.store, snapshots, fakeMetrics{}),
-		voteService:        competition.NewVoteService(b.store, fakeMetrics{}, &voteBoard{session}),
+		eventService:       competition.NewEventService(b.store, snapshots, b.metrics),
+		voteService:        competition.NewVoteService(b.store, b.metrics, &voteBoard{session}),
 		snapshotService:    snapshots,
+		pointsService:      points,
 		leaderboardService: board,
 		initializerService: newGuildInitializer(session, b.store, board, newPBBoard(b.store, session)),
 		notifier:           NewSessionNotifier(session),
 		initInProgress:     make(map[string]bool),
 	}
+	b.devPlayers = devplayers.NewService(competition.NewAccountService(b.store, snapshots, board), b.store)
 	b.setupCommands()
 	sched := b.Scheduler(b.store)
 	sched.Start(t.Context())
@@ -225,15 +283,20 @@ func (b *devBot) start(t *testing.T) {
 
 // command runs a slash command to the end and returns the last reply.
 func (b *devBot) command(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) string {
+	b.beginCommand(user, name, options...)
+	b.wg.Wait()
+	b.discord.mu.Lock()
+	defer b.discord.mu.Unlock()
+	return b.discord.replies[len(b.discord.replies)-1]
+}
+
+// beginCommand does not wait for the part of the command that runs in the background.
+func (b *devBot) beginCommand(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) {
 	b.handlers[name].Handler(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
 		Member: &discordgo.Member{User: &discordgo.User{ID: user}},
 		Data:   discordgo.ApplicationCommandInteractionData{Name: name, Options: options},
 	}})
-	b.wg.Wait()
-	b.discord.mu.Lock()
-	defer b.discord.mu.Unlock()
-	return b.discord.replies[len(b.discord.replies)-1]
 }
 
 func (b *devBot) jump(user, day string) string {
@@ -277,7 +340,7 @@ func wantContains(t *testing.T, what, got string, wants ...string) {
 
 func TestDevJumpPlaysAWholeRound(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		wantContains(t, "/start reply", b.command("owner", "start"), "started")
+		wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
 		first := map[database.EventType]string{
 			database.EventTypeBOTW: b.event(t, database.EventTypeBOTW).MetricJSONID,
 			database.EventTypeSOTW: b.event(t, database.EventTypeSOTW).MetricJSONID,
@@ -397,10 +460,21 @@ func TestDevJumpIsAdminOnly(t *testing.T) {
 	})
 }
 
-func TestNoDevJumpOutsideDevMode(t *testing.T) {
-	b := &Bot{}
-	b.setupCommands()
-	if _, ok := b.handlers["dev-jump"]; ok {
-		t.Error("/dev-jump exists outside dev mode")
+func TestNoDevCommandsOutsideDevMode(t *testing.T) {
+	for _, devClock := range []*clock.Jumper{nil, clock.NewJumper(filepath.Join(t.TempDir(), "clock"))} {
+		b, err := New("token", newBoardStore(t), nil, nil, nil, devClock, time.Time{})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		for _, name := range []string{"dev-jump", "dev-players"} {
+			if _, ok := b.handlers[name]; ok != (devClock != nil) {
+				t.Errorf("/%s exists = %v with dev mode = %v", name, ok, devClock != nil)
+			}
+		}
+	}
+
+	real := &fakeHiscores{}
+	if got := hiscoresFor(false, real, fakeMetrics{}); got != competition.Hiscores(real) {
+		t.Errorf("outside dev mode the bot asks %T, want only the real hiscores", got)
 	}
 }

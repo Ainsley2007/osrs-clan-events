@@ -194,6 +194,26 @@ func (s *SQLiteStore) init() error {
 			metric_json_id TEXT NOT NULL,
 			PRIMARY KEY (guild_id, type)
 		);`,
+		`CREATE TABLE IF NOT EXISTS point_payouts (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			source TEXT NOT NULL,
+			amount INTEGER NOT NULL,
+			quarter TEXT NOT NULL,
+			once_key TEXT,
+			reason TEXT NOT NULL,
+			paid_at DATETIME NOT NULL,
+			UNIQUE (guild_id, discord_user_id, source, once_key)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_point_payouts_quarter
+			ON point_payouts(guild_id, quarter);`,
+		`CREATE TABLE IF NOT EXISTS settled_quarters (
+			guild_id TEXT NOT NULL,
+			quarter TEXT NOT NULL,
+			settled_at DATETIME NOT NULL,
+			PRIMARY KEY (guild_id, quarter)
+		);`,
 	}
 
 	for _, query := range queries {

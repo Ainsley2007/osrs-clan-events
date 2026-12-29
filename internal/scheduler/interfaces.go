@@ -34,9 +34,14 @@ type Events interface {
 type Snapshots interface {
 	UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*competition.UpdateSnapshotsForEventsResult, error)
 	CreateInitialSnapshots(ctx context.Context, eventID int64, guildID, metricName string) (int, error)
-	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
 	ValidateRolloverCommitReadiness(ctx context.Context, expiringEvents []*database.Event, guildID string) error
 	DeactivateLongMissingAccounts(ctx context.Context, guildIDs []string, now time.Time) ([]competition.DeactivatedAccount, error)
+}
+
+// Points is the part of competition.PointsService the scheduler uses.
+type Points interface {
+	PayWeek(ctx context.Context, event *database.Event) (competition.WeekPayout, error)
+	SettleQuarters(ctx context.Context) (guildIDs []string, err error)
 }
 
 // Votes is the part of competition.VoteService the scheduler uses.
@@ -45,11 +50,11 @@ type Votes interface {
 	ClosePolls(ctx context.Context, now time.Time, wait time.Duration)
 }
 
-// LeaderboardUpdater redraws the BOTW and SOTW leaderboards; package discord
-// implements it.
+// LeaderboardUpdater redraws the weekly BOTW and SOTW leaderboards and the one
+// of the quarter; package discord implements it.
 type LeaderboardUpdater interface {
 	UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
-	UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
+	UpdateQuarterLeaderboard(ctx context.Context, guildID string) error
 }
 
 // CategoryRenamer renames a guild's event categories; package discord

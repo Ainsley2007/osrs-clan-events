@@ -61,13 +61,6 @@ func (s *SQLiteStore) AccountsByDiscordID(ctx context.Context, discordUserID str
 	return accounts, rows.Err()
 }
 
-// CountActiveAccountsByDiscordID returns how many active accounts a Discord user has linked.
-func (s *SQLiteStore) CountActiveAccountsByDiscordID(ctx context.Context, discordUserID string) (int, error) {
-	var count int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts WHERE discord_user_id = ? AND is_active = 1`, discordUserID).Scan(&count)
-	return count, err
-}
-
 // AccountsByGuild returns the active accounts of a guild's participants.
 func (s *SQLiteStore) AccountsByGuild(ctx context.Context, guildID string) ([]*Account, error) {
 	query := `SELECT DISTINCT a.id, a.rsn, a.discord_user_id, a.error_count, a.is_active 

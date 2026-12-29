@@ -63,7 +63,7 @@ func TestStopCancelsRefreshAndWaits(t *testing.T) {
 		mockCompletionSnapshots: &mockCompletionSnapshots{},
 		started:                 make(chan struct{}),
 	}
-	s := NewWithClock(store, &mockCompletionEvents{}, snapshot, noopVotes{},
+	s := NewWithClock(store, &mockCompletionEvents{}, snapshot, snapshot, noopVotes{},
 		&mockCompletionLeaderboards{}, &mockCompletionCategoryRenamer{}, nil, realClock{})
 
 	s.Start(t.Context())

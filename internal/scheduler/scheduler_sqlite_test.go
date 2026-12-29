@@ -42,10 +42,11 @@ func (vorkathOnlyConfig) FetchOSRSConfig(context.Context) (*firebase.OSRSConfig,
 
 // recordingDiscord records what the scheduler asked Discord to do.
 type recordingDiscord struct {
-	weekly, overall []string // "guild/type"
-	renamed         []string // "guild/type"
-	rolloverLogs    []rolloverLog
-	dms             []string // RSNs
+	weekly       []string // "guild/type"
+	quarter      []string // guild
+	renamed      []string // "guild/type"
+	rolloverLogs []rolloverLog
+	dms          []string // RSNs
 }
 
 type rolloverLog struct {
@@ -59,8 +60,8 @@ func (r *recordingDiscord) UpdateWeeklyLeaderboard(_ context.Context, guildID st
 	return nil
 }
 
-func (r *recordingDiscord) UpdateOverallLeaderboard(_ context.Context, guildID string, t database.EventType) error {
-	r.overall = append(r.overall, guildID+"/"+string(t))
+func (r *recordingDiscord) UpdateQuarterLeaderboard(_ context.Context, guildID string) error {
+	r.quarter = append(r.quarter, guildID)
 	return nil
 }
 
@@ -111,11 +112,12 @@ func newE2E(t *testing.T, hiscores fakeHiscores, rsns ...string) (*e2e, map[stri
 		accounts[rsn] = acc
 	}
 	snapshots := competition.NewSnapshotService(store, hiscores)
+	points := competition.NewPointsService(store, time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC))
 	events := competition.NewEventService(store, snapshots, vorkathOnlyConfig{})
 	discord := &recordingDiscord{}
 	polls := &fakePolls{votes: map[string][]int{}}
 	votes := competition.NewVoteService(store, vorkathOnlyConfig{}, polls)
-	s := New(store, events, snapshots, votes, discord, discord, discord)
+	s := New(store, events, snapshots, points, votes, discord, discord, discord)
 	s.pollResultWait = 0
 	return &e2e{store, discord, polls, votes, s}, accounts
 }
@@ -153,14 +155,14 @@ func (e *e2e) values(t *testing.T, eventID, accountID int64) []int64 {
 	return []int64{snap.StartValue, snap.CurrentValue}
 }
 
-// participantPoints returns a participant's BOTW points.
-func (e *e2e) participantPoints(t *testing.T, rsn string) int {
+// totalPoints returns a member's points over all quarters.
+func (e *e2e) totalPoints(t *testing.T, rsn string) int {
 	t.Helper()
-	p, err := e.store.Participant(t.Context(), "user-"+rsn, "g1")
+	total, err := e.store.TotalPoints(t.Context(), "g1", "user-"+rsn)
 	if err != nil {
-		t.Fatalf("Participant(%s): %v", rsn, err)
+		t.Fatalf("TotalPoints(%s): %v", rsn, err)
 	}
-	return p.TotalPointsBOTW
+	return total
 }
 
 // captureLog sends the standard logger's output to a buffer for the test.
@@ -184,11 +186,11 @@ func TestRolloverEndToEnd(t *testing.T) {
 
 	e.s.processEventCompletions(ctx)
 
-	// Final values are refreshed before points: Active gained 70 KC (70
-	// points), Casual 10 KC (below the 50 KC threshold).
-	for rsn, want := range map[string]int{"Active": 70, "Casual": 0, "Renamed": 0} {
-		if got := e.participantPoints(t, rsn); got != want {
-			t.Errorf("%s BOTW points = %d, want %d", rsn, got, want)
+	// Final values are refreshed before points: Active gained 70 KC
+	// (minimum and first place), Casual 10 KC (below the 50 KC threshold).
+	for rsn, want := range map[string]int{"Active": 8000, "Casual": 0, "Renamed": 0} {
+		if got := e.totalPoints(t, rsn); got != want {
+			t.Errorf("%s points = %d, want %d", rsn, got, want)
 		}
 	}
 	if got, err := e.store.Event(ctx, old.ID); err != nil || got.IsActive {
@@ -211,7 +213,8 @@ func TestRolloverEndToEnd(t *testing.T) {
 
 	wantLog := []rolloverLog{{
 		channelID: "logs",
-		completed: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1}},
+		completed: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1,
+			Payout: competition.WeekPayout{Members: 1, Start: time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC)}}},
 		next: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 2,
 			PickedBy: database.PickedByRandom, PickNote: "no poll was posted"}},
 		unresolvedRSNs: []string{"Renamed"},
@@ -222,8 +225,11 @@ func TestRolloverEndToEnd(t *testing.T) {
 	if diff := cmp.Diff([]string{"Renamed"}, e.discord.dms); diff != "" {
 		t.Errorf("missing account DMs mismatch (-want +got):\n%s", diff)
 	}
+	if diff := cmp.Diff([]string{"g1"}, e.discord.quarter); diff != "" {
+		t.Errorf("quarter leaderboard updates mismatch (-want +got):\n%s", diff)
+	}
 	want := []string{"g1/botw"}
-	for name, got := range map[string][]string{"weekly": e.discord.weekly, "overall": e.discord.overall, "renamed": e.discord.renamed} {
+	for name, got := range map[string][]string{"weekly": e.discord.weekly, "renamed": e.discord.renamed} {
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("%s updates mismatch (-want +got):\n%s", name, diff)
 		}
@@ -329,7 +335,7 @@ func TestCleanupStaleActiveEventsCompletesAllButNewest(t *testing.T) {
 		t.Errorf("deactivated events mismatch (-want +got):\n%s", diff)
 	}
 	if snapshots.calcCount != 2 {
-		t.Errorf("CalculateAndAwardPoints calls = %d, want 2", snapshots.calcCount)
+		t.Errorf("PayWeek calls = %d, want 2", snapshots.calcCount)
 	}
 }
 

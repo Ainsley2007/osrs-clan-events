@@ -3,6 +3,7 @@ package scheduler
 import (
 	"errors"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 )
 
@@ -11,8 +12,9 @@ type RolloverEvent struct {
 	EventType  database.EventType
 	MetricName string
 	WeekNumber int
-	PickedBy   database.PickedBy // how a started competition's metric was chosen
-	PickNote   string            // for admins: why it is not the voted or forced one
+	Payout     competition.WeekPayout // of a completed competition
+	PickedBy   database.PickedBy      // how a started competition's metric was chosen
+	PickNote   string                 // for admins: why it is not the voted or forced one
 }
 
 // ErrDMUnreachable is wrapped by Notifier.SendAccountNotFoundDM when the user

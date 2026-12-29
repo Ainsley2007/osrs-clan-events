@@ -50,7 +50,7 @@ The bot had grown a wide public `Bot` API, handlers calling `database.Store` dir
 - Use `requireAdmin` / `interactionActor` for guild command safety.
 - Use `goSafe` for deferred/async handler work so panics are logged.
 - Prefer `RefreshLeaderboards` for command/rollover paths that change overall totals.
-- Hourly snapshot job updates **weekly** boards only (`UpdateWeeklyLeaderboard`); overall boards update on point awards (rollover, `/stop`, `/addpoints`).
+- Hourly snapshot job updates **weekly** boards only (`UpdateWeeklyLeaderboard`); overall boards update on point awards (rollover, `/addpoints`).
 
 ### Config
 
@@ -59,9 +59,9 @@ The bot had grown a wide public `Bot` API, handlers calling `database.Store` dir
 
 ### Partial /start failure
 
-If BOTW starts but SOTW fails, call `EventService.AbortStartedEvent` on the BOTW row and `AbortActiveEventIfPresent` for `sotw` in case SOTW was persisted before snapshot seeding failed.
+There is none: `EventService.StartWeek` looks up every account first and then saves both events with their start values in one transaction. It uses the rule of the week change for accounts that fail (`ClassifyFailuresByGuild`).
 
-Pre-check `/start` with `ActiveEvents` (any `is_active` row), not `IsEventRunning` (end time in the future), so expired-but-active competitions still block until `/stop` or rollover.
+`StartWeek` checks with `ActiveEvents` (any `is_active` row), not `IsEventRunning` (end time in the future), so expired-but-active competitions still block until the rollover.
 
 ## Key files
 

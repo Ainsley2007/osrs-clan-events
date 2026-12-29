@@ -66,6 +66,20 @@ const (
 	MetricPollFailed MetricPollStatus = "failed" // never posted, or its votes can't be read
 )
 
+// PointSource is what a member got points for. Its values are stored in the
+// point_payouts.source column, so they must never change.
+type PointSource string
+
+// Point sources.
+const (
+	PointSourceBOTWMinimum PointSource = "botw_minimum"
+	PointSourceBOTWTop3    PointSource = "botw_top3"
+	PointSourceSOTWMinimum PointSource = "sotw_minimum"
+	PointSourceSOTWTop3    PointSource = "sotw_top3"
+	PointSourceQuarterTop3 PointSource = "quarter_top3"
+	PointSourceCorrection  PointSource = "correction"
+)
+
 // PBSubmissionStatus is where a PB submission is in review. Its values are
 // stored in the pb_submissions.status column, so they must never change.
 type PBSubmissionStatus string
@@ -99,7 +113,8 @@ type Guild struct {
 	IntervalTime           string
 }
 
-// Participant is a Discord member's running BOTW and SOTW point totals in one guild.
+// Participant is a Discord member who takes part in a guild's competitions. The
+// totals are from before point payouts were stored and no longer change.
 type Participant struct {
 	DiscordUserID   string
 	GuildID         string
@@ -177,6 +192,12 @@ type SnapshotWithAccount struct {
 	Account  *Account
 }
 
+// EventWithSnapshots is a new event with the snapshots it starts with.
+type EventWithSnapshots struct {
+	Event     *Event
+	Snapshots []*Snapshot
+}
+
 // MissingAccountNotification tracks an account whose hiscore lookups keep
 // failing, and whether its owner has been sent a DM about it.
 type MissingAccountNotification struct {
@@ -247,10 +268,30 @@ type PBLeaderboardMessage struct {
 	UpdatedAt time.Time
 }
 
-// ParticipantPointUpdate is a points delta to add to a participant's totals.
-type ParticipantPointUpdate struct {
-	DiscordUserID string
+// PointPayout is one row of points given to a member. A member's total and the
+// leaderboard of a quarter are the sums of these rows.
+type PointPayout struct {
 	GuildID       string
-	BOTWPoints    int
-	SOTWPoints    int
+	DiscordUserID string
+	Source        PointSource
+	Amount        int
+	Quarter       string // such as "2027-Q1"
+	// OnceKey is what the source pays only once per member, such as the first
+	// day of a week. Empty if the source can pay any number of times.
+	OnceKey string
+	Reason  string
+	PaidAt  time.Time
+}
+
+// GuildQuarter is a quarter in a guild.
+type GuildQuarter struct {
+	GuildID string
+	Quarter string
+}
+
+// QuarterScore is a member's result in one quarter.
+type QuarterScore struct {
+	DiscordUserID string
+	Points        int
+	JoinedWeeks   int
 }

@@ -16,10 +16,10 @@ type voteBoard struct {
 	session *discordgo.Session
 }
 
-// pollRequestOptions bound every poll request by ctx. discordgo's own retries
-// are off: they ignore ctx, and a retried post could create a second poll. The
-// vote service retries instead.
-func pollRequestOptions(ctx context.Context) []discordgo.RequestOption {
+// boundedRequestOptions bound a request by ctx. discordgo's own retries are
+// off: they ignore ctx, and a retried post could create a second poll. The vote
+// service retries instead.
+func boundedRequestOptions(ctx context.Context) []discordgo.RequestOption {
 	return []discordgo.RequestOption{
 		discordgo.WithContext(ctx),
 		discordgo.WithRestRetries(0),
@@ -36,7 +36,7 @@ func (b *voteBoard) PostPoll(ctx context.Context, channelID, question string, an
 	for _, answer := range answers {
 		poll.Answers = append(poll.Answers, discordgo.PollAnswer{Media: &discordgo.PollMedia{Text: truncateRunes(answer, maxPollAnswerLen)}})
 	}
-	msg, err := b.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{Poll: poll}, pollRequestOptions(ctx)...)
+	msg, err := b.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{Poll: poll}, boundedRequestOptions(ctx)...)
 	if err != nil {
 		return "", err
 	}
@@ -53,7 +53,7 @@ func truncateRunes(s string, n int) string {
 }
 
 func (b *voteBoard) FindPoll(ctx context.Context, channelID, question string) (string, error) {
-	msgs, err := b.session.ChannelMessages(channelID, 100, "", "", "", pollRequestOptions(ctx)...)
+	msgs, err := b.session.ChannelMessages(channelID, 100, "", "", "", boundedRequestOptions(ctx)...)
 	if err != nil {
 		return "", err
 	}
@@ -66,7 +66,7 @@ func (b *voteBoard) FindPoll(ctx context.Context, channelID, question string) (s
 }
 
 func (b *voteBoard) Poll(ctx context.Context, channelID, messageID string) (*competition.PollState, error) {
-	msg, err := b.session.ChannelMessage(channelID, messageID, pollRequestOptions(ctx)...)
+	msg, err := b.session.ChannelMessage(channelID, messageID, boundedRequestOptions(ctx)...)
 	if isGoneErr(err) {
 		return nil, competition.ErrPollGone
 	}
@@ -100,7 +100,7 @@ func pollState(poll *discordgo.Poll) *competition.PollState {
 func (b *voteBoard) EndPoll(ctx context.Context, channelID, messageID string) error {
 	// Session.PollExpire takes no request options, so it can't be bounded by ctx.
 	endpoint := discordgo.EndpointPollExpire(channelID, messageID)
-	_, err := b.session.RequestWithBucketID("POST", endpoint, nil, endpoint, pollRequestOptions(ctx)...)
+	_, err := b.session.RequestWithBucketID("POST", endpoint, nil, endpoint, boundedRequestOptions(ctx)...)
 	return err
 }
 

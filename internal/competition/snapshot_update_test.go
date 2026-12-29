@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
@@ -21,7 +20,6 @@ type memSnapshotStore struct {
 	guildAccounts   map[string][]int64
 	snapshots       map[int64]*database.Snapshot // by snapshot ID
 	nextSnapshotID  int64
-	pointUpdates    []*database.ParticipantPointUpdate
 	snapshotsErr    error // returned by SnapshotsByEvent
 	createErr       error // returned by CreateSnapshot
 	unresolvedNotes map[string][]*database.MissingAccountNotification
@@ -95,11 +93,6 @@ func (m *memSnapshotStore) SnapshotsWithAccounts(_ context.Context, eventID int6
 		}
 	}
 	return out, nil
-}
-
-func (m *memSnapshotStore) UpdateParticipantPoints(_ context.Context, updates []*database.ParticipantPointUpdate) error {
-	m.pointUpdates = append(m.pointUpdates, updates...)
-	return nil
 }
 
 func (m *memSnapshotStore) UnresolvedMissingAccountNotificationsByGuild(_ context.Context, guildID string) ([]*database.MissingAccountNotification, error) {
@@ -280,65 +273,5 @@ func TestUpdateSnapshotsForEventsWithResultStoreError(t *testing.T) {
 	_, err := svc.UpdateSnapshotsForEventsWithResult(t.Context(), []*database.Event{vorkathEvent})
 	if !errors.Is(err, store.createErr) {
 		t.Errorf("UpdateSnapshotsForEventsWithResult() error = %v, want %v", err, store.createErr)
-	}
-}
-
-func TestCalculateAndAwardPoints(t *testing.T) {
-	tests := []struct {
-		name  string
-		event *database.Event
-		// snapshots as account ID -> start, current
-		snapshots map[int64][2]int64
-		want      []*database.ParticipantPointUpdate
-	}{
-		{
-			name:      "botw_points_per_kc",
-			event:     &database.Event{ID: 1, GuildID: "g1", Type: database.EventTypeBOTW, PointsPerKC: 2, ThresholdKC: 5},
-			snapshots: map[int64][2]int64{1: {100, 130}},
-			want:      []*database.ParticipantPointUpdate{{DiscordUserID: "u1", GuildID: "g1", BOTWPoints: 60}},
-		},
-		{
-			name:      "sotw_points_per_xp",
-			event:     &database.Event{ID: 1, GuildID: "g1", Type: database.EventTypeSOTW, PointsPerXP: 0.001, XPThreshold: 1000},
-			snapshots: map[int64][2]int64{1: {0, 250000}},
-			want:      []*database.ParticipantPointUpdate{{DiscordUserID: "u1", GuildID: "g1", SOTWPoints: 250}},
-		},
-		{
-			name:      "below_threshold_gets_nothing",
-			event:     &database.Event{ID: 1, GuildID: "g1", Type: database.EventTypeBOTW, PointsPerKC: 2, ThresholdKC: 5},
-			snapshots: map[int64][2]int64{1: {100, 104}},
-			want:      nil,
-		},
-		{
-			name:  "accounts_of_one_member_are_summed",
-			event: &database.Event{ID: 1, GuildID: "g1", Type: database.EventTypeBOTW, PointsPerKC: 1, ThresholdKC: 5},
-			// accounts 1 and 2 both belong to u1: 3 + 3 KC passes the threshold together
-			snapshots: map[int64][2]int64{1: {0, 3}, 2: {0, 3}},
-			want:      []*database.ParticipantPointUpdate{{DiscordUserID: "u1", GuildID: "g1", BOTWPoints: 6}},
-		},
-		{
-			name:      "negative_gain_counts_as_zero",
-			event:     &database.Event{ID: 1, GuildID: "g1", Type: database.EventTypeBOTW, PointsPerKC: 1, ThresholdKC: 1},
-			snapshots: map[int64][2]int64{1: {50, 10}, 2: {0, 4}},
-			want:      []*database.ParticipantPointUpdate{{DiscordUserID: "u1", GuildID: "g1", BOTWPoints: 4}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			store := newMemSnapshotStore()
-			store.addAccount("g1", 1, "main", "u1")
-			store.addAccount("g1", 2, "alt", "u1")
-			for accountID, v := range tt.snapshots {
-				store.addSnapshot(tt.event.ID, accountID, v[0], v[1])
-			}
-			svc := NewSnapshotService(store, nil)
-
-			if err := svc.CalculateAndAwardPoints(t.Context(), tt.event); err != nil {
-				t.Fatalf("CalculateAndAwardPoints() error = %v", err)
-			}
-			if diff := cmp.Diff(tt.want, store.pointUpdates, cmpopts.EquateEmpty()); diff != "" {
-				t.Errorf("CalculateAndAwardPoints() point updates mismatch (-want +got):\n%s", diff)
-			}
-		})
 	}
 }

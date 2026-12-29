@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"osrs-events/internal/competition"
-	"osrs-events/internal/database"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -15,7 +14,7 @@ func (b *Bot) addPointsCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:                     "addpoints",
-			Description:              "Add BOTW or SOTW total points to a participant (admin only)",
+			Description:              "Add points to a participant (admin only)",
 			DefaultMemberPermissions: ptr(int64(discordgo.PermissionAdministrator)),
 			Options: []*discordgo.ApplicationCommandOption{
 				{
@@ -23,16 +22,6 @@ func (b *Bot) addPointsCommand() Command {
 					Name:        "user",
 					Description: "The user to add points to",
 					Required:    true,
-				},
-				{
-					Type:        discordgo.ApplicationCommandOptionString,
-					Name:        "type",
-					Description: "BOTW or SOTW",
-					Required:    true,
-					Choices: []*discordgo.ApplicationCommandOptionChoice{
-						{Name: "BOTW", Value: string(database.EventTypeBOTW)},
-						{Name: "SOTW", Value: string(database.EventTypeSOTW)},
-					},
 				},
 				{
 					Type:        discordgo.ApplicationCommandOptionInteger,
@@ -58,26 +47,23 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 
 	data := i.ApplicationCommandData()
 	var targetUserID string
-	var eventType database.EventType
 	var amount int
 	for _, opt := range data.Options {
 		switch opt.Name {
 		case "user":
 			targetUserID = opt.UserValue(s).ID
-		case "type":
-			eventType = database.EventType(opt.StringValue())
 		case "amount":
 			amount = int(opt.IntValue())
 		}
 	}
-	if targetUserID == "" || eventType == "" {
-		respondError(s, i.Interaction, errors.New("user and type are required"))
+	if targetUserID == "" {
+		respondError(s, i.Interaction, errors.New("user is required"))
 		return
 	}
 
 	ctx, cancel := cmdContext()
 	defer cancel()
-	err := b.participantService.AddPoints(ctx, i.GuildID, targetUserID, eventType, amount)
+	err := b.pointsService.AddCorrection(ctx, i.GuildID, targetUserID, actor.ID, amount)
 	if err != nil {
 		if errors.Is(err, competition.ErrParticipantNotFound) {
 			respondError(s, i.Interaction, errors.New("that user is not a participant in this server"))
@@ -87,15 +73,11 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 		return
 	}
 
-	label := "BOTW"
-	if eventType == database.EventTypeSOTW {
-		label = "SOTW"
-	}
-	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s %s points to <@%s>.", formatPoints(int64(amount)), label, targetUserID))
+	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s points to <@%s>.", formatPoints(int64(amount)), targetUserID))
 
 	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
 
-	logMsg := fmt.Sprintf("➕ <@%s> added %s %s points to <@%s>.", actor.ID, formatPoints(int64(amount)), label, targetUserID)
+	logMsg := fmt.Sprintf("➕ <@%s> added %s points to <@%s>.", actor.ID, formatPoints(int64(amount)), targetUserID)
 	b.logAction(ctx, i.GuildID, logMsg)
 }
 

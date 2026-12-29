@@ -19,8 +19,7 @@ type Hiscores interface {
 	PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error)
 }
 
-// SnapshotService records accounts' KC and XP from the OSRS hiscores and
-// awards points when events end.
+// SnapshotService records accounts' KC and XP from the OSRS hiscores.
 type SnapshotService struct {
 	store    SnapshotStore
 	hiscores Hiscores
@@ -155,15 +154,6 @@ func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events 
 	return nil
 }
 
-// fetchMetricValueForEvent fetches rsn's hiscores and returns the event's metric.
-func (s *SnapshotService) fetchMetricValueForEvent(ctx context.Context, rsn string, event *database.Event) (int64, error) {
-	stats, err := s.hiscores.PlayerStats(ctx, rsn)
-	if err != nil {
-		return 0, err
-	}
-	return s.extractMetricValueFromStats(stats, event)
-}
-
 // FailedAccountUpdate is an account whose hiscores could not be fetched.
 type FailedAccountUpdate struct {
 	AccountID     int64
@@ -201,52 +191,6 @@ type SuccessfulAccountUpdate struct {
 	GuildID       string
 }
 
-// CountSnapshotsForEvent returns how many snapshots an event has.
-func (s *SnapshotService) CountSnapshotsForEvent(ctx context.Context, eventID int64) (int, error) {
-	snapshots, err := s.store.SnapshotsWithAccounts(ctx, eventID)
-	if err != nil {
-		return 0, err
-	}
-	return len(snapshots), nil
-}
-
-// UpdateSnapshotsForEvent refreshes every snapshot of an event and returns
-// the accounts that failed.
-func (s *SnapshotService) UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error) {
-	snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
-	if err != nil {
-		return nil, fmt.Errorf("get snapshots: %w", err)
-	}
-
-	var failedUpdates []FailedAccountUpdate
-
-	for _, snapshot := range snapshots {
-		account, err := s.store.Account(ctx, snapshot.AccountID)
-		if err != nil {
-			log.Printf("Skipping snapshot update for account %d in event %d: load account: %v", snapshot.AccountID, event.ID, err)
-			continue
-		}
-
-		currentValue, err := s.fetchMetricValueForEvent(ctx, account.RSN, event)
-		if err != nil {
-			failedUpdates = append(failedUpdates, FailedAccountUpdate{
-				AccountID:     account.ID,
-				DiscordUserID: account.DiscordUserID,
-				RSN:           account.RSN,
-				GuildID:       event.GuildID,
-				Error:         err,
-			})
-			continue
-		}
-
-		if err := s.store.UpdateSnapshotCurrentValue(ctx, snapshot.ID, currentValue); err != nil {
-			return failedUpdates, fmt.Errorf("update snapshot for account %d: %w", account.ID, err)
-		}
-	}
-
-	return failedUpdates, nil
-}
-
 // snapData pairs an event with an existing snapshot (or nil if a new snapshot should be created).
 type snapData struct {
 	snapshot *database.Snapshot // nil means create new entry
@@ -276,6 +220,43 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 	}
 
 	work := s.collectAccountWork(ctx, events)
+	err := s.fetchWork(ctx, work, result, s.applyStats)
+	result.Duration = time.Since(start)
+	return result, err
+}
+
+// FetchStatsForNewEvents fetches the hiscores of every account in the guild
+// once, for events that are not saved yet. It writes nothing. An account
+// without the metric of an event counts as failed.
+func (s *SnapshotService) FetchStatsForNewEvents(ctx context.Context, guildID string, events []*database.Event) (*UpdateSnapshotsForEventsResult, error) {
+	accounts, err := s.store.AccountsByGuild(ctx, guildID)
+	if err != nil {
+		return nil, fmt.Errorf("get accounts: %w", err)
+	}
+	work := make(map[int64]*accountWork, len(accounts))
+	for _, account := range accounts {
+		w := &accountWork{account: account}
+		for _, event := range events {
+			w.snapshots = append(w.snapshots, snapData{event: event})
+		}
+		work[account.ID] = w
+	}
+	result := &UpdateSnapshotsForEventsResult{}
+	err = s.fetchWork(ctx, work, result, func(_ context.Context, w *accountWork, stats *osrs.PlayerStats) ([]FailedAccountUpdate, error) {
+		var failed []FailedAccountUpdate
+		for _, sd := range w.snapshots {
+			if _, err := s.extractMetricValueFromStats(stats, sd.event); err != nil {
+				failed = append(failed, metricFailure(w, sd.event, err))
+			}
+		}
+		return failed, nil
+	})
+	return result, err
+}
+
+// fetchWork fetches every account in work once, except parked ones, passes the
+// stats to use and records everything in result. An error of use stops it.
+func (s *SnapshotService) fetchWork(ctx context.Context, work map[int64]*accountWork, result *UpdateSnapshotsForEventsResult, use func(context.Context, *accountWork, *osrs.PlayerStats) ([]FailedAccountUpdate, error)) error {
 	result.ParkedAccounts = s.parkAccounts(ctx, work, s.now().UTC())
 	result.TotalAccounts = len(work)
 	result.FetchedStats = make(map[int64]*osrs.PlayerStats, len(work))
@@ -289,17 +270,15 @@ func (s *SnapshotService) UpdateSnapshotsForEventsWithResult(ctx context.Context
 		result.FetchedStats[accountID] = stats
 		result.SuccessfulPairs = append(result.SuccessfulPairs, successesPerGuild(w)...)
 
-		failed, err := s.applyStats(ctx, w, stats)
+		failed, err := use(ctx, w, stats)
 		result.FailedUpdates = append(result.FailedUpdates, failed...)
 		if err != nil {
-			result.Duration = time.Since(start)
-			return result, err
+			return err
 		}
 	}
 
 	s.logFetchSummary(result)
-	result.Duration = time.Since(start)
-	return result, nil
+	return nil
 }
 
 // collectAccountWork lists every account to fetch for events: those with
@@ -397,13 +376,7 @@ func (s *SnapshotService) applyStats(ctx context.Context, w *accountWork, stats 
 	for _, sd := range w.snapshots {
 		value, err := s.extractMetricValueFromStats(stats, sd.event)
 		if err != nil {
-			failed = append(failed, FailedAccountUpdate{
-				AccountID:     w.account.ID,
-				DiscordUserID: w.account.DiscordUserID,
-				RSN:           w.account.RSN,
-				GuildID:       sd.event.GuildID,
-				Error:         fmt.Errorf("extract metric for event %d: %w", sd.event.ID, err),
-			})
+			failed = append(failed, metricFailure(w, sd.event, err))
 			continue
 		}
 		if sd.snapshot != nil {
@@ -423,6 +396,16 @@ func (s *SnapshotService) applyStats(ctx context.Context, w *accountWork, stats 
 		}
 	}
 	return failed, nil
+}
+
+func metricFailure(w *accountWork, event *database.Event, err error) FailedAccountUpdate {
+	return FailedAccountUpdate{
+		AccountID:     w.account.ID,
+		DiscordUserID: w.account.DiscordUserID,
+		RSN:           w.account.RSN,
+		GuildID:       event.GuildID,
+		Error:         fmt.Errorf("extract metric for event %d: %w", event.ID, err),
+	}
 }
 
 // logFetchSummary logs fetch counts; names and reasons are logged per guild
@@ -462,43 +445,49 @@ func (s *SnapshotService) ValidateRolloverCommitReadiness(ctx context.Context, e
 // Used at rollover so the same fetch that updated final snapshots also seeds the new events.
 func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error {
 	for _, event := range events {
-		accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
+		snapshots, err := s.InitialSnapshots(ctx, event, statsByAccountID)
 		if err != nil {
-			return fmt.Errorf("get accounts for guild %s: %w", event.GuildID, err)
+			return err
 		}
-		created := 0
-		var noStats, noMetric []string
-		for _, account := range accounts {
-			stats, ok := statsByAccountID[account.ID]
-			if !ok {
-				noStats = append(noStats, account.RSN)
-				continue
-			}
-			value, err := s.extractMetricValueFromStats(stats, event)
-			if err != nil {
-				noMetric = append(noMetric, fmt.Sprintf("%s (%v)", account.RSN, err))
-				continue
-			}
-			snapshot := &database.Snapshot{
-				EventID:      event.ID,
-				AccountID:    account.ID,
-				StartValue:   value,
-				CurrentValue: value,
-			}
+		for _, snapshot := range snapshots {
 			if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
-				return fmt.Errorf("create snapshot for account %d, event %d: %w", account.ID, event.ID, err)
+				return fmt.Errorf("create snapshot for account %d, event %d: %w", snapshot.AccountID, event.ID, err)
 			}
-			created++
-		}
-		log.Printf("[Guild %s] Initial snapshots for %s event %d (%s): %d created", event.GuildID, event.Type, event.ID, event.MetricJSONID, created)
-		if len(noStats) > 0 {
-			log.Printf("[Guild %s] No initial snapshot for %d accounts without fetched stats: %s", event.GuildID, len(noStats), strings.Join(noStats, ", "))
-		}
-		if len(noMetric) > 0 {
-			log.Printf("[Guild %s] No initial snapshot for %d accounts missing the metric: %s", event.GuildID, len(noMetric), strings.Join(noMetric, ", "))
 		}
 	}
 	return nil
+}
+
+// InitialSnapshots returns the snapshots a new event starts with, one for every
+// account in its guild that has stats. It saves nothing.
+func (s *SnapshotService) InitialSnapshots(ctx context.Context, event *database.Event, statsByAccountID map[int64]*osrs.PlayerStats) ([]*database.Snapshot, error) {
+	accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
+	if err != nil {
+		return nil, fmt.Errorf("get accounts for guild %s: %w", event.GuildID, err)
+	}
+	var snapshots []*database.Snapshot
+	var noStats, noMetric []string
+	for _, account := range accounts {
+		stats, ok := statsByAccountID[account.ID]
+		if !ok {
+			noStats = append(noStats, account.RSN)
+			continue
+		}
+		value, err := s.extractMetricValueFromStats(stats, event)
+		if err != nil {
+			noMetric = append(noMetric, fmt.Sprintf("%s (%v)", account.RSN, err))
+			continue
+		}
+		snapshots = append(snapshots, &database.Snapshot{EventID: event.ID, AccountID: account.ID, StartValue: value, CurrentValue: value})
+	}
+	log.Printf("[Guild %s] Initial snapshots for %s event %d (%s): %d", event.GuildID, event.Type, event.ID, event.MetricJSONID, len(snapshots))
+	if len(noStats) > 0 {
+		log.Printf("[Guild %s] No initial snapshot for %d accounts without fetched stats: %s", event.GuildID, len(noStats), strings.Join(noStats, ", "))
+	}
+	if len(noMetric) > 0 {
+		log.Printf("[Guild %s] No initial snapshot for %d accounts missing the metric: %s", event.GuildID, len(noMetric), strings.Join(noMetric, ", "))
+	}
+	return snapshots, nil
 }
 
 // extractMetricValueFromStats extracts the metric value from already-fetched PlayerStats
@@ -534,73 +523,4 @@ func (s *SnapshotService) extractMetricValueFromStats(stats *osrs.PlayerStats, e
 	}
 
 	return 0, fmt.Errorf("invalid event type: %s", event.Type)
-}
-
-// CalculateAndAwardPoints converts each participant's gain in the event
-// into points and adds them to their totals.
-func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *database.Event) error {
-	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
-	if err != nil {
-		return fmt.Errorf("get snapshots with accounts: %w", err)
-	}
-
-	// Aggregate total gain per participant (Discord user + guild); one user can have multiple accounts.
-	type participantKey struct {
-		discordUserID string
-		guildID       string
-	}
-	totalGainByParticipant := make(map[participantKey]int64)
-	for _, swa := range snapshotsWithAccounts {
-		gain := swa.Snapshot.CurrentValue - swa.Snapshot.StartValue
-		if gain < 0 {
-			gain = 0
-		}
-		key := participantKey{swa.Account.DiscordUserID, event.GuildID}
-		totalGainByParticipant[key] += gain
-	}
-
-	var threshold int64
-	if event.Type == database.EventTypeBOTW {
-		threshold = int64(event.ThresholdKC)
-	} else {
-		threshold = int64(event.XPThreshold)
-	}
-
-	pointUpdates := make(map[string]*database.ParticipantPointUpdate)
-	for key, totalGain := range totalGainByParticipant {
-		if totalGain < threshold {
-			continue
-		}
-		var points int
-		if event.Type == database.EventTypeBOTW {
-			points = int(float64(totalGain) * event.PointsPerKC)
-		} else {
-			points = int(float64(totalGain) * event.PointsPerXP)
-		}
-		updateKey := key.discordUserID + ":" + key.guildID
-		pointUpdates[updateKey] = &database.ParticipantPointUpdate{
-			DiscordUserID: key.discordUserID,
-			GuildID:       key.guildID,
-			BOTWPoints:    0,
-			SOTWPoints:    0,
-		}
-		if event.Type == database.EventTypeBOTW {
-			pointUpdates[updateKey].BOTWPoints = points
-		} else {
-			pointUpdates[updateKey].SOTWPoints = points
-		}
-	}
-
-	updates := make([]*database.ParticipantPointUpdate, 0, len(pointUpdates))
-	for _, update := range pointUpdates {
-		updates = append(updates, update)
-	}
-
-	if len(updates) > 0 {
-		if err := s.store.UpdateParticipantPoints(ctx, updates); err != nil {
-			return fmt.Errorf("update participant points: %w", err)
-		}
-	}
-
-	return nil
 }

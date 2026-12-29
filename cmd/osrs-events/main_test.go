@@ -20,7 +20,7 @@ func TestRunFailsFastOnMissingConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	for _, k := range []string{"DISCORD_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS", "DATABASE_PATH", "LOG_FILE",
-		"R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_BASE_URL", "DEV_MODE"} {
+		"R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_BASE_URL", "DEV_MODE", "POINTS_START"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}

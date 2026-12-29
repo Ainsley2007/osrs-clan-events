@@ -26,10 +26,10 @@ func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
 	if err := store.EnsureParticipant(ctx, userID, guildID); err != nil {
 		t.Fatalf("EnsureParticipant: %v", err)
 	}
-	if err := store.UpdateParticipantPoints(ctx, []*database.ParticipantPointUpdate{
-		{DiscordUserID: userID, GuildID: guildID, BOTWPoints: 40, SOTWPoints: 12},
+	if err := store.SaveParticipant(ctx, &database.Participant{
+		DiscordUserID: userID, GuildID: guildID, TotalPointsBOTW: 40, TotalPointsSOTW: 12,
 	}); err != nil {
-		t.Fatalf("UpdateParticipantPoints: %v", err)
+		t.Fatalf("SaveParticipant: %v", err)
 	}
 	if err := store.SaveAccount(ctx, &database.Account{RSN: "Existing", DiscordUserID: userID, IsActive: true}); err != nil {
 		t.Fatalf("SaveAccount: %v", err)

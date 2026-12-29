@@ -3,12 +3,15 @@
 package discord
 
 import (
+	"context"
 	"log"
 	"sync"
+	"time"
 
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/pb"
@@ -29,12 +32,16 @@ type Bot struct {
 	voteService        *competition.VoteService
 	snapshotService    *competition.SnapshotService
 	leaderboardService *eventBoard
-	participantService *competition.ParticipantService
+	pointsService      *competition.PointsService
 	pbService          *pb.Service
 	pbBoard            *pbBoard
 	handlers           map[string]Command
 	notifier           scheduler.Notifier
-	devClock           *clock.Jumper // nil unless in dev mode
+	devClock           *clock.Jumper       // nil unless in dev mode
+	devPlayers         *devplayers.Service // nil unless in dev mode
+
+	running     context.Context // cancelled by Stop; ends the long fetch of /start
+	stopRunning context.CancelFunc
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
@@ -46,25 +53,30 @@ type Bot struct {
 }
 
 // New creates a Bot and its services. Call Start to connect. devClock adds
-// /dev-jump; it must be nil outside dev mode.
-func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper) (*Bot, error) {
+// /dev-jump and /dev-players; it must be nil outside dev mode. The week that
+// starts at pointsStart is the first one that pays points; zero pays nothing.
+func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper, pointsStart time.Time) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		return nil, err
 	}
 
-	snapshotService := competition.NewSnapshotService(store, osrsClient)
+	devMode := devClock != nil
+	snapshotService := competition.NewSnapshotService(store, hiscoresFor(devMode, osrsClient, firebaseClient))
+	pointsService := competition.NewPointsService(store, pointsStart)
 	eventService := competition.NewEventService(store, snapshotService, firebaseClient)
-	leaderboardService := newEventBoard(store, dg)
+	leaderboardService := newEventBoard(store, pointsService, dg)
 
 	guildService := competition.NewGuildService(store)
 	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
-	participantService := competition.NewParticipantService(store)
 	pbBoard := newPBBoard(store, dg)
 	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
 
+	running, stopRunning := context.WithCancel(context.Background())
 	bot := &Bot{
+		running:            running,
+		stopRunning:        stopRunning,
 		session:            dg,
 		guildService:       guildService,
 		accountService:     accountService,
@@ -73,13 +85,17 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		voteService:        competition.NewVoteService(store, firebaseClient, &voteBoard{session: dg}),
 		snapshotService:    snapshotService,
 		leaderboardService: leaderboardService,
-		participantService: participantService,
+		pointsService:      pointsService,
 		pbService:          pbService,
 		pbBoard:            pbBoard,
 		notifier:           NewSessionNotifier(dg),
 		devClock:           devClock,
 		initInProgress:     make(map[string]bool),
 		legacyStore:        store,
+	}
+
+	if devMode {
+		bot.devPlayers = devplayers.NewService(accountService, store)
 	}
 
 	bot.setupCommands()
@@ -93,9 +109,18 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	return bot, nil
 }
 
+// hiscoresFor returns the real hiscores, with a stand-in for the test players
+// in front of them in dev mode.
+func hiscoresFor(devMode bool, real competition.Hiscores, pools competition.OSRSConfigProvider) competition.Hiscores {
+	if !devMode {
+		return real
+	}
+	return devplayers.NewHiscores(real, pools)
+}
+
 // Scheduler wires background jobs to the bot's services and Discord notifier.
 func (b *Bot) Scheduler(store scheduler.Store) *scheduler.Scheduler {
-	return scheduler.New(store, b.eventService, b.snapshotService, b.voteService, b.leaderboardService, b.initializerService, b.notifier)
+	return scheduler.New(store, b.eventService, b.snapshotService, b.pointsService, b.voteService, b.leaderboardService, b.initializerService, b.notifier)
 }
 
 // RegisterCommands replaces the bot's slash commands in a guild. An empty
@@ -117,8 +142,10 @@ func (b *Bot) Start() error {
 
 // Stop closes the Discord gateway connection, so no new events arrive, then
 // waits for in-flight handler work and PB follow-ups to finish. Each
-// handler is bounded by its own context timeout.
+// handler is bounded by its own context timeout; /start gives up if it is
+// still looking up accounts.
 func (b *Bot) Stop() error {
+	b.stopRunning()
 	err := b.session.Close()
 	b.wg.Wait()
 	b.pbBoard.stop()

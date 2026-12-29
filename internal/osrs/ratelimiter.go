@@ -2,6 +2,7 @@ package osrs
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -19,7 +20,12 @@ func NewRateLimiter() *RateLimiter {
 	}
 }
 
-// Wait blocks until a request may be sent or ctx is done.
+// Wait blocks until a request may be sent or ctx is done. If the turn of the
+// request comes after ctx's deadline, it returns ErrOutOfTime at once.
 func (r *RateLimiter) Wait(ctx context.Context) error {
-	return r.limiter.Wait(ctx)
+	err := r.limiter.Wait(ctx)
+	if err != nil && ctx.Err() == nil {
+		return fmt.Errorf("%w: %w", ErrOutOfTime, err)
+	}
+	return err
 }
