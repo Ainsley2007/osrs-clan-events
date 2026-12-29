@@ -114,45 +114,40 @@ func (d *fakeDiscord) giveByHand(user string, roles ...*discordgo.Role) {
 }
 
 func TestFirstStartWithRanks(t *testing.T) {
-	for _, onTop := range []bool{false, true} {
-		t.Run(fmt.Sprintf("new roles on top %v", onTop), func(t *testing.T) {
-			runDevBot(t, func(t *testing.T, b *devBot) {
-				b.discord.newRolesOnTop = onTop
-				goblin, adminRuby := b.discord.addRole("Goblin"), b.discord.addRole("Ruby")
-				b.discord.giveByHand("rich", goblin, adminRuby)
-				b.member(t, "rich", 2_000_000)
-				b.member(t, "edge", 12_500)
-				b.member(t, "under", 12_499)
-				b.member(t, "away", 80_000)
-				b.discord.gone["away"] = true
-				b.players("owner", "add")
-				b.discord.takeAdminLog()
-				letSchedulerRun()
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		goblin, adminRuby := b.discord.addRole("Goblin"), b.discord.addRole("Ruby")
+		b.discord.giveByHand("rich", goblin, adminRuby)
+		b.member(t, "rich", 2_000_000)
+		b.member(t, "edge", 12_500)
+		b.member(t, "under", 12_499)
+		b.member(t, "away", 80_000)
+		b.discord.gone["away"] = true
+		b.players("owner", "add")
+		b.discord.takeAdminLog()
+		letSchedulerRun()
 
-				b.wantRoles(t, "user: Sapphire", "rich: Goblin Myth Ruby", "edge: Emerald", "under: Sapphire")
-				b.wantAdminLog(t, ranksLine+"17 members got their rank.")
-				got := b.discord.roleNames()
-				want := append([]string{"Ruby", "Goblin"}, rolesFromTheTop...)
-				if !slices.Equal(got, want) && !slices.Equal(got, append([]string{"Goblin", "Ruby"}, rolesFromTheTop...)) {
-					t.Errorf("roles from the top = %q, want %q", got, want)
-				}
-				for number := range ranks.All {
-					if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != 0 || role.Hoist || role.Mentionable {
-						t.Errorf("role = %+v, want no rights, no color, not listed separately and no pings", role)
-					}
-				}
-				for _, change := range b.discord.takeRoleChanges() {
-					if strings.Contains(change, "test:") {
-						t.Errorf("the bot asked Discord about a test player: %s", change)
-					}
-				}
+		b.wantRoles(t, "user: Sapphire", "rich: Goblin Myth Ruby", "edge: Emerald", "under: Sapphire")
+		b.wantAdminLog(t, ranksLine+"17 members got their rank.")
+		got := b.discord.roleNames()
+		want := append([]string{"Ruby", "Goblin"}, rolesFromTheTop...)
+		if !slices.Equal(got, want) && !slices.Equal(got, append([]string{"Goblin", "Ruby"}, rolesFromTheTop...)) {
+			t.Errorf("roles from the top = %q, want %q", got, want)
+		}
+		for number := range ranks.All {
+			if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != 0 || role.Hoist || role.Mentionable {
+				t.Errorf("role = %+v, want no rights, no color, not listed separately and no pings", role)
+			}
+		}
+		for _, change := range b.discord.takeRoleChanges() {
+			if strings.Contains(change, "test:") || change == "order" {
+				t.Errorf("%q: the bot must not ask about test players or change the order", change)
+			}
+		}
 
-				b.restart(t)
-				b.wantRoleChanges(t, "asked away")
-				b.wantAdminLog(t)
-			})
-		})
-	}
+		b.restart(t)
+		b.wantRoleChanges(t, "asked away")
+		b.wantAdminLog(t)
+	})
 }
 
 func TestRolesFollowThePoints(t *testing.T) {
@@ -227,10 +222,7 @@ func TestDeletedRoleComesBack(t *testing.T) {
 			letSchedulerRun()
 		}
 		b.wantRoles(t, "e1: Emerald", "e2: Emerald", "r: Ruby", "user: Emerald")
-		if got := b.discord.roleNames(); !slices.Equal(got, rolesFromTheTop) {
-			t.Errorf("roles from the top = %q", got)
-		}
-		b.wantRoleChanges(t, "make Emerald", "order", "+Emerald e1", "+Emerald e2", "+Emerald user", "-Sapphire user")
+		b.wantRoleChanges(t, "make a role", "name Emerald", "+Emerald e1", "+Emerald e2", "+Emerald user", "-Sapphire user")
 	})
 }
 
@@ -261,21 +253,75 @@ func TestLostAnswerDoesNotGiveASecondRole(t *testing.T) {
 				mine := b.discord.addRole("Myth") // of an admin, just before
 				b.start(t)
 				b.loseAnswer(http.MethodPost, "/guilds/g1/roles", arrives)
-				letSchedulerRun()
-				late := b.discord.addRole("Myth") // of an admin, with rights
-				late.Permissions = 8
+				time.Sleep(time.Minute + time.Second)
+				synctest.Wait()
+				if made := len(b.discord.roleNames()); arrives && made != 2 || !arrives && made != 1 {
+					t.Fatalf("%d roles, want the bot to be between two attempts", made)
+				}
+				late := b.discord.addRole("Myth") // of an admin, with the same settings as the one of the bot
 				b.restart(t)
 				var made int
-				for _, name := range b.discord.roleNames() {
+				names := b.discord.roleNames()
+				for _, name := range names {
 					if name == "Myth" {
 						made++
 					}
 				}
-				if made != 3 {
-					t.Errorf("%d roles named Myth, want two of admins and one of the bot", made)
+				if made != 3 || len(names) != 12 {
+					t.Errorf("roles = %q, want two named Myth of admins and ten of the bot", names)
 				}
 				if id := b.rankRole(t, 10).ID; id == mine.ID || id == late.ID {
 					t.Error("the bot took the role of an admin")
+				}
+				b.wantRoles(t, "user: Sapphire")
+			})
+		})
+	}
+}
+
+// A new role has a name that only the bot knows until it is renamed.
+func TestNewRolesGetTheirNameLater(t *testing.T) {
+	for _, refused := range []bool{true, false} {
+		t.Run(fmt.Sprintf("refused %v", refused), func(t *testing.T) {
+			runDevBot(t, func(t *testing.T, b *devBot) {
+				b.skipRanksLine(t)
+				b.discord.mu.Lock()
+				b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+					switch {
+					case r.Method != http.MethodPatch || !strings.Contains(r.URL.Path, "/roles/"):
+						return nil, nil
+					case refused:
+						return fakeReply(r, http.StatusForbidden, missingPermissions, nil), nil
+					}
+					return nil, errors.New("connection reset")
+				}
+				b.discord.mu.Unlock()
+				letSchedulerRun()
+				first := b.rankRole(t, 1)
+				if names := b.discord.roleNames(); len(names) != 10 || slices.Contains(names, "Sapphire") {
+					t.Fatalf("roles = %q, want ten without their real name", names)
+				}
+				if refused { // the bot goes on
+					b.wantRoles(t, "user: "+first.Name)
+					if log := b.discord.takeAdminLog(); len(log) != 1 || !strings.Contains(log[0], "Manage Roles") {
+						t.Errorf("admin log = %q, want one message about the rights", log)
+					}
+				}
+
+				b.discord.mu.Lock()
+				b.discord.intercept = nil
+				b.discord.mu.Unlock()
+				if refused {
+					letSchedulerRun()
+					b.wantAdminLog(t, " ✅ The bot can make and give the rank roles again.")
+				} else {
+					b.restart(t)
+				}
+				if got := b.discord.roleNames(); !slices.Equal(got, rolesFromTheTop) {
+					t.Errorf("roles from the top = %q", got)
+				}
+				if got := b.rankRole(t, 1).ID; got != first.ID {
+					t.Error("the bot made another role")
 				}
 				b.wantRoles(t, "user: Sapphire")
 			})
@@ -359,12 +405,12 @@ func TestChangesInTheListChangeTheRoles(t *testing.T) {
 		b.stop()
 		changeList(t, func(list []ranks.Rank) {
 			list[2].Name = "Red Ruby"
-			list[3].Picture = "01-Sapphire.png"
+			list[3].Picture = list[0].Picture
 			list[2].Points = 60_000 // more expensive
 		})
 		b.start(t)
 		letSchedulerRun()
-		b.wantRoleChanges(t, "rename Ruby", "icon Diamond")
+		b.wantRoleChanges(t, "name Red Ruby", "icon Diamond")
 		if ruby := b.rankRole(t, 3); ruby.ID != id || ruby.Name != "Red Ruby" || ruby.Color != 0xFF0000 || !ruby.Hoist || ruby.Position != 50 {
 			t.Errorf("role = %+v, want the same role with only a new name", ruby)
 		}
@@ -498,24 +544,4 @@ func TestRemovedMembersStayRemoved(t *testing.T) {
 			t.Errorf("MemberRank() after the bot left: %v, want ErrNotFound", err)
 		}
 	})
-}
-
-// A new role goes next to the ranks around it, wherever admins put those.
-func TestNewPositions(t *testing.T) {
-	role := func(id string, position int) *discordgo.Role { return &discordgo.Role{ID: id, Position: position} }
-	saved := map[int]*database.RankRole{}
-	existing := []*discordgo.Role{role("0", 0), role("2", 1), role("1", 2), role("other", 3), role("3", 4), role("bot", 5)}
-	for number := 1; number <= 3; number++ {
-		saved[number] = &database.RankRole{Rank: number, RoleID: fmt.Sprint(number), Placed: number != 2}
-	}
-	want := []rolePosition{{"1", 1}, {"other", 2}, {"2", 3}} // directly under rank 3
-	if diff := cmp.Diff(want, newPositions(existing, saved)); diff != "" {
-		t.Errorf("newPositions() (-want +got):\n%s", diff)
-	}
-	for _, role := range saved {
-		role.Placed = true
-	}
-	if got := newPositions(existing, saved); got != nil {
-		t.Errorf("newPositions() without a new role = %v, want nothing", got)
-	}
 }

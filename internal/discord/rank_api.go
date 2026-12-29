@@ -34,16 +34,6 @@ func (a api) editRole(ctx context.Context, guildID, roleID string, params discor
 	return a.call(ctx, http.MethodPatch, discordgo.EndpointGuildRole(guildID, roleID), rankBucket(discordgo.EndpointGuildRole(guildID, "")), params, nil)
 }
 
-type rolePosition struct {
-	ID       string `json:"id"`
-	Position int    `json:"position"`
-}
-
-func (a api) orderRoles(ctx context.Context, guildID string, positions []rolePosition) error {
-	endpoint := discordgo.EndpointGuildRoles(guildID)
-	return a.call(ctx, http.MethodPatch, endpoint, rankBucket(endpoint)+"/order", positions, nil)
-}
-
 func (a api) memberForRanks(ctx context.Context, guildID, userID string) (*discordgo.Member, error) {
 	var member discordgo.Member
 	return &member, a.call(ctx, http.MethodGet, discordgo.EndpointGuildMember(guildID, userID), rankBucket(discordgo.EndpointGuildMember(guildID, "")), nil, &member)

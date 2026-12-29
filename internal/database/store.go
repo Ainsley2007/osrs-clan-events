@@ -300,11 +300,8 @@ type RankRole struct {
 	GuildID   string
 	Rank      int
 	RoleID    string
-	Name      string // what the bot set last, not what admins made of it
+	Name      string // what the bot set last, or will set on a role that it makes
 	PictureID string // of the icon that the bot set last; empty without an icon
-	Placed    bool   // the bot put it in its place in the list of roles
-	// A role from an attempt without an answer has an ID between these two.
-	TriedAfter, TriedUntil string
 }
 
 // RoleRankUnknown is the MemberRank.RoleRank while the bot changes the roles.

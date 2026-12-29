@@ -27,6 +27,7 @@ func (s *SQLiteStore) settleRanks(ctx context.Context, rankOf func(points int) i
 		SELECT p.guild_id, p.discord_user_id, COALESCE(r.rank, 0),
 			(SELECT COALESCE(SUM(amount), 0) FROM point_payouts o WHERE o.guild_id = p.guild_id AND o.discord_user_id = p.discord_user_id)
 		FROM participants p
+		JOIN guilds g ON g.guild_id = p.guild_id
 		LEFT JOIN member_ranks r ON r.guild_id = p.guild_id AND r.discord_user_id = p.discord_user_id
 		WHERE `+where, args...)
 	if err != nil {
@@ -175,7 +176,7 @@ func (s *SQLiteStore) CancelRankPost(ctx context.Context, guildID, postKey strin
 // RankRoles returns the roles of a guild by the number of their rank.
 func (s *SQLiteStore) RankRoles(ctx context.Context, guildID string) (map[int]*RankRole, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT guild_id, rank, role_id, name, picture_id, placed, tried_after, tried_until FROM rank_roles WHERE guild_id = ?`, guildID)
+		SELECT guild_id, rank, role_id, name, picture_id FROM rank_roles WHERE guild_id = ?`, guildID)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +184,7 @@ func (s *SQLiteStore) RankRoles(ctx context.Context, guildID string) (map[int]*R
 	roles := make(map[int]*RankRole)
 	for rows.Next() {
 		var r RankRole
-		if err := rows.Scan(&r.GuildID, &r.Rank, &r.RoleID, &r.Name, &r.PictureID, &r.Placed, &r.TriedAfter, &r.TriedUntil); err != nil {
+		if err := rows.Scan(&r.GuildID, &r.Rank, &r.RoleID, &r.Name, &r.PictureID); err != nil {
 			return nil, err
 		}
 		roles[r.Rank] = &r
@@ -195,10 +196,9 @@ func (s *SQLiteStore) RankRoles(ctx context.Context, guildID string) (map[int]*R
 // the guild was deleted.
 func (s *SQLiteStore) SaveRankRole(ctx context.Context, r *RankRole) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO rank_roles (guild_id, rank, role_id, name, picture_id, placed, tried_after, tried_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO rank_roles (guild_id, rank, role_id, name, picture_id) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(guild_id, rank) DO UPDATE SET
-			role_id = excluded.role_id, name = excluded.name, picture_id = excluded.picture_id, placed = excluded.placed,
-			tried_after = excluded.tried_after, tried_until = excluded.tried_until`,
-		r.GuildID, r.Rank, r.RoleID, r.Name, r.PictureID, r.Placed, r.TriedAfter, r.TriedUntil)
+			role_id = excluded.role_id, name = excluded.name, picture_id = excluded.picture_id`,
+		r.GuildID, r.Rank, r.RoleID, r.Name, r.PictureID)
 	return err
 }

@@ -5,14 +5,19 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"slices"
 	"strings"
+	"testing/fstest"
 
 	"github.com/bwmarrin/discordgo"
+
+	"osrs-events/internal/ranks"
 )
 
 const (
@@ -20,6 +25,34 @@ const (
 	unknownRole   = `{"message":"Unknown Role","code":10011}`
 	tooManyRoles  = `{"message":"Maximum number of server roles reached (250)","code":30005}`
 )
+
+// The tests have a list of ranks of their own, so that a change in the real one
+// never breaks them.
+func init() {
+	ranks.All = []ranks.Rank{
+		{Name: "Sapphire", Points: 0, Picture: "1.png", Color: 0x1E55E8},
+		{Name: "Emerald", Points: 12_500, Picture: "2.png", Color: 0x17E74E},
+		{Name: "Ruby", Points: 37_500, Picture: "3.png", Color: 0xE42C08},
+		{Name: "Diamond", Points: 75_000, Picture: "4.png", Color: 0x9EE7FF},
+		{Name: "Dragonstone", Points: 125_000, Picture: "5.png", Color: 0x9A01F4},
+		{Name: "Onyx", Points: 262_500, Picture: "6.png", Color: 0x5E5E5E},
+		{Name: "Zenyte", Points: 450_000, Picture: "7.png", Color: 0xE47A1A},
+		{Name: "Hero", Points: 687_500, Picture: "8.png", Color: 0x7F09DC},
+		{Name: "Legend", Points: 975_000, Picture: "9.png", Color: 0xC2CFA5},
+		{Name: "Myth", Points: 1_312_500, Picture: "10.png", Color: 0x1078C1},
+	}
+	pictures := fstest.MapFS{}
+	for i, rank := range ranks.All {
+		img := image.NewGray(image.Rect(0, 0, 64, 64))
+		img.Pix[i] = 0xFF // no two pictures are the same
+		var data bytes.Buffer
+		if err := png.Encode(&data, img); err != nil {
+			panic(err)
+		}
+		pictures["pictures/"+rank.Picture] = &fstest.MapFile{Data: data.Bytes()}
+	}
+	ranks.Pictures = pictures
+}
 
 // fakeReplyData is the answer to a command or a button.
 type fakeReplyData struct {
@@ -108,12 +141,8 @@ func (d *fakeDiscord) addRole(name string) *discordgo.Role {
 
 func (d *fakeDiscord) newRole(name string) *discordgo.Role {
 	role := &discordgo.Role{ID: d.newID(), Name: name, Position: 1}
-	if d.newRolesOnTop {
-		role.Position = len(d.roles) + 1
-	} else {
-		for _, other := range d.roles {
-			other.Position++
-		}
+	for _, other := range d.roles {
+		other.Position++
 	}
 	d.roles = append(d.roles, role)
 	return role
@@ -196,13 +225,8 @@ func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) 
 
 func (d *fakeDiscord) answerRoles(method string, parts []string, body []byte) (int, string) {
 	if len(parts) == 0 && method == http.MethodPatch {
-		var positions []rolePosition
-		_ = json.Unmarshal(body, &positions)
-		for _, p := range positions {
-			d.role(p.ID).Position = p.Position
-		}
-		d.roleChanges = append(d.roleChanges, "order")
-		return http.StatusOK, `[]`
+		d.roleChanges = append(d.roleChanges, "order") // the bot must never do this
+		return http.StatusForbidden, missingPermissions
 	}
 	var sent struct {
 		Name        *string
@@ -217,13 +241,13 @@ func (d *fakeDiscord) answerRoles(method string, parts []string, body []byte) (i
 	if method == http.MethodPost {
 		role = d.newRole(*sent.Name)
 		role.Permissions = 1024 // of @everyone
-		d.roleChanges = append(d.roleChanges, "make "+role.Name)
+		d.roleChanges = append(d.roleChanges, "make a role")
 	} else if role = d.role(parts[0]); role == nil {
 		return http.StatusNotFound, unknownRole
 	}
 	if sent.Name != nil && *sent.Name != role.Name {
-		d.roleChanges = append(d.roleChanges, "rename "+role.Name)
 		role.Name = *sent.Name
+		d.roleChanges = append(d.roleChanges, "name "+role.Name)
 	}
 	if sent.Icon != nil {
 		if !d.hasIcons {

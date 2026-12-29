@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"io/fs"
 )
 
 // All is the one list of ranks, from low to high. The number of a rank is its
@@ -34,6 +35,9 @@ type Rank struct {
 //go:embed pictures
 var pictures embed.FS
 
+// Pictures has the files of the list in its folder pictures.
+var Pictures fs.FS = pictures
+
 // Get returns the rank with a number.
 func Get(number int) Rank { return All[number-1] }
 
@@ -48,7 +52,7 @@ func For(points int) int {
 }
 
 // PNG returns the content of the picture.
-func (r Rank) PNG() ([]byte, error) { return pictures.ReadFile("pictures/" + r.Picture) }
+func (r Rank) PNG() ([]byte, error) { return fs.ReadFile(Pictures, "pictures/"+r.Picture) }
 
 // PictureID identifies the content of the picture: another picture has another
 // ID, also in a file with the same name.

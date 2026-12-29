@@ -7,7 +7,6 @@ import (
 	"image/png"
 	"io/fs"
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -64,7 +63,7 @@ func problems(list []Rank, pictures fs.FS) []string {
 }
 
 func TestTheListFitsDiscord(t *testing.T) {
-	for _, problem := range problems(All, pictures) {
+	for _, problem := range problems(All, Pictures) {
 		t.Error(problem)
 	}
 }
@@ -84,25 +83,34 @@ func picture(t *testing.T, width, height int, noise bool) *fstest.MapFile {
 	return &fstest.MapFile{Data: data.Bytes()}
 }
 
+// testList is a right list that does not follow the real one.
+func testList() []Rank {
+	var list []Rank
+	for i := range 10 {
+		list = append(list, Rank{Name: fmt.Sprintf("Rank%d", i+1), Points: 100 * i, Picture: fmt.Sprintf("%d.png", i+1)})
+	}
+	return list
+}
+
 func TestAWrongListIsNoticed(t *testing.T) {
-	const ruby = "pictures/03-Ruby.png"
+	const third = "pictures/3.png"
 	for _, tt := range []struct {
 		name  string
 		wrong func(list []Rank, files fstest.MapFS)
 		want  string
 	}{
 		{"right", func([]Rank, fstest.MapFS) {}, ""},
-		{"missing", func(_ []Rank, files fstest.MapFS) { delete(files, ruby) }, "Ruby: no picture"},
-		{"too big", func(_ []Rank, files fstest.MapFS) { files[ruby] = picture(t, 300, 300, true) }, "Ruby: the picture is too big"},
-		{"too small", func(_ []Rank, files fstest.MapFS) { files[ruby] = picture(t, 63, 63, false) }, "Ruby: the picture is too small"},
-		{"not square", func(_ []Rank, files fstest.MapFS) { files[ruby] = picture(t, 104, 103, false) }, "Ruby: the picture is not square"},
-		{"not a PNG", func(_ []Rank, files fstest.MapFS) { files[ruby] = &fstest.MapFile{Data: []byte("GIF89a")} }, "Ruby: the picture is not a PNG"},
-		{"same points", func(list []Rank, _ fstest.MapFS) { list[2].Points = list[1].Points }, "Ruby: needs 12500 points, want more than Emerald"},
-		{"not from 0", func(list []Rank, _ fstest.MapFS) { list[0].Points = 1 }, "Sapphire: needs 1 points, want 0"},
+		{"missing", func(_ []Rank, files fstest.MapFS) { delete(files, third) }, "Rank3: no picture"},
+		{"too big", func(_ []Rank, files fstest.MapFS) { files[third] = picture(t, 300, 300, true) }, "Rank3: the picture is too big"},
+		{"too small", func(_ []Rank, files fstest.MapFS) { files[third] = picture(t, 63, 63, false) }, "Rank3: the picture is too small"},
+		{"not square", func(_ []Rank, files fstest.MapFS) { files[third] = picture(t, 104, 103, false) }, "Rank3: the picture is not square"},
+		{"not a PNG", func(_ []Rank, files fstest.MapFS) { files[third] = &fstest.MapFile{Data: []byte("GIF89a")} }, "Rank3: the picture is not a PNG"},
+		{"same points", func(list []Rank, _ fstest.MapFS) { list[2].Points = list[1].Points }, "Rank3: needs 100 points, want more than Rank2"},
+		{"not from 0", func(list []Rank, _ fstest.MapFS) { list[0].Points = 1 }, "Rank1: needs 1 points, want 0"},
 		{"no name", func(list []Rank, _ fstest.MapFS) { list[2].Name = "" }, "rank 3: the name"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			list, files := slices.Clone(All), fstest.MapFS{}
+			list, files := testList(), fstest.MapFS{}
 			for _, rank := range list {
 				files["pictures/"+rank.Picture] = picture(t, 104, 104, false)
 			}
@@ -113,12 +121,18 @@ func TestAWrongListIsNoticed(t *testing.T) {
 			}
 		})
 	}
-	if got := problems(All[:9], pictures); len(got) != 1 {
+	short, files := testList()[:9], fstest.MapFS{}
+	for _, rank := range short {
+		files["pictures/"+rank.Picture] = picture(t, 104, 104, false)
+	}
+	if got := problems(short, files); len(got) != 1 {
 		t.Errorf("problems with nine ranks = %q, want one", got)
 	}
 }
 
 func TestFor(t *testing.T) {
+	defer func(real []Rank) { All = real }(All)
+	All = testList()
 	for i, rank := range All {
 		if got := For(rank.Points); got != i+1 {
 			t.Errorf("For(%d) = %d, want %d (%s)", rank.Points, got, i+1, rank.Name)

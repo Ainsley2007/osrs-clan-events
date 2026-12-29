@@ -31,14 +31,13 @@ type fakeDiscord struct {
 	colors   []int          // of the embeds in adminLog
 	dms      int
 
-	roles         []*discordgo.Role   // without @everyone
-	members       map[string][]string // role IDs; someone who is not in it has none
-	gone          map[string]bool     // users who are not in the server
-	roleIcons     map[string]string   // data URI by role ID
-	hasIcons      bool                // the server has ROLE_ICONS
-	newRolesOnTop bool                // a new role comes above the others, not at the bottom
-	cards         []fakeReplyData     // the answers to commands and buttons
-	roleChanges   []string            // "+role user", "-role user" and what was done to a role itself
+	roles       []*discordgo.Role   // without @everyone
+	members     map[string][]string // role IDs; someone who is not in it has none
+	gone        map[string]bool     // users who are not in the server
+	roleIcons   map[string]string   // data URI by role ID
+	hasIcons    bool                // the server has ROLE_ICONS
+	cards       []fakeReplyData     // the answers to commands and buttons
+	roleChanges []string            // "+role user", "-role user" and what was done to a role itself
 
 	// gateway is what the bot knows from the gateway. It hears about new channels,
 	// but not in time about those that it moves or deletes itself.

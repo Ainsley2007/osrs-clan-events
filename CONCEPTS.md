@@ -199,7 +199,7 @@ The points for the top 3 of a Quarter among members with at least 4 Joined Weeks
 _Avoid_: Season prize
 
 **Rank**:
-One of ten steps, from Sapphire to Myth, that a participant reaches with their total points over all Quarters. It never drops, except when an admin correction takes points away.
+One of ten steps that a participant reaches with their total points over all Quarters. It never drops, except when an admin correction takes points away.
 _Avoid_: Level, tier, PB Leaderboard Place
 
 **Rank Role**:

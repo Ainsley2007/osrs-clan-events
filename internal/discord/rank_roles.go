@@ -1,15 +1,14 @@
 package discord
 
 import (
-	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"slices"
-	"time"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/ranks"
@@ -31,14 +30,14 @@ func (k *rankKeeper) keepRoles(ctx context.Context, guildID string) (roles map[i
 	}
 
 	made := false
-	for number := len(ranks.All); number >= 1; number-- { // Discord puts a new role at the bottom
+	for number := len(ranks.All); number >= 1; number-- { // Discord puts a new role at the bottom; the order is up to the admins
 		if saved[number] == nil {
 			saved[number] = &database.RankRole{GuildID: guildID, Rank: number}
 		}
 		if hasRole(guild.Roles, saved[number].RoleID) {
 			continue
 		}
-		if err := k.makeRole(ctx, guild.Roles, saved, saved[number]); err != nil {
+		if err := k.makeRole(ctx, guild.Roles, saved[number]); err != nil {
 			if !isRefused(err) {
 				return nil, refusals, err
 			}
@@ -58,7 +57,7 @@ func (k *rankKeeper) keepRoles(ctx context.Context, guildID string) (roles map[i
 		return nil, nil, errors.New("a role was deleted while the bot made the others")
 	}
 
-	for _, step := range []func(context.Context, *discordgo.Guild, map[int]*database.RankRole) error{k.placeRoles, k.renameRoles, k.setIcons} {
+	for _, step := range []func(context.Context, *discordgo.Guild, map[int]*database.RankRole) error{k.renameRoles, k.setIcons} {
 		if err := step(ctx, guild, saved); isRefused(err) && !hasCode(err, discordgo.ErrCodeUnknownRole) {
 			refusals = append(refusals, err)
 		} else if err != nil {
@@ -101,24 +100,21 @@ func (k *rankKeeper) saveRole(ctx context.Context, role *database.RankRole) erro
 }
 
 // makeRole makes the role of a rank and saves its ID, unless an earlier attempt
-// made it without the bot knowing.
-func (k *rankKeeper) makeRole(ctx context.Context, existing []*discordgo.Role, saved map[int]*database.RankRole, role *database.RankRole) error {
-	if role.RoleID == "" {
-		if found := findUnsavedRole(existing, saved, role); found != nil {
-			log.Printf("[Guild %s] Found the role %s from an earlier attempt: %s", role.GuildID, role.Name, found.ID)
-			role.RoleID, role.TriedAfter, role.TriedUntil = found.ID, "", ""
-			return k.saveRole(ctx, role)
+// made it without the bot knowing. An admin can make a role with the name of a
+// rank, so the role first gets a name that only the bot knows, and renameRoles
+// gives it the real one.
+func (k *rankKeeper) makeRole(ctx context.Context, existing []*discordgo.Role, role *database.RankRole) error {
+	name := ranks.Get(role.Rank).Name
+	if role.RoleID != "" || role.Name == "" { // there is no earlier attempt
+		*role = database.RankRole{GuildID: role.GuildID, Rank: role.Rank, Name: "Rank role " + rand.Text()}
+		if err := k.saveRole(ctx, role); err != nil {
+			return err
 		}
 	}
-	*role = database.RankRole{
-		GuildID:    role.GuildID,
-		Rank:       role.Rank,
-		Name:       ranks.Get(role.Rank).Name,
-		TriedAfter: slices.MaxFunc(existing, func(a, b *discordgo.Role) int { return compareIDs(a.ID, b.ID) }).ID,
-		TriedUntil: snowflake(rankTimeout + time.Minute),
-	}
-	if err := k.saveRole(ctx, role); err != nil {
-		return err
+	if i := slices.IndexFunc(existing, func(r *discordgo.Role) bool { return r.Name == role.Name }); i >= 0 {
+		role.RoleID = existing[i].ID
+		log.Printf("[Guild %s] Found the role for %s from an earlier attempt: %s", role.GuildID, name, role.RoleID)
+		return k.saveRole(ctx, role)
 	}
 	var made *discordgo.Role
 	err := patiently(ctx, func() (err error) {
@@ -132,114 +128,16 @@ func (k *rankKeeper) makeRole(ctx context.Context, existing []*discordgo.Role, s
 		return err
 	})
 	if err != nil {
-		if isRefused(err) {
-			role.TriedAfter, role.TriedUntil = "", ""
-			err = errors.Join(err, k.saveRole(ctx, role))
-		}
-		return fmt.Errorf("make the role %s: %w", role.Name, err)
+		return fmt.Errorf("make the role %s: %w", name, err)
 	}
-	log.Printf("[Guild %s] Made the role %s: %s", role.GuildID, role.Name, made.ID)
-	role.RoleID, role.TriedAfter, role.TriedUntil = made.ID, "", ""
+	log.Printf("[Guild %s] Made the role for %s: %s", role.GuildID, name, made.ID)
+	role.RoleID = made.ID
 	return k.saveRole(ctx, role)
 }
 
-// findUnsavedRole looks for the role from an attempt whose answer got lost, or
-// returns nil. An admin can make a role with the same name, so it must also be
-// from the time of the attempt and look as the bot made it.
-func findUnsavedRole(existing []*discordgo.Role, saved map[int]*database.RankRole, role *database.RankRole) *discordgo.Role {
-	if role.TriedAfter == "" {
-		return nil
-	}
-	for _, r := range existing {
-		isSaved := false
-		for _, other := range saved {
-			isSaved = isSaved || other.RoleID == r.ID
-		}
-		if !isSaved && r.Name == role.Name && compareIDs(r.ID, role.TriedAfter) > 0 && compareIDs(r.ID, role.TriedUntil) < 0 &&
-			r.Permissions == 0 && r.Color == 0 && !r.Hoist && !r.Mentionable && !r.Managed {
-			return r
-		}
-	}
-	return nil
-}
-
-// placeRoles puts new roles in their place, once. After that the order is up to
-// the admins.
-func (k *rankKeeper) placeRoles(ctx context.Context, guild *discordgo.Guild, saved map[int]*database.RankRole) error {
-	var unplaced []*database.RankRole
-	for _, role := range saved {
-		if !role.Placed {
-			unplaced = append(unplaced, role)
-		}
-	}
-	if len(unplaced) == 0 {
-		return nil
-	}
-	if positions := newPositions(guild.Roles, saved); len(positions) > 0 {
-		if err := patiently(ctx, func() error { return k.api.orderRoles(ctx, guild.ID, positions) }); err != nil {
-			return fmt.Errorf("order the rank roles: %w", err)
-		}
-	}
-	for _, role := range unplaced {
-		role.Placed = true
-		if err := k.saveRole(ctx, role); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// newPositions returns the positions that must change to put each role that is
-// not placed yet next to the rank above or below it. The other roles keep their
-// order.
-func newPositions(existing []*discordgo.Role, saved map[int]*database.RankRole) []rolePosition {
-	before := slices.Clone(existing)
-	slices.SortFunc(before, func(a, b *discordgo.Role) int { // from the bottom, which is @everyone
-		return cmp.Or(cmp.Compare(a.Position, b.Position), compareIDs(b.ID, a.ID))
-	})
-	after := slices.DeleteFunc(slices.Clone(before), func(r *discordgo.Role) bool {
-		return slices.ContainsFunc(slices.Collect(maps.Values(saved)), func(role *database.RankRole) bool { return role.RoleID == r.ID && !role.Placed })
-	})
-	place := func(number int) int { // -1 if it has none yet
-		return slices.IndexFunc(after, func(r *discordgo.Role) bool { return saved[number] != nil && saved[number].RoleID == r.ID })
-	}
-	for number := len(ranks.All); number >= 1; number-- {
-		if saved[number] == nil || saved[number].Placed {
-			continue
-		}
-		at := min(1, len(after)) // just above @everyone
-		for lower := number - 1; lower >= 1; lower-- {
-			if i := place(lower); i >= 0 {
-				at = i + 1
-				break
-			}
-		}
-		for higher := number + 1; higher <= len(ranks.All); higher++ {
-			if i := place(higher); i >= 0 {
-				at = i
-				break
-			}
-		}
-		i := slices.IndexFunc(before, func(r *discordgo.Role) bool { return r.ID == saved[number].RoleID })
-		after = slices.Insert(after, at, before[i])
-	}
-	if slices.Equal(before, after) {
-		return nil
-	}
-	var changes []rolePosition
-	last := -1
-	for i, role := range after {
-		position := max(before[i].Position, last+1)
-		if role.Position != position {
-			changes = append(changes, rolePosition{ID: role.ID, Position: position})
-		}
-		last = position
-	}
-	return changes
-}
-
-// renameRoles changes the roles of ranks that have a new name in the list. A
-// refusal for one role does not stop the others.
+// renameRoles changes the roles that do not have the name of the list yet: new
+// ones, and those of ranks with a new name. A refusal for one role does not stop
+// the others.
 func (k *rankKeeper) renameRoles(ctx context.Context, guild *discordgo.Guild, saved map[int]*database.RankRole) error {
 	var refusals []error
 	for number, role := range saved {
@@ -296,7 +194,7 @@ func (k *rankKeeper) setIcons(ctx context.Context, guild *discordgo.Guild, saved
 			return k.api.editRole(ctx, guild.ID, role.RoleID, discordgo.RoleParams{Icon: ptr("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))})
 		})
 		if err != nil {
-			err = fmt.Errorf("set the icon of the role %s: %w", role.Name, err)
+			err = fmt.Errorf("set the icon of the role %s: %w", ranks.Get(number).Name, err)
 			switch {
 			case hasCode(err, discordgo.ErrCodeMissingPermissions):
 				refusals = append(refusals, err)

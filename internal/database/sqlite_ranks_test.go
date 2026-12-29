@@ -69,3 +69,29 @@ func TestRanksNeverDropExceptByACorrection(t *testing.T) {
 		t.Errorf("MemberRank(stranger) error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestAParticipantOfAMissingGuildDoesNotStopTheRanks(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t, "g1")
+	mustSaveParticipant(t, store, "u1", "g1")
+	conn, err := store.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		`PRAGMA foreign_keys = OFF`,
+		`INSERT INTO participants (discord_user_id, guild_id) VALUES ('u0', 'gone')`,
+		`PRAGMA foreign_keys = ON`,
+	} {
+		if _, err := conn.ExecContext(ctx, query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	conn.Close()
+	if err := store.SettleRanks(ctx, rankPer(100)); err != nil {
+		t.Fatalf("SettleRanks: %v", err)
+	}
+	if got, err := store.MemberRank(ctx, "g1", "u1"); err != nil || got.Rank != 1 {
+		t.Errorf("MemberRank() = %+v, %v, want rank 1", got, err)
+	}
+}
