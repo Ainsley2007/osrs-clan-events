@@ -30,16 +30,16 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 ### Ranks
 
-- The total points of a member, over all quarters, give one of ten ranks. The names and points are in `internal/ranks/ranks.go`. Everyone who signs up starts with the first.
+- The total points of a member, over all quarters, give one of ten ranks. The names, points and colors are in `internal/ranks/ranks.go`. Everyone who signs up starts with the first.
 - A rank never drops, except when an admin takes points away with `/addpoints`.
-- **Rank roles** — the bot makes ten Discord roles and gives every member who signed up the one of their rank, within about a minute. It compares all members with Discord at every start and after every week change. It never touches a role that it did not make itself. Admins may change the color and the place of the ten roles. A deleted role comes back at the bottom of the list; drag it to its place.
-- **Rank-up posts** — the log channel gets a post for every change of rank, with the account names to give the rank in the game. An admin clicks **Done in game** when that is done.
+- **Rank roles** — the bot makes ten Discord roles and gives every member who signed up the one of their rank, within about a minute. After `/addpoints` it takes a few seconds. It compares all members with Discord at every start and after every week change. It never touches a role that it did not make itself. The roles have the colors of the list. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
+- **Rank-up posts** — the log channel gets a post for every change of rank, just as fast, with the account names to give the rank in the game. An admin clicks **Updated in game** when that is done.
 - Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
 
-**Another name or picture for a rank:**
+**Another name, number of points, picture or color for a rank:**
 
 1. Put a square PNG of at least 64x64 pixels and at most 256 KB in `internal/ranks/pictures`.
-2. Change the name, the picture or the color of its line in `internal/ranks/ranks.go`. Never change the order of the lines.
+2. Change the name, the points, the picture or the color of its line in `internal/ranks/ranks.go`. Never change the order of the lines. Pick a light shade as the color, because names stand on a dark background.
 3. Open a pull request. Its checks name a picture that does not fit. After the merge the bot changes the existing role at its next start, so nobody loses a rank.
 
 ### Personal bests (PB)

@@ -278,6 +278,7 @@ func wantNoTestPlayers(t *testing.T, b *devBot) {
 func TestDevPlayersIsAdminOnly(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		wantContains(t, "reply", b.players("user", "add"), "you must be an administrator")
+		letSchedulerRun() // the start makes the channels
 		wantNoTestPlayers(t, b)
 	})
 }

@@ -38,6 +38,9 @@ func problems(list []Rank, pictures fs.FS) []string {
 		if i > 0 && rank.Points <= list[i-1].Points {
 			add("%s: needs %d points, want more than %s", rank.Name, rank.Points, list[i-1].Name)
 		}
+		if rank.Color <= 0 || rank.Color > 0xFFFFFF { // Discord reads 0 as "no color"
+			add("%s: the color #%06X is not one of #000001 to #FFFFFF", rank.Name, rank.Color)
+		}
 		data, err := fs.ReadFile(pictures, "pictures/"+rank.Picture)
 		if err != nil {
 			add("%s: no picture: %v", rank.Name, err)
@@ -87,7 +90,7 @@ func picture(t *testing.T, width, height int, noise bool) *fstest.MapFile {
 func testList() []Rank {
 	var list []Rank
 	for i := range 10 {
-		list = append(list, Rank{Name: fmt.Sprintf("Rank%d", i+1), Points: 100 * i, Picture: fmt.Sprintf("%d.png", i+1)})
+		list = append(list, Rank{Name: fmt.Sprintf("Rank%d", i+1), Points: 100 * i, Picture: fmt.Sprintf("%d.png", i+1), Color: i + 1})
 	}
 	return list
 }
@@ -107,6 +110,7 @@ func TestAWrongListIsNoticed(t *testing.T) {
 		{"not a PNG", func(_ []Rank, files fstest.MapFS) { files[third] = &fstest.MapFile{Data: []byte("GIF89a")} }, "Rank3: the picture is not a PNG"},
 		{"same points", func(list []Rank, _ fstest.MapFS) { list[2].Points = list[1].Points }, "Rank3: needs 100 points, want more than Rank2"},
 		{"not from 0", func(list []Rank, _ fstest.MapFS) { list[0].Points = 1 }, "Rank1: needs 1 points, want 0"},
+		{"no color", func(list []Rank, _ fstest.MapFS) { list[2].Color = 0 }, "Rank3: the color #000000"},
 		{"no name", func(list []Rank, _ fstest.MapFS) { list[2].Name = "" }, "rank 3: the name"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

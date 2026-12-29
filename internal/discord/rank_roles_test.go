@@ -134,13 +134,13 @@ func TestFirstStartWithRanks(t *testing.T) {
 			t.Errorf("roles from the top = %q, want %q", got, want)
 		}
 		for number := range ranks.All {
-			if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != 0 || role.Hoist || role.Mentionable {
-				t.Errorf("role = %+v, want no rights, no color, not listed separately and no pings", role)
+			if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != ranks.Get(number+1).Color || role.Hoist || role.Mentionable {
+				t.Errorf("role = %+v, want no rights, the color of the list, not listed separately and no pings", role)
 			}
 		}
 		for _, change := range b.discord.takeRoleChanges() {
-			if strings.Contains(change, "test:") || change == "order" {
-				t.Errorf("%q: the bot must not ask about test players or change the order", change)
+			if strings.Contains(change, "test:") || change == "order" || strings.HasPrefix(change, "color ") {
+				t.Errorf("%q: the bot must not ask about test players, change the order or color a new role again", change)
 			}
 		}
 
@@ -223,6 +223,7 @@ func TestDeletedRoleComesBack(t *testing.T) {
 		}
 		b.wantRoles(t, "e1: Emerald", "e2: Emerald", "r: Ruby", "user: Emerald")
 		b.wantRoleChanges(t, "make a role", "name Emerald", "+Emerald e1", "+Emerald e2", "+Emerald user", "-Sapphire user")
+		b.wantListColors(t)
 	})
 }
 
@@ -274,6 +275,7 @@ func TestLostAnswerDoesNotGiveASecondRole(t *testing.T) {
 					t.Error("the bot took the role of an admin")
 				}
 				b.wantRoles(t, "user: Sapphire")
+				b.wantListColors(t)
 			})
 		})
 	}
@@ -303,8 +305,9 @@ func TestNewRolesGetTheirNameLater(t *testing.T) {
 				}
 				if refused { // the bot goes on
 					b.wantRoles(t, "user: "+first.Name)
-					if log := b.discord.takeAdminLog(); len(log) != 1 || !strings.Contains(log[0], "Manage Roles") {
-						t.Errorf("admin log = %q, want one message about the rights", log)
+					if log := b.discord.takeAdminLog(); len(log) != 1 || !strings.Contains(log[0], "Manage Roles") ||
+						!strings.Contains(log[0], "set the name of the role Sapphire: ") || strings.Contains(log[0], "Rank role ") {
+						t.Errorf("admin log = %q, want one message about the rights with the names of the ranks", log)
 					}
 				}
 
@@ -397,7 +400,7 @@ func TestChangesInTheListChangeTheRoles(t *testing.T) {
 		ruby, emerald := b.rankRole(t, 3), b.rankRole(t, 2)
 		id := ruby.ID
 		b.discord.mu.Lock()
-		ruby.Color, ruby.Hoist, ruby.Position = 0xFF0000, true, 50
+		ruby.Color, ruby.Hoist, ruby.Position = 0xABCDEF, true, 50
 		emerald.Name = "Name by an admin"
 		b.discord.mu.Unlock()
 		b.discord.takeRoleChanges()
@@ -411,7 +414,7 @@ func TestChangesInTheListChangeTheRoles(t *testing.T) {
 		b.start(t)
 		letSchedulerRun()
 		b.wantRoleChanges(t, "name Red Ruby", "icon Diamond")
-		if ruby := b.rankRole(t, 3); ruby.ID != id || ruby.Name != "Red Ruby" || ruby.Color != 0xFF0000 || !ruby.Hoist || ruby.Position != 50 {
+		if ruby := b.rankRole(t, 3); ruby.ID != id || ruby.Name != "Red Ruby" || ruby.Color != 0xABCDEF || !ruby.Hoist || ruby.Position != 50 {
 			t.Errorf("role = %+v, want the same role with only a new name", ruby)
 		}
 		b.wantRoles(t, "r: Red Ruby")
@@ -420,6 +423,122 @@ func TestChangesInTheListChangeTheRoles(t *testing.T) {
 		b.wantRoles(t, "r: Red Ruby")
 		b.restart(t)
 		b.wantRoleChanges(t)
+	})
+}
+
+func (b *devBot) wantListColors(t *testing.T) {
+	t.Helper()
+	for i, rank := range ranks.All {
+		if got := b.rankRole(t, i+1).Color; got != rank.Color {
+			t.Errorf("color of %s = #%06X, want #%06X", rank.Name, got, rank.Color)
+		}
+	}
+}
+
+// withoutColors stops the bot and leaves the ten roles as the version before the
+// colors made them. An admin changed the rest of one.
+func (b *devBot) withoutColors(t *testing.T) {
+	t.Helper()
+	letSchedulerRun()
+	b.stop()
+	saved, err := b.store.RankRoles(t.Context(), "g1")
+	if err != nil || len(saved) != 10 {
+		t.Fatalf("RankRoles() = %v, %v, want ten", saved, err)
+	}
+	for number, role := range saved {
+		b.discord.role(role.RoleID).Color = 0
+		role.Color = 0
+		if err := b.store.SaveRankRole(t.Context(), role); err != nil {
+			t.Fatalf("SaveRankRole(%d): %v", number, err)
+		}
+	}
+	role := b.rankRole(t, 3)
+	role.Name, role.Hoist, role.Mentionable, role.Position, role.Permissions = "Name by an admin", true, true, 50, 2048
+	b.discord.takeRoleChanges()
+	b.discord.takeAdminLog()
+}
+
+func TestExistingRolesGetTheirColor(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.discord.addRole("Goblin")
+		b.withoutColors(t)
+		want := map[string]discordgo.Role{}
+		for _, role := range b.discord.roles {
+			want[role.ID] = *role
+		}
+		var changes []string
+		for i, rank := range ranks.All {
+			role := b.rankRole(t, i+1)
+			changes = append(changes, "color "+role.Name)
+			colored := *role
+			colored.Color = rank.Color
+			want[role.ID] = colored
+		}
+
+		b.start(t)
+		letSchedulerRun()
+		b.wantRoleChanges(t, changes...)
+		got := map[string]discordgo.Role{}
+		for _, role := range b.discord.roles {
+			got[role.ID] = *role
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("only the colors of the ten roles may change (-want +got):\n%s", diff)
+		}
+
+		b.restart(t)
+		b.wantRoleChanges(t)
+		b.wantAdminLog(t)
+	})
+}
+
+func TestAnotherColorInTheListChangesTheRole(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		letSchedulerRun()
+		b.discord.mu.Lock()
+		b.rankRole(t, 1).Color, b.rankRole(t, 2).Color = 0x111111, 0x222222 // by an admin
+		b.discord.mu.Unlock()
+		b.discord.takeRoleChanges()
+		b.stop()
+		changeList(t, func(list []ranks.Rank) { list[1].Color, list[2].Color = 0x333333, 0x444444 })
+		b.start(t)
+		letSchedulerRun()
+		b.wantRoleChanges(t, "color Emerald", "color Ruby")
+		for number, want := range map[int]int{1: 0x111111, 2: 0x333333, 3: 0x444444} {
+			if got := b.rankRole(t, number).Color; got != want {
+				t.Errorf("color of rank %d = #%06X, want #%06X", number, got, want)
+			}
+		}
+	})
+}
+
+func TestARefusedColorDoesNotStopTheOthers(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.withoutColors(t)
+		refused := b.rankRole(t, 5)
+		b.discord.setFail(func(method, path, _ string) (int, string) {
+			if method == http.MethodPatch && path == "/guilds/g1/roles/"+refused.ID {
+				return http.StatusForbidden, missingPermissions
+			}
+			return 0, ""
+		})
+		b.start(t)
+		for range 3 {
+			letSchedulerRun()
+		}
+		b.restart(t)
+		if n := len(b.discord.takeRoleChanges()); n != 9 || refused.Color != 0 {
+			t.Errorf("%d colors set, want the nine others", n)
+		}
+		if log := b.discord.takeAdminLog(); len(log) != 1 || !strings.Contains(log[0], "set the color of the role Dragonstone: Missing Permissions") || !strings.Contains(log[0], "Manage Roles") {
+			t.Errorf("admin log = %q, want one message about the rights", log)
+		}
+
+		b.discord.setFail(nil)
+		letSchedulerRun()
+		letSchedulerRun()
+		b.wantAdminLog(t, " ✅ The bot can make and give the rank roles again.")
+		b.wantListColors(t)
 	})
 }
 

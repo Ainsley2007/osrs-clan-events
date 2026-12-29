@@ -117,7 +117,7 @@ func (p *pointsTest) settle(want ...string) {
 
 func (p *pointsTest) correct(user string, amount int) {
 	p.Helper()
-	if err := p.points.AddCorrection(p.Context(), "g1", user, "admin", amount); err != nil {
+	if _, err := p.points.AddCorrection(p.Context(), "g1", user, "admin", amount); err != nil {
 		p.Fatalf("AddCorrection: %v", err)
 	}
 }
@@ -489,7 +489,7 @@ func TestAddCorrection(t *testing.T) {
 		if standings, err := p.points.QuarterStandings(p.Context(), "g1", Quarter{2027, 2}); err != nil || !cmp.Equal(standings, []QuarterStanding{{"a", 800, 1}}) {
 			p.Errorf("QuarterStandings() = %v, %v, want a with 800", standings, err)
 		}
-		if err := p.points.AddCorrection(p.Context(), "g1", "nobody", "admin", 1); !errors.Is(err, ErrParticipantNotFound) {
+		if _, err := p.points.AddCorrection(p.Context(), "g1", "nobody", "admin", 1); !errors.Is(err, ErrParticipantNotFound) {
 			p.Errorf("AddCorrection(nobody) = %v, want ErrParticipantNotFound", err)
 		}
 		if old, err := p.store.Participant(p.Context(), "a", "g1"); err != nil || old.TotalPointsBOTW != 777 || old.TotalPointsSOTW != 88 {

@@ -259,6 +259,7 @@ rank INTEGER NOT NULL,
 role_id TEXT NOT NULL,
 name TEXT NOT NULL,
 picture_id TEXT NOT NULL,
+color INTEGER NOT NULL DEFAULT 0,
 PRIMARY KEY (guild_id, rank),
 FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
 )
@@ -376,7 +377,7 @@ id | guild_id | category_slug | discord_user_id | display_name | leaderboard_dis
 id | guild_id | discord_user_id | source | amount | quarter | once_key | reason | paid_at
 
 -- rows rank_roles
-guild_id | rank | role_id | name | picture_id
+guild_id | rank | role_id | name | picture_id | color
 
 -- rows settled_quarters
 guild_id | quarter | settled_at

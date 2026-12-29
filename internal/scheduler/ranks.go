@@ -26,14 +26,16 @@ func (s *Scheduler) settleRanks(ctx context.Context) {
 }
 
 // runRanks shows the ranks on Discord. It has a goroutine of its own, because
-// giving many roles takes longer than anything else may wait.
+// giving many roles takes longer than anything else may wait. It is the only place
+// that calls Publish, so two rounds never run at the same time.
 func (s *Scheduler) runRanks(ctx context.Context) {
 	for {
 		select {
 		case <-s.ranksDue:
-			s.ranks.Publish(ctx)
+		case <-s.ranks.Due():
 		case <-ctx.Done():
 			return
 		}
+		s.ranks.Publish(ctx)
 	}
 }

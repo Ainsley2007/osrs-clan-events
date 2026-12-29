@@ -302,6 +302,7 @@ type RankRole struct {
 	RoleID    string
 	Name      string // what the bot set last, or will set on a role that it makes
 	PictureID string // of the icon that the bot set last; empty without an icon
+	Color     int    // what the bot set last; 0 if it never set one
 }
 
 // RoleRankUnknown is the MemberRank.RoleRank while the bot changes the roles.

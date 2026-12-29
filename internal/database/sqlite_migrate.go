@@ -161,6 +161,15 @@ func (s *SQLiteStore) migrateRemovedPolls() error {
 	return tx.Commit()
 }
 
+func (s *SQLiteStore) migrateRankRoleColor() error {
+	has, err := s.hasTableColumn("rank_roles", "color")
+	if err != nil || has {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE rank_roles ADD COLUMN color INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
 // LegacyDonationChannel is a channel that an admin picked with the removed
 // /setup-donation-channel command. It is only read by the one-time cleanup
 // that deletes these channels before DropLegacyDonationData runs.

@@ -51,7 +51,7 @@ type PointsStore interface {
 	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
 	TotalPoints(ctx context.Context, guildID, discordUserID string) (int, error)
 	MemberRank(ctx context.Context, guildID, discordUserID string) (*database.MemberRank, error)
-	SaveCorrection(ctx context.Context, p *database.PointPayout, rankOf func(points int) int) error
+	SaveCorrection(ctx context.Context, p *database.PointPayout, rankOf func(points int) int) (rankChanged bool, err error)
 	SavePointPayoutsOnce(ctx context.Context, guildID string, source database.PointSource, onceKey string, payouts []*database.PointPayout) (bool, error)
 	HasPointPayout(ctx context.Context, guildID string, source database.PointSource, onceKey string) (bool, error)
 	SettleQuarter(ctx context.Context, guildID, quarter string, bonuses []*database.PointPayout, settledAt time.Time) (bool, error)
@@ -440,11 +440,11 @@ func rankQuarter(scores []database.QuarterScore) []QuarterStanding {
 }
 
 // AddCorrection adds points to a participant, or subtracts them if amount is
-// negative, which can lower their rank. It returns ErrParticipantNotFound if the
-// user does not take part.
-func (s *PointsService) AddCorrection(ctx context.Context, guildID, discordUserID, adminID string, amount int) error {
+// negative, and changes their rank if needed. It returns ErrParticipantNotFound
+// if the user does not take part.
+func (s *PointsService) AddCorrection(ctx context.Context, guildID, discordUserID, adminID string, amount int) (rankChanged bool, err error) {
 	if err := s.checkParticipant(ctx, guildID, discordUserID); err != nil {
-		return err
+		return false, err
 	}
 	now := clock.Now()
 	return s.store.SaveCorrection(ctx, &database.PointPayout{

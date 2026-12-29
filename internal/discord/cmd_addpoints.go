@@ -63,7 +63,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 
 	ctx, cancel := cmdContext()
 	defer cancel()
-	err := b.pointsService.AddCorrection(ctx, i.GuildID, targetUserID, actor.ID, amount)
+	rankChanged, err := b.pointsService.AddCorrection(ctx, i.GuildID, targetUserID, actor.ID, amount)
 	if err != nil {
 		if errors.Is(err, competition.ErrParticipantNotFound) {
 			respondError(s, i.Interaction, errors.New("that user is not a participant in this server"))
@@ -74,11 +74,13 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s points to <@%s>.", formatPoints(int64(amount)), targetUserID))
-
-	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
-
 	logMsg := fmt.Sprintf("➕ <@%s> added %s points to <@%s>.", actor.ID, formatPoints(int64(amount)), targetUserID)
 	b.logAction(ctx, i.GuildID, logMsg)
+	if rankChanged {
+		b.ranks.publishSoon() // after the line about the points, which is the reason for the post
+	}
+
+	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
 }
 
 func formatPoints(n int64) string {

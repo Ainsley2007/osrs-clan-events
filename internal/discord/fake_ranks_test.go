@@ -261,6 +261,9 @@ func (d *fakeDiscord) answerRoles(method string, parts []string, body []byte) (i
 	}
 	if sent.Color != nil {
 		role.Color = *sent.Color
+		if method == http.MethodPatch {
+			d.roleChanges = append(d.roleChanges, "color "+role.Name)
+		}
 	}
 	if sent.Hoist != nil {
 		role.Hoist = *sent.Hoist

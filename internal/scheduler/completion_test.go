@@ -142,6 +142,7 @@ type noopRanks struct{}
 
 func (noopRanks) Settle(context.Context) error { return nil }
 func (noopRanks) CheckAll(string)              {}
+func (noopRanks) Due() <-chan struct{}         { return nil }
 func (noopRanks) Publish(context.Context)      {}
 
 func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshots) *Scheduler {
