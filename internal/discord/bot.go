@@ -10,6 +10,7 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/pb"
@@ -35,7 +36,8 @@ type Bot struct {
 	pbBoard            *pbBoard
 	handlers           map[string]Command
 	notifier           scheduler.Notifier
-	devClock           *clock.Jumper // nil unless in dev mode
+	devClock           *clock.Jumper       // nil unless in dev mode
+	devPlayers         *devplayers.Service // nil unless in dev mode
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
@@ -47,7 +49,7 @@ type Bot struct {
 }
 
 // New creates a Bot and its services. Call Start to connect. devClock adds
-// /dev-jump; it must be nil outside dev mode. The week that
+// /dev-jump and /dev-players; it must be nil outside dev mode. The week that
 // starts at pointsStart is the first one that pays points; zero pays nothing.
 func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper, pointsStart time.Time) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
@@ -55,7 +57,8 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		return nil, err
 	}
 
-	snapshotService := competition.NewSnapshotService(store, osrsClient)
+	devMode := devClock != nil
+	snapshotService := competition.NewSnapshotService(store, hiscoresFor(devMode, osrsClient, firebaseClient))
 	pointsService := competition.NewPointsService(store, pointsStart)
 	eventService := competition.NewEventService(store, snapshotService, pointsService, firebaseClient)
 	leaderboardService := newEventBoard(store, pointsService, dg)
@@ -84,6 +87,10 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		legacyStore:        store,
 	}
 
+	if devMode {
+		bot.devPlayers = devplayers.NewService(accountService, store)
+	}
+
 	bot.setupCommands()
 
 	bot.session.AddHandler(bot.ready)
@@ -93,6 +100,15 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	bot.session.AddHandler(bot.guildDelete)
 
 	return bot, nil
+}
+
+// hiscoresFor returns the real hiscores, with a stand-in for the test players
+// in front of them in dev mode.
+func hiscoresFor(devMode bool, real competition.Hiscores, pools competition.OSRSConfigProvider) competition.Hiscores {
+	if !devMode {
+		return real
+	}
+	return devplayers.NewHiscores(real, pools)
 }
 
 // Scheduler wires background jobs to the bot's services and Discord notifier.

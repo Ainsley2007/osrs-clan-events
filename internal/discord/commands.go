@@ -25,6 +25,9 @@ func (b *Bot) setupCommands() {
 	if b.devClock != nil {
 		b.registerCommand(b.devJumpCommand())
 	}
+	if b.devPlayers != nil {
+		b.registerCommand(b.devPlayersCommand())
+	}
 }
 
 func (b *Bot) registerCommand(cmd Command) {

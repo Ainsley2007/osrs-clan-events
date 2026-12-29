@@ -21,15 +21,27 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 	for {
 		select {
 		case <-ticker.C():
+			ahead := clock.Ahead()
 			s.processEventCompletions(ctx)
 			s.settleQuarters(ctx)
 			s.processPendingEventStarts(ctx)
 			s.processPolls(ctx)
+			s.refreshAfterJump(ctx, ahead)
 		case <-ctx.Done():
 			log.Println("Completion checker stopped")
 			return
 		}
 	}
+}
+
+// refreshAfterJump updates the running events and their boards if the bot's
+// clock jumped, because the hourly update runs on the real time.
+func (s *Scheduler) refreshAfterJump(ctx context.Context, ahead time.Duration) {
+	if ahead == s.clockAhead {
+		return
+	}
+	s.clockAhead = ahead
+	s.updateActiveSnapshots(ctx)
 }
 
 // settleQuarters pays the bonuses of quarters whose last week is paid.

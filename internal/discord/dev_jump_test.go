@@ -18,6 +18,7 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 )
@@ -149,13 +150,23 @@ func (fakeMetrics) FetchOSRSConfig(context.Context) (*firebase.OSRSConfig, error
 }
 
 // fakeHiscores ranks everyone in everything. onFetch, if set, runs once.
-type fakeHiscores struct{ onFetch func() }
+type fakeHiscores struct {
+	onFetch func()
+	mu      sync.Mutex
+	asked   map[string]bool // RSNs
+}
 
 func (h *fakeHiscores) PlayerStats(_ context.Context, rsn string) (*osrs.PlayerStats, error) {
 	if run := h.onFetch; run != nil {
 		h.onFetch = nil
 		run()
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.asked == nil {
+		h.asked = map[string]bool{}
+	}
+	h.asked[rsn] = true
 	stats := &osrs.PlayerStats{Name: rsn}
 	for _, name := range []string{"Vorkath", "Zulrah", "Hydra"} {
 		stats.Activities = append(stats.Activities, osrs.Activity{Name: name, Score: 50})
@@ -176,6 +187,7 @@ type devBot struct {
 	stop     func()
 
 	pointsStart time.Time
+	metrics     competition.OSRSConfigProvider // fakeMetrics if nil
 }
 
 // runDevBot runs test in a bubble where time passes instantly, from Wednesday
@@ -220,15 +232,18 @@ func (b *devBot) start(t *testing.T) {
 	session.Client = &http.Client{Transport: b.discord}
 	session.State.User = &discordgo.User{ID: "bot"}
 
-	snapshots := competition.NewSnapshotService(b.store, b.hiscores)
+	if b.metrics == nil {
+		b.metrics = fakeMetrics{}
+	}
+	snapshots := competition.NewSnapshotService(b.store, hiscoresFor(true, b.hiscores, b.metrics))
 	points := competition.NewPointsService(b.store, b.pointsStart)
 	board := newEventBoard(b.store, points, session)
 	b.Bot = &Bot{
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
-		eventService:       competition.NewEventService(b.store, snapshots, points, fakeMetrics{}),
-		voteService:        competition.NewVoteService(b.store, fakeMetrics{}, &voteBoard{session}),
+		eventService:       competition.NewEventService(b.store, snapshots, points, b.metrics),
+		voteService:        competition.NewVoteService(b.store, b.metrics, &voteBoard{session}),
 		snapshotService:    snapshots,
 		pointsService:      points,
 		leaderboardService: board,
@@ -236,6 +251,7 @@ func (b *devBot) start(t *testing.T) {
 		notifier:           NewSessionNotifier(session),
 		initInProgress:     make(map[string]bool),
 	}
+	b.devPlayers = devplayers.NewService(competition.NewAccountService(b.store, snapshots, board), b.store)
 	b.setupCommands()
 	sched := b.Scheduler(b.store)
 	sched.Start(t.Context())
@@ -416,10 +432,21 @@ func TestDevJumpIsAdminOnly(t *testing.T) {
 	})
 }
 
-func TestNoDevJumpOutsideDevMode(t *testing.T) {
-	b := &Bot{}
-	b.setupCommands()
-	if _, ok := b.handlers["dev-jump"]; ok {
-		t.Error("/dev-jump exists outside dev mode")
+func TestNoDevCommandsOutsideDevMode(t *testing.T) {
+	for _, devClock := range []*clock.Jumper{nil, clock.NewJumper(filepath.Join(t.TempDir(), "clock"))} {
+		b, err := New("token", newBoardStore(t), nil, nil, nil, devClock, time.Time{})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		for _, name := range []string{"dev-jump", "dev-players"} {
+			if _, ok := b.handlers[name]; ok != (devClock != nil) {
+				t.Errorf("/%s exists = %v with dev mode = %v", name, ok, devClock != nil)
+			}
+		}
+	}
+
+	real := &fakeHiscores{}
+	if got := hiscoresFor(false, real, fakeMetrics{}); got != competition.Hiscores(real) {
+		t.Errorf("outside dev mode the bot asks %T, want only the real hiscores", got)
 	}
 }

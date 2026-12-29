@@ -29,7 +29,13 @@ func Now() time.Time {
 // FromReal converts a real time that another service reports, such as the end
 // of a Discord poll, to the bot's time.
 func FromReal(t time.Time) time.Time {
-	return t.Add(time.Duration(ahead.Load()))
+	return t.Add(Ahead())
+}
+
+// Ahead returns how far the bot's time is ahead of the real time. It changes
+// only when a Jumper moves the time.
+func Ahead() time.Duration {
+	return time.Duration(ahead.Load())
 }
 
 // Jumper moves the bot's time forward and remembers that in a file, so it

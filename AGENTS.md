@@ -26,6 +26,7 @@ internal/
   database/            SQLite store (schema, migrations, PB seeds); guarded by TestSchemaUnchanged
   competition/         Competition logic (accounts, events, snapshots, points); no Discord imports
   pb/                  PB submissions and review; no Discord imports
+  devplayers/          Test players for the dev bot, with a stand-in for the hiscores
   discord/             Slash commands, reactions, and everything posted to Discord
   scheduler/           Hourly updates and weekly rollover
   config/ firebase/ logging/ osrs/ proofstorage/   Config, Remote Config, logs, hiscores API, R2
@@ -77,6 +78,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Points table, payouts, quarters | `internal/competition/points.go`, `internal/competition/quarter.go` |
 | Metric pick | `internal/competition/event.go` |
 | Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |
+| Test players (`/dev-players`) | `internal/devplayers/`, `internal/discord/cmd_dev_players.go` |
 | Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
 | Guild setup | `internal/discord/guild_initializer.go` |
 | BOTW/SOTW and quarter leaderboards | `internal/discord/event_board.go` |

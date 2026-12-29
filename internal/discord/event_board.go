@@ -12,6 +12,7 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -183,7 +184,7 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 				}
 			}
 
-			description.WriteString(fmt.Sprintf("%s %s", rankPrefix(member.Place), "<@"+member.DiscordUserID+">"))
+			description.WriteString(fmt.Sprintf("%s %s", rankPrefix(member.Place), memberLabel(member.DiscordUserID)))
 			if status == competition.WeekPays {
 				description.WriteString(fmt.Sprintf(" - points: `%s`", formatNumber(int64(member.Points()))))
 			}
@@ -214,6 +215,15 @@ func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *dat
 			Text: "Last updated",
 		},
 	}, nil
+}
+
+// memberLabel mentions a member. Test players do not exist on Discord, so they
+// get their plain name.
+func memberLabel(discordUserID string) string {
+	if name, ok := devplayers.Name(discordUserID); ok {
+		return name
+	}
+	return "<@" + discordUserID + ">"
 }
 
 func rankPrefix(place int) string {
@@ -305,7 +315,7 @@ func (b *eventBoard) buildQuarterEmbed(ctx context.Context, guildID string) (*di
 		description.WriteString("**Current Rankings**\n\n")
 		shown := standings[:min(len(standings), quarterBoardSize)]
 		for i, member := range shown {
-			description.WriteString(fmt.Sprintf("%s %s - points: `%s`\n", rankPrefix(member.Place), "<@"+member.DiscordUserID+">", formatNumber(int64(member.Points))))
+			description.WriteString(fmt.Sprintf("%s %s - points: `%s`\n", rankPrefix(member.Place), memberLabel(member.DiscordUserID), formatNumber(int64(member.Points))))
 			if i < len(shown)-1 {
 				description.WriteString("\n")
 			}

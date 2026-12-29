@@ -91,7 +91,7 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 
 Admin-only commands also accept an optional `user` argument on `/add`, `/remove`, `/rename`, `/exit`, and `/tracked` to act on behalf of another member.
 
-In [dev mode](#configuration) there is one more admin command: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
+In [dev mode](#configuration) there are two more admin commands: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC, and `/dev-players` `action` adds or removes 12 test players. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
 
 PB moderation uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `pb-proofs` and only by server administrators.
 
@@ -111,7 +111,7 @@ Environment variables (typically via `.env` on the host — see [DEPLOY.md](DEPL
 | `DATABASE_PATH` | No | SQLite path (default: `osrs_events.db`) |
 | `LOG_FILE` | No | Rotating log file path (default: `logs/app.log`) |
 | `POINTS_START` | No | The first week that pays points, as the date of its Sunday, such as `2027-02-07`. Not set: no points are paid. Another day than a Sunday stops the bot at startup |
-| `DEV_MODE` | No | `true` runs the bot as the dev bot: it adds `/dev-jump`, needs no `R2_*` settings and ignores them, and PB proofs keep their Discord link |
+| `DEV_MODE` | No | `true` runs the bot as the dev bot: it adds `/dev-jump` and `/dev-players`, needs no `R2_*` settings and ignores them, and PB proofs keep their Discord link |
 
 Verify R2 connectivity: `go run cmd/r2-check/main.go`
 

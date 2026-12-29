@@ -20,8 +20,8 @@ type Config struct {
 	DiscordToken                 string
 	DatabasePath                 string
 	GoogleApplicationCredentials string
-	// DevMode runs the bot as the dev bot: with a clock that can jump forward and
-	// without proof storage.
+	// DevMode runs the bot as the dev bot: with a clock that can jump forward,
+	// with test players and without proof storage.
 	DevMode bool
 	// PointsStart is the start of the first week that pays points. Zero if that
 	// is not decided yet: then nothing is paid.

@@ -7,6 +7,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"osrs-events/internal/clock"
 )
 
 // Scheduler runs background jobs until Stop is called or the context passed
@@ -29,6 +31,7 @@ type Scheduler struct {
 	clock            Clock
 	missingAccountMu sync.Mutex
 	pollResultWait   time.Duration // how long a rollover waits for final poll results
+	clockAhead       time.Duration // clock.Ahead when the running events were last refreshed for it
 
 	cancel   context.CancelFunc // cancels the context derived in Start
 	wg       sync.WaitGroup     // tracks goroutines started by Start
@@ -66,6 +69,7 @@ func NewWithClock(store Store, events Events, snapshots Snapshots, points Points
 func (s *Scheduler) Start(ctx context.Context) {
 	log.Println("Starting scheduler...")
 	ctx, s.cancel = context.WithCancel(ctx)
+	s.clockAhead = clock.Ahead()
 
 	// Process expired active events synchronously on startup (events that ended while bot was offline)
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)

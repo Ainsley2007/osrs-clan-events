@@ -136,10 +136,11 @@ Otherwise Watchtower usually monitors all running containers. It will pull `ghcr
 
 ## The dev bot
 
-The dev bot is a second bot with its own Discord token, database and logs. `DEV_MODE=true` in `docker-compose.dev.yml` does two things:
+The dev bot is a second bot with its own Discord token, database and logs. `DEV_MODE=true` in `docker-compose.dev.yml` does three things:
 
 - PB proofs keep their Discord link. The bot never uses the R2 bucket of the clan, even if R2 settings are present. Discord links stop working after a while, so old screenshots disappear.
 - Admins get `/dev-jump`, see below.
+- Admins get `/dev-players`, see below. Real accounts still use the real hiscores.
 
 It reads the same bosses, skills and goals from Firebase as the clan bot. A change there shows on both bots.
 
@@ -204,6 +205,18 @@ The Watchtower that already runs updates the dev bot too. Do not add a second on
 Wait until the bot has done that before you jump again. A jump to Friday on a Friday or Saturday goes to the Friday after that: the running week ends first, then the next polls open. The clock only goes forward, and a jump survives a restart and an update.
 
 Discord itself does not jump. Its countdowns, such as the time left on a poll, use the real time, so they look too long after a jump. That is fine: the bot ends the poll itself.
+
+### Test players
+
+`/dev-players` with `add` makes 12 made-up members join the running week, with `remove` they disappear again with everything stored about them. Their kills and XP follow the clock of the bot and grow at 00:00 UTC, so a `/dev-jump` gives them gains. The boards follow within about a minute.
+
+Everyone has a fixed pace per week, so a full week from Sunday to Sunday shows every rule:
+
+- Bram and Cleo share the second place for the boss, Cleo and Dirk the third place for the skill.
+- Iris ends just under the minimum, Jaap reaches it only with two accounts together.
+- Kim only does skills, Luuk does nothing.
+
+In a week that they join halfway they gain less, so fewer of them reach the minimum. Points of a week go to the quarter in which it started: after a jump over the start of a quarter the leaderboard is empty.
 
 ### Start over with an empty dev bot
 
