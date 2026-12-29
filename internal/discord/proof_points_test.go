@@ -89,7 +89,9 @@ func (b *devBot) approve(t *testing.T, messageID, line, points string) {
 	t.Helper()
 	b.discord.takeAdminLog()
 	b.react(t, "owner", pb.ApproveEmoji, messageID)
-	if got := strings.Join(b.discord.takeAdminLog(), "\n"); !strings.HasPrefix(got, " ✅ <@owner> approved ") || !strings.HasSuffix(got, ": "+points+".") {
+	// A rank-up post of the approval before this one can come in between.
+	log := slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool { return strings.HasPrefix(line, "⬆️") })
+	if got := strings.Join(log, "\n"); !strings.HasPrefix(got, " ✅ <@owner> approved ") || !strings.HasSuffix(got, ": "+points+".") {
 		t.Errorf("admin log = %q, want an approval that ends in %q", got, points)
 	}
 	posts := b.discord.messages(t, submissionsName)
