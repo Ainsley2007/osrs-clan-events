@@ -54,14 +54,14 @@ func newFakeSession(t *testing.T, responses map[string]fakeResponse) (*discordgo
 }
 
 func TestVoteBoardPostPoll(t *testing.T) {
-	s, api := newFakeSession(t, map[string]fakeResponse{"POST /channels/c/messages": {200, `{"id":"m1"}`}})
+	s, fake := newFakeSession(t, map[string]fakeResponse{"POST /channels/c/messages": {200, `{"id":"m1"}`}})
 	long := "Crowd favourite: " + strings.Repeat("é", 60)
-	id, err := (&voteBoard{s}).PostPoll(t.Context(), "c", "Next?", []string{long, "Mystery pick"}, 38)
+	id, err := (&voteBoard{api: api{s}}).PostPoll(t.Context(), "c", "Next?", []string{long, "Mystery pick"}, 38)
 	if err != nil || id != "m1" {
 		t.Fatalf("PostPoll() = %q, %v, want m1", id, err)
 	}
 	var sent struct{ Poll *discordgo.Poll }
-	if err := json.Unmarshal([]byte(strings.SplitN(api.requests[0], " ", 3)[2]), &sent); err != nil {
+	if err := json.Unmarshal([]byte(strings.SplitN(fake.requests[0], " ", 3)[2]), &sent); err != nil {
 		t.Fatalf("decode request: %v", err)
 	}
 	if n := len([]rune(sent.Poll.Answers[0].Media.Text)); n != maxPollAnswerLen {
@@ -74,12 +74,12 @@ func TestVoteBoardPostPoll(t *testing.T) {
 
 // A retried post could create a second poll, so a gateway error is returned at once.
 func TestVoteBoardPostPollIsNotRetried(t *testing.T) {
-	s, api := newFakeSession(t, map[string]fakeResponse{"POST /channels/c/messages": {502, ""}})
-	if _, err := (&voteBoard{s}).PostPoll(t.Context(), "c", "Next?", []string{"a"}, 1); err == nil {
+	s, fake := newFakeSession(t, map[string]fakeResponse{"POST /channels/c/messages": {502, ""}})
+	if _, err := (&voteBoard{api: api{s}}).PostPoll(t.Context(), "c", "Next?", []string{"a"}, 1); err == nil {
 		t.Error("PostPoll() succeeded, want an error")
 	}
-	if len(api.requests) != 1 {
-		t.Errorf("requests = %d, want 1", len(api.requests))
+	if len(fake.requests) != 1 {
+		t.Errorf("requests = %d, want 1", len(fake.requests))
 	}
 }
 
@@ -87,18 +87,19 @@ func TestVoteBoardFindPoll(t *testing.T) {
 	s, _ := newFakeSession(t, map[string]fakeResponse{"GET /channels/c/messages": {200, `[
 		{"id":"m1","author":{"id":"bot"}},
 		{"id":"m2","author":{"id":"other"},"poll":{"question":{"text":"Next?"}}},
+		{"id":"m4","author":{"id":"bot"},"poll":{"question":{"text":"Next?"}}},
 		{"id":"m3","author":{"id":"bot"},"poll":{"question":{"text":"Next?"}}}]`}})
-	board := &voteBoard{s}
-	if id, err := board.FindPoll(t.Context(), "c", "Next?"); err != nil || id != "m3" {
+	board := &voteBoard{api: api{s}}
+	if id, err := board.FindPoll(t.Context(), "c", "Next?", []string{"m4"}); err != nil || id != "m3" {
 		t.Errorf("FindPoll() = %q, %v, want m3", id, err)
 	}
-	if id, err := board.FindPoll(t.Context(), "c", "Other?"); err != nil || id != "" {
+	if id, err := board.FindPoll(t.Context(), "c", "Other?", nil); err != nil || id != "" {
 		t.Errorf("FindPoll(unknown) = %q, %v, want none", id, err)
 	}
 }
 
 func TestVoteBoardReadsAndEndsPoll(t *testing.T) {
-	s, api := newFakeSession(t, map[string]fakeResponse{
+	s, fake := newFakeSession(t, map[string]fakeResponse{
 		"GET /channels/c/messages/closed": {200, `{"id":"closed","poll":{"expiry":"2027-01-03T00:00:20Z",
 			"answers":[{"answer_id":4,"poll_media":{"text":"a"}},{"answer_id":5,"poll_media":{"text":"b"}},{"answer_id":6,"poll_media":{"text":"c"}}],
 			"results":{"is_finalized":true,"answer_counts":[{"id":6,"count":7},{"id":4,"count":2}]}}}`},
@@ -107,7 +108,7 @@ func TestVoteBoardReadsAndEndsPoll(t *testing.T) {
 		"GET /channels/c/messages/forbidden":   {403, `{"code":50001,"message":"Missing Access"}`},
 		"POST /channels/c/polls/closed/expire": {200, `{}`},
 	})
-	board := &voteBoard{s}
+	board := &voteBoard{api: api{s}}
 
 	got, err := board.Poll(t.Context(), "c", "closed")
 	if err != nil {
@@ -129,18 +130,18 @@ func TestVoteBoardReadsAndEndsPoll(t *testing.T) {
 	if err := board.EndPoll(t.Context(), "c", "closed"); err != nil {
 		t.Errorf("EndPoll: %v", err)
 	}
-	if last := api.requests[len(api.requests)-1]; !strings.HasPrefix(last, "POST /channels/c/polls/closed/expire") {
+	if last := fake.requests[len(fake.requests)-1]; !strings.HasPrefix(last, "POST /channels/c/polls/closed/expire") {
 		t.Errorf("EndPoll sent %q", last)
 	}
 }
 
 func TestForceNextIsAdminOnly(t *testing.T) {
 	store := newBoardStore(t)
-	s, api := newFakeSession(t, map[string]fakeResponse{
+	s, fake := newFakeSession(t, map[string]fakeResponse{
 		"GET /guilds/g1":              {200, `{"id":"g1","owner_id":"owner"}`},
 		"GET /guilds/g1/members/user": {200, `{"user":{"id":"user"},"roles":[]}`},
 	})
-	b := &Bot{session: s, voteService: competition.NewVoteService(store, nil, &voteBoard{s})}
+	b := &Bot{session: s, voteService: competition.NewVoteService(store, nil, &voteBoard{api: api{s}}, nil)}
 	if perms := b.forceNextCommand().Definition.DefaultMemberPermissions; perms == nil || *perms != discordgo.PermissionAdministrator {
 		t.Error("/force-next is not limited to administrators")
 	}
@@ -153,7 +154,7 @@ func TestForceNextIsAdminOnly(t *testing.T) {
 	}})
 	b.wg.Wait()
 
-	if last := api.requests[len(api.requests)-1]; !strings.Contains(last, "you must be an administrator") {
+	if last := fake.requests[len(fake.requests)-1]; !strings.Contains(last, "you must be an administrator") {
 		t.Errorf("reply = %q, want a refusal", last)
 	}
 	if _, err := store.ForcedMetric(t.Context(), "g1", database.EventTypeBOTW); !errors.Is(err, database.ErrNotFound) {
@@ -171,5 +172,38 @@ func TestMetricChoices(t *testing.T) {
 	}
 	if got := metricChoices([]string{"Vorkath", "Zulrah"}, " zul"); len(got) != 1 || got[0].Name != "Zulrah" {
 		t.Errorf("metricChoices(zul) = %+v, want Zulrah", got)
+	}
+}
+
+func TestRemovePollLeavesOtherMessagesAlone(t *testing.T) {
+	d := newFakeDiscord()
+	logs := d.channel("logs")
+	logs.messages = []*fakeMessage{
+		{id: "1", author: "bot", content: "older"},
+		{id: "2", author: "bot", poll: &fakePoll{}},
+		{id: "3", author: "member", content: "hello"},
+		{id: "4", author: "bot", kind: messageTypePollResult, resultOf: "9"},
+		{id: "5", author: "bot", kind: messageTypePollResult, resultOf: "2"},
+	}
+	for _, message := range logs.messages {
+		if message.poll != nil {
+			message.poll.announced = true
+		}
+	}
+	session, err := discordgo.New("Bot test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Client = &http.Client{Transport: d}
+	removed, err := (&voteBoard{api: api{session}}).RemovePoll(t.Context(), "logs", "2")
+	if err != nil || !removed {
+		t.Errorf("RemovePoll() = %v, %v, want that the result message was there", removed, err)
+	}
+	var left []string
+	for _, message := range logs.messages {
+		left = append(left, message.id)
+	}
+	if diff := cmp.Diff([]string{"1", "3", "4"}, left); diff != "" {
+		t.Errorf("messages left (-want +got):\n%s", diff)
 	}
 }
