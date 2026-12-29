@@ -221,6 +221,18 @@ func TestTopThreeNeedsTheMinimum(t *testing.T) {
 	})
 }
 
+func TestAMinimumOfZeroNeedsAGain(t *testing.T) {
+	week := day(2027, 2, 7)
+	runPoints(t, week, func(p *pointsTest) {
+		event := p.begin(boss, week, map[string][]int64{"a": {1}, "b": {0}, "c": {-5}})
+		event.ThresholdKC = 0
+		if got := p.end(event); got.Members != 1 {
+			p.Errorf("PayWeek() = %+v, want 1 paid member", got)
+		}
+		p.wantTotals(map[string]int{"a": 8000, "b": 0, "c": 0})
+	})
+}
+
 func TestTiesShareThePlace(t *testing.T) {
 	week := day(2027, 2, 7)
 	runPoints(t, week, func(p *pointsTest) {
