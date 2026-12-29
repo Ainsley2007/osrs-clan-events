@@ -1,0 +1,62 @@
+// Package ranks has the ranks that members get for their points.
+package ranks
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+)
+
+// All is the one list of ranks, from low to high. The number of a rank is its
+// place in this list, from 1; the database stores only that number, so the order
+// must never change. The rest can: the bot changes the roles at its next start.
+var All = []Rank{
+	{"Sapphire", 0, "01-Sapphire.png", 0x1E55E8},
+	{"Emerald", 12_500, "02-Emerald.png", 0x17E74E},
+	{"Ruby", 37_500, "03-Ruby.png", 0xE42C08},
+	{"Diamond", 75_000, "04-Diamond.png", 0x9EE7FF},
+	{"Dragonstone", 125_000, "05-Dragonstone.png", 0x9A01F4},
+	{"Onyx", 262_500, "06-Onyx.png", 0x5E5E5E},
+	{"Zenyte", 450_000, "07-Zenyte.png", 0xE47A1A},
+	{"Hero", 687_500, "08-Hero.png", 0x7F09DC},
+	{"Legend", 975_000, "09-Legend.png", 0xC2CFA5},
+	{"Myth", 1_312_500, "10-Myth.png", 0x1078C1},
+}
+
+// Rank is one line of the list.
+type Rank struct {
+	Name    string // also of the Discord role
+	Points  int    // that a member needs
+	Picture string // a square PNG file in the folder pictures
+	Color   int    // of the cards about this rank
+}
+
+//go:embed pictures
+var pictures embed.FS
+
+// Get returns the rank with a number.
+func Get(number int) Rank { return All[number-1] }
+
+// For returns the number of the highest rank that points are enough for. It is
+// never lower than 1, also not for points below zero.
+func For(points int) int {
+	number := 1
+	for number < len(All) && points >= All[number].Points {
+		number++
+	}
+	return number
+}
+
+// PNG returns the content of the picture.
+func (r Rank) PNG() ([]byte, error) { return pictures.ReadFile("pictures/" + r.Picture) }
+
+// PictureID identifies the content of the picture: another picture has another
+// ID, also in a file with the same name.
+func (r Rank) PictureID() (string, error) {
+	png, err := r.PNG()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(png)
+	return hex.EncodeToString(sum[:]), nil
+}
