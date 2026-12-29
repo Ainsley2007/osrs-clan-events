@@ -145,7 +145,7 @@ func (gi *guildInitializer) keepChannels(ctx context.Context, guild *database.Gu
 		return fmt.Errorf("look up the category %s: %w", eventsCategoryName, err)
 	}
 	if category == nil {
-		category, err = gi.createChannel(ctx, guild, &guild.EventsCategoryID, discordgo.GuildChannelCreateData{
+		category, err = gi.createChannel(ctx, guild, existing, &guild.EventsCategoryID, discordgo.GuildChannelCreateData{
 			Name: eventsCategoryName,
 			Type: discordgo.ChannelTypeGuildCategory,
 		})
@@ -204,7 +204,7 @@ func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Gui
 		if err != nil {
 			return nil, fmt.Errorf("load the roles for #%s: %w", name, err)
 		}
-		return gi.createChannel(ctx, guild, id, discordgo.GuildChannelCreateData{
+		return gi.createChannel(ctx, guild, existing, id, discordgo.GuildChannelCreateData{
 			Name:                 name,
 			Type:                 discordgo.ChannelTypeGuildText,
 			ParentID:             categoryID,
@@ -231,14 +231,46 @@ func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Gui
 	return channel, nil
 }
 
-func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.Guild, id *string, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
-	channel, err := gi.api.createChannel(ctx, guild.GuildID, data)
+// createChannel makes a channel and saves its ID, unless an earlier attempt made
+// it without the bot knowing.
+func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, id *string, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+	channel, err := gi.findUnsavedChannel(ctx, guild, existing, data)
 	if err != nil {
-		return nil, fmt.Errorf("create %s: %w", data.Name, err)
+		return nil, fmt.Errorf("look for an earlier %s: %w", data.Name, err)
+	}
+	if channel != nil {
+		log.Printf("[Guild %s] Found %s from an earlier attempt: %s", guild.GuildID, data.Name, channel.ID)
+	} else {
+		channel, err = gi.api.createChannel(ctx, guild.GuildID, data)
+		if err != nil {
+			return nil, fmt.Errorf("create %s: %w", data.Name, err)
+		}
+		log.Printf("[Guild %s] Created %s: %s", guild.GuildID, data.Name, channel.ID)
 	}
 	*id = channel.ID
-	log.Printf("[Guild %s] Created %s: %s", guild.GuildID, data.Name, channel.ID)
 	return channel, gi.saveGuild(ctx, guild)
+}
+
+// findUnsavedChannel looks for a channel as described by data, or returns nil. It
+// exists if the bot never got the answer to an earlier attempt. A category must
+// be empty, because the bot saves its category before it puts anything in it.
+func (gi *guildInitializer) findUnsavedChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+	for _, channel := range existing {
+		if channel.Name != data.Name || channel.Type != data.Type || channel.ParentID != data.ParentID || channel.ID == guild.LogChannelID {
+			continue
+		}
+		if channel.Type == discordgo.ChannelTypeGuildCategory {
+			empty, err := gi.isEmptyCategory(ctx, guild.GuildID, existing, channel.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !empty {
+				continue
+			}
+		}
+		return channel, nil
+	}
+	return nil, nil
 }
 
 // orderChannels puts the channels in the given order if they are not.

@@ -1,7 +1,10 @@
 package discord
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -326,6 +329,47 @@ func TestOldCategoriesWaitForTheGateway(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestLostReplyDoesNotGiveASecondChannel(t *testing.T) {
+	for _, name := range wantSetup {
+		t.Run(name, func(t *testing.T) {
+			b, server := newServerBot(t)
+			server.intercept = func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/guilds/g1/channels") {
+					return nil, nil
+				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				r.Body = io.NopCloser(bytes.NewReader(body))
+				if !strings.Contains(string(body), `"name":"`+name+`"`) {
+					return nil, nil
+				}
+				server.intercept = nil
+				if _, err := server.RoundTrip(r); err != nil {
+					t.Error(err)
+				}
+				return nil, errors.New("connection reset")
+			}
+			if err := b.initialize(t); err == nil {
+				t.Error("InitializeGuild: no error")
+			}
+			b.mustInitialize(t)
+			wantComplete(t, b, server)
+		})
+	}
+}
+
+func TestSetupLeavesACategoryInUseAlone(t *testing.T) {
+	b, server := newServerBot(t)
+	for _, hidden := range []bool{false, true} {
+		category := server.add("Clan Events", "", discordgo.ChannelTypeGuildCategory)
+		server.add("staff", category.ID, discordgo.ChannelTypeGuildText).hidden = hidden
+	}
+	b.mustInitialize(t)
+	b.wantTree(t, append(slices.Clone(newTree), "Clan Events", "Clan Events/staff", "Clan Events", "Clan Events/staff")...)
 }
 
 func TestRefusedDeletionIsReportedOnce(t *testing.T) {
