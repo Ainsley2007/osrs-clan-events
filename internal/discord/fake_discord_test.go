@@ -31,6 +31,10 @@ type fakeDiscord struct {
 	colors   []int          // of the embeds in adminLog
 	dms      int
 
+	// gateway is what the bot knows from the gateway. It hears about new channels,
+	// but not in time about those that it moves or deletes itself.
+	gateway *discordgo.State
+
 	// fail, if set, answers a request when it returns a status. The name is that
 	// of the channel or message that is made, or of the channel that is changed.
 	fail func(method, path, name string) (status int, body string)
@@ -42,6 +46,7 @@ type fakeDiscord struct {
 type fakeChannel struct {
 	discordgo.Channel
 	messages []*fakeMessage
+	hidden   bool // the bot has no View Channel
 }
 
 type fakeMessage struct {
@@ -88,7 +93,29 @@ func (d *fakeDiscord) newID() string {
 func (d *fakeDiscord) add(name, parentID string, kind discordgo.ChannelType) *fakeChannel {
 	channel := &fakeChannel{Channel: discordgo.Channel{ID: d.newID(), GuildID: "g1", Name: name, ParentID: parentID, Type: kind, Position: len(d.channels)}}
 	d.channels = append(d.channels, channel)
+	if d.gateway != nil {
+		if err := d.gateway.ChannelAdd(channel.gatewayChannel()); err != nil {
+			panic(err)
+		}
+	}
 	return channel
+}
+
+// gatewayChannel has only what the gateway also tells about a hidden channel.
+func (c *fakeChannel) gatewayChannel() *discordgo.Channel {
+	return &discordgo.Channel{ID: c.ID, GuildID: c.GuildID, Type: c.Type, ParentID: c.ParentID}
+}
+
+// connect sends the server to the state of a bot that has just started.
+func (d *fakeDiscord) connect(state *discordgo.State) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	guild := &discordgo.Guild{ID: "g1"}
+	for _, channel := range d.channels {
+		guild.Channels = append(guild.Channels, channel.gatewayChannel())
+	}
+	d.gateway = state
+	return state.GuildAdd(guild)
 }
 
 func (d *fakeDiscord) channel(id string) *fakeChannel {
@@ -238,7 +265,9 @@ func (d *fakeDiscord) answerGuildChannels(method string, body []byte, sent sentT
 	}
 	var channels []discordgo.Channel
 	for _, channel := range d.channels {
-		channels = append(channels, channel.Channel)
+		if !channel.hidden {
+			channels = append(channels, channel.Channel)
+		}
 	}
 	return http.StatusOK, asJSON(channels)
 }
@@ -247,6 +276,9 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 	channel := d.channel(id)
 	if channel == nil {
 		return http.StatusNotFound, unknownChannel
+	}
+	if channel.hidden {
+		return http.StatusForbidden, missingAccess
 	}
 	if len(rest) == 0 {
 		switch r.Method {

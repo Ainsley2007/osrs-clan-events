@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -55,7 +56,14 @@ func (gi *guildInitializer) removeOldChannels(ctx context.Context, guild *databa
 		return fmt.Errorf("list channels: %w", err)
 	}
 	for _, id := range categoryIDs {
-		if *id == "" || slices.ContainsFunc(channels, func(c *discordgo.Channel) bool { return c.ParentID == *id }) {
+		if *id == "" {
+			continue
+		}
+		empty, err := gi.isEmptyCategory(ctx, guild.GuildID, channels, *id)
+		if err != nil {
+			return fmt.Errorf("look for channels in old category %s: %w", *id, err)
+		}
+		if !empty {
 			continue
 		}
 		if err := gi.deleteOldChannel(ctx, guild, channels, id); err != nil {
@@ -63,6 +71,55 @@ func (gi *guildInitializer) removeOldChannels(ctx context.Context, guild *databa
 		}
 	}
 	return nil
+}
+
+// isEmptyCategory reports whether a category has no channels. The given list of
+// Discord leaves out the channels that the bot may not view; only the gateway
+// tells that those exist. It returns an error if that is not known yet.
+func (gi *guildInitializer) isEmptyCategory(ctx context.Context, guildID string, visible []*discordgo.Channel, categoryID string) (bool, error) {
+	if slices.ContainsFunc(visible, func(c *discordgo.Channel) bool { return c.ParentID == categoryID }) {
+		return false, nil
+	}
+	children, err := gi.gatewayChildren(guildID, categoryID)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range children {
+		// The gateway may not have told yet that the bot moved or deleted it.
+		channel, err := gi.api.channel(ctx, id)
+		switch {
+		case isGoneErr(err):
+		case isRefused(err):
+			return false, nil
+		case err != nil:
+			return false, err
+		case channel.ParentID == categoryID:
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// gatewayChildren returns the IDs of the channels in a category according to the
+// gateway, also of those that the bot may not view.
+func (gi *guildInitializer) gatewayChildren(guildID, categoryID string) ([]string, error) {
+	state := gi.api.session.State
+	guild, err := state.Guild(guildID)
+	if err != nil {
+		return nil, fmt.Errorf("the gateway has not sent the server: %w", err)
+	}
+	state.RLock()
+	defer state.RUnlock()
+	if guild.Unavailable { // right after connecting there is only its ID
+		return nil, errors.New("the gateway has not sent the channels of the server yet")
+	}
+	var ids []string
+	for _, channel := range guild.Channels {
+		if channel.ParentID == categoryID {
+			ids = append(ids, channel.ID)
+		}
+	}
+	return ids, nil
 }
 
 func (gi *guildInitializer) deleteOldChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, id *string) error {

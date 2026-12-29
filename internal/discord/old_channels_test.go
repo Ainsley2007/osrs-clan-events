@@ -227,6 +227,9 @@ func TestOldChannelsThatStay(t *testing.T) {
 		{"a channel of someone else, with the name of an old one, in an old category", func(t *testing.T, b *devBot) {
 			b.discord.add("botw-weekly", b.guild(t).PBCategoryID, discordgo.ChannelTypeGuildText)
 		}, []string{"PB", "PB/botw-weekly"}},
+		{"a channel that the bot cannot see, in an old category", func(t *testing.T, b *devBot) {
+			b.discord.add("staff-only", b.guild(t).SOTWCategoryID, discordgo.ChannelTypeGuildText).hidden = true
+		}, []string{"SOTW", "SOTW/staff-only"}},
 		{"a poll whose result is not used yet", func(t *testing.T, b *devBot) {
 			b.openOldPolls(t)
 			for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
@@ -248,6 +251,9 @@ func TestOldChannelsThatStay(t *testing.T) {
 				for range 2 {
 					b.mustInitialize(t)
 					b.wantTree(t, append(slices.Clone(newTree), tt.want...)...)
+				}
+				if got := b.discord.takeAdminLog(); len(got) != 0 {
+					t.Errorf("admin log = %q, want nothing, because this is normal", got)
 				}
 			})
 		})
@@ -293,6 +299,33 @@ func TestOldChannelsThatStay(t *testing.T) {
 			b.wantTree(t, newTree...)
 		})
 	})
+}
+
+func TestOldCategoriesWaitForTheGateway(t *testing.T) {
+	for name, forget := range map[string]func(state *discordgo.State) error{
+		"server not sent": func(state *discordgo.State) error { return state.GuildRemove(&discordgo.Guild{ID: "g1"}) },
+		"only its ID": func(state *discordgo.State) error {
+			return state.GuildAdd(&discordgo.Guild{ID: "g1", Unavailable: true})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runUpgrade(t, func(t *testing.T, b *devBot) {
+				b.discord.gateway = nil
+				if err := forget(b.session.State); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.initialize(t); err == nil {
+					t.Error("InitializeGuild: no error, so it is not tried again soon")
+				}
+				b.wantTree(t, append(slices.Clone(newTree), "BOTW", "SOTW", "PB")...)
+				if err := b.discord.connect(b.session.State); err != nil {
+					t.Fatal(err)
+				}
+				b.mustInitialize(t)
+				b.wantTree(t, newTree...)
+			})
+		})
+	}
 }
 
 func TestRefusedDeletionIsReportedOnce(t *testing.T) {

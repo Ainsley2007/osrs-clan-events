@@ -143,8 +143,8 @@ func (b *devBot) build(t *testing.T) {
 	}
 	session.Client = &http.Client{Transport: b.discord}
 	session.State.User = &discordgo.User{ID: "bot"}
-	if err := session.State.GuildAdd(&discordgo.Guild{ID: "g1"}); err != nil {
-		t.Fatalf("GuildAdd: %v", err)
+	if err := b.discord.connect(session.State); err != nil {
+		t.Fatalf("connect: %v", err)
 	}
 
 	if b.metrics == nil {
