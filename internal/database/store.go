@@ -304,6 +304,20 @@ type ProofMember struct {
 	DisplayName   string
 }
 
+// Split is a drop whose value was shared in the clan. It has the statuses of a PB
+// submission.
+type Split struct {
+	ID             int64
+	GuildID        string
+	DropName       string // may be empty
+	Value          int64
+	Members        []ProofMember // who sent it in comes first
+	ProofURL       string
+	ProofMessageID string
+	Status         PBSubmissionStatus
+	CreatedAt      time.Time
+}
+
 // Award is what the members of an approved PB or drop split earn.
 type Award struct {
 	Source       PointSource

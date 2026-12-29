@@ -262,6 +262,28 @@ func (s *SQLiteStore) init() error {
 			PRIMARY KEY (submission_id, discord_user_id),
 			FOREIGN KEY (submission_id) REFERENCES pb_submissions(id) ON DELETE CASCADE
 		);`,
+		`CREATE TABLE IF NOT EXISTS drop_splits (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			guild_id TEXT NOT NULL,
+			drop_name TEXT NOT NULL,
+			value INTEGER NOT NULL,
+			proof_url TEXT NOT NULL,
+			proof_message_id TEXT,
+			status TEXT NOT NULL,
+			reviewed_by_discord_id TEXT,
+			reviewed_at DATETIME,
+			created_at DATETIME NOT NULL,
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_drop_splits_message ON drop_splits(guild_id, proof_message_id);`,
+		`CREATE TABLE IF NOT EXISTS split_members (
+			submission_id INTEGER NOT NULL,
+			position INTEGER NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			display_name TEXT NOT NULL,
+			PRIMARY KEY (submission_id, discord_user_id),
+			FOREIGN KEY (submission_id) REFERENCES drop_splits(id) ON DELETE CASCADE
+		);`,
 	}
 
 	for _, query := range queries {

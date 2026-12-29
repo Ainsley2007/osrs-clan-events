@@ -109,7 +109,7 @@ func TestPersistFromURLUploadsAndDeletes(t *testing.T) {
 	ctx := t.Context()
 	store, s3, images := newFakeR2(t)
 
-	got, err := store.PersistFromURL(ctx, 42, images+"/proof.png")
+	got, err := store.PersistFromURL(ctx, "42", images+"/proof.png")
 	if err != nil {
 		t.Fatalf("PersistFromURL: %v", err)
 	}
@@ -119,19 +119,28 @@ func TestPersistFromURLUploadsAndDeletes(t *testing.T) {
 	if !store.Owns(got) {
 		t.Errorf("Owns(%q) = false, want true", got)
 	}
-	if _, err := store.PersistFromURL(ctx, 4, images+"/proof.png"); err != nil {
+	if _, err := store.PersistFromURL(ctx, "4", images+"/proof.png"); err != nil {
 		t.Fatalf("PersistFromURL(4): %v", err)
 	}
-	if diff := cmp.Diff([]string{"4.png", "42.png"}, s3.keys()); diff != "" {
+	if _, err := store.PersistFromURL(ctx, "split-4", images+"/proof.png"); err != nil {
+		t.Fatalf("PersistFromURL(split-4): %v", err)
+	}
+	if diff := cmp.Diff([]string{"4.png", "42.png", "split-4.png"}, s3.keys()); diff != "" {
 		t.Errorf("stored keys mismatch (-want +got):\n%s", diff)
 	}
 	if s3.objects["42.png"] != "image/png" {
 		t.Errorf("stored content type = %q, want image/png", s3.objects["42.png"])
 	}
 
-	// Deleting submission 4 must not touch submission 42.
-	if err := store.DeleteBySubmissionID(ctx, 4); err != nil {
-		t.Fatalf("DeleteBySubmissionID: %v", err)
+	// Deleting split 4 must not touch PB 4, and deleting PB 4 not PB 42.
+	if err := store.Delete(ctx, "split-4"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if diff := cmp.Diff([]string{"4.png", "42.png"}, s3.keys()); diff != "" {
+		t.Errorf("keys after deleting the split mismatch (-want +got):\n%s", diff)
+	}
+	if err := store.Delete(ctx, "4"); err != nil {
+		t.Fatalf("Delete: %v", err)
 	}
 	if diff := cmp.Diff([]string{"42.png"}, s3.keys()); diff != "" {
 		t.Errorf("keys after delete mismatch (-want +got):\n%s", diff)
@@ -141,7 +150,7 @@ func TestPersistFromURLUploadsAndDeletes(t *testing.T) {
 func TestPersistFromURLDownloadFailure(t *testing.T) {
 	store, s3, images := newFakeR2(t)
 
-	_, err := store.PersistFromURL(t.Context(), 1, images+"/expired.png")
+	_, err := store.PersistFromURL(t.Context(), "1", images+"/expired.png")
 	if !errors.Is(err, ErrUnavailableProof) {
 		t.Errorf("PersistFromURL(404 image) error = %v, want ErrUnavailableProof", err)
 	}
@@ -154,20 +163,20 @@ func TestPersistFromURLUploadFailure(t *testing.T) {
 	store, _, images := newFakeR2(t)
 	store.bucket = "missing"
 
-	if _, err := store.PersistFromURL(t.Context(), 1, images+"/proof.png"); !errors.Is(err, ErrUnavailableProof) {
+	if _, err := store.PersistFromURL(t.Context(), "1", images+"/proof.png"); !errors.Is(err, ErrUnavailableProof) {
 		t.Errorf("PersistFromURL(bad bucket) error = %v, want ErrUnavailableProof", err)
 	}
 }
 
-func TestDeleteBySubmissionIDReportsFailure(t *testing.T) {
+func TestDeleteReportsFailure(t *testing.T) {
 	store, s3, images := newFakeR2(t)
-	if _, err := store.PersistFromURL(t.Context(), 5, images+"/proof.png"); err != nil {
+	if _, err := store.PersistFromURL(t.Context(), "5", images+"/proof.png"); err != nil {
 		t.Fatalf("PersistFromURL: %v", err)
 	}
 	s3.failDeletes = true
 
-	if err := store.DeleteBySubmissionID(t.Context(), 5); err == nil {
-		t.Error("DeleteBySubmissionID() error = nil, want the delete error")
+	if err := store.Delete(t.Context(), "5"); err == nil {
+		t.Error("Delete() error = nil, want the delete error")
 	}
 }
 

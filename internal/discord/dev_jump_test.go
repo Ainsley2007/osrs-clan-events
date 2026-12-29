@@ -20,6 +20,7 @@ import (
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
+	"osrs-events/internal/splits"
 )
 
 type fakeMetrics struct{}
@@ -177,6 +178,7 @@ func (b *devBot) build(t *testing.T) {
 		stopRunning:        stopRunning,
 		pbBoard:            pbBoard,
 		pbService:          pb.NewService(b.store, b.proofStore, pbBoard, points),
+		splitService:       splits.NewService(b.store, b.proofStore, pbBoard, points),
 		reviewLocks:        newGuildLocks(),
 		session:            session,
 		devClock:           jumper,

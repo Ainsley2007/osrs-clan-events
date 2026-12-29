@@ -138,3 +138,78 @@ func TestPBTeammatesAreStored(t *testing.T) {
 		t.Errorf("%d teammates left after the bot left the server, want none", n)
 	}
 }
+
+func newPendingSplit(t *testing.T, store *SQLiteStore, messageID string) *Split {
+	t.Helper()
+	split := &Split{GuildID: "g1", DropName: "Twisted bow", Value: 1_600_000_000, Members: []ProofMember{{"u2", "Bram"}, {"u1", "Ada"}},
+		ProofURL: "https://cdn.example/shot.png", Status: PBSubmissionPending, CreatedAt: time.Now().UTC()}
+	if err := store.CreateSplit(t.Context(), split); err != nil {
+		t.Fatalf("CreateSplit: %v", err)
+	}
+	split.ProofURL, split.ProofMessageID = "https://proofs.example/split-1.png", messageID
+	if err := store.SaveSplitProof(t.Context(), split.ID, split.ProofURL, messageID); err != nil {
+		t.Fatalf("SaveSplitProof: %v", err)
+	}
+	return split
+}
+
+func TestSplitApprovalAndPointsHappenTogether(t *testing.T) {
+	ctx := t.Context()
+	store := newAwardStore(t)
+	split := newPendingSplit(t, store, "m1")
+	if got, err := store.SplitByProofMessageID(ctx, "g1", "m1"); err != nil || !cmp.Equal(split, got) {
+		t.Errorf("SplitByProofMessageID() = %+v, %v, want %+v", got, err, split)
+	}
+	if _, err := store.SplitByProofMessageID(ctx, "g2", "m1"); err != ErrNotFound {
+		t.Errorf("SplitByProofMessageID in another server = %v, want ErrNotFound", err)
+	}
+	approve := func() error {
+		_, err := store.ApproveSplit(ctx, split, "admin", time.Now().UTC(), awardOf(PointSourceSplit, split.ID, "", ProofMember{"u1", "Ada"}, ProofMember{"u2", "Bram"}))
+		return err
+	}
+	repair := failSecondPayout(t, store)
+	if err := approve(); err == nil {
+		t.Fatal("approval on a broken database went through")
+	}
+	if n := store.count(t, `SELECT COUNT(*) FROM point_payouts`); n != 0 {
+		t.Errorf("%d payouts after an approval that failed, want none", n)
+	}
+	if pending, err := store.PendingSplits(ctx, "g1"); err != nil || len(pending) != 1 {
+		t.Errorf("PendingSplits() = %v, %v, want the split", pending, err)
+	}
+	repair()
+
+	var wg sync.WaitGroup
+	results := make([]error, 8)
+	for i := range results {
+		wg.Go(func() { results[i] = approve() })
+	}
+	wg.Wait()
+	approved := 0
+	for _, err := range results {
+		if err == nil {
+			approved++
+		} else if err != ErrPBSubmissionNotPending {
+			t.Errorf("approve: %v", err)
+		}
+	}
+	if total, err := store.TotalPoints(ctx, "g1", "u1"); approved != 1 || err != nil || total != 3000 {
+		t.Errorf("%d approvals and %d points, %v, want 1 and 3000", approved, total, err)
+	}
+	if err := store.RejectSplit(ctx, split.ID, "admin", time.Now().UTC()); err != ErrPBSubmissionNotPending {
+		t.Errorf("rejecting an approved split = %v, want ErrPBSubmissionNotPending", err)
+	}
+}
+
+func TestDeleteGuildRemovesSplits(t *testing.T) {
+	store := newAwardStore(t)
+	newPendingSplit(t, store, "m1")
+	if err := store.DeleteGuild(t.Context(), "g1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"drop_splits", "split_members", "point_payouts"} {
+		if n := store.count(t, `SELECT COUNT(*) FROM `+table); n != 0 {
+			t.Errorf("%d rows left in %s after the bot left the server, want none", n, table)
+		}
+	}
+}

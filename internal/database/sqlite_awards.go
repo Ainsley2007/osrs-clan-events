@@ -73,7 +73,10 @@ func (s *SQLiteStore) PaidForProof(ctx context.Context, guildID string, source P
 // proofMemberTable is a table that stores the members of submissions in order.
 type proofMemberTable string
 
-const pbTeammates proofMemberTable = "pb_teammates"
+const (
+	pbTeammates  proofMemberTable = "pb_teammates"
+	splitMembers proofMemberTable = "split_members"
+)
 
 func (table proofMemberTable) save(ctx context.Context, tx *sql.Tx, submissionID int64, members []ProofMember) error {
 	for i, member := range members {

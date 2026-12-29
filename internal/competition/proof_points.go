@@ -23,6 +23,26 @@ func PBPoints(place int) int {
 	return top3Points(pbTop3, place)
 }
 
+// SplitMinimum is the lowest total value of a drop split that pays points.
+const SplitMinimum = 1_000_000
+
+var splitPoints = []struct {
+	from   int64 // total value
+	points int
+}{
+	{1_000_000_000, 5000}, {200_000_000, 3500}, {50_000_000, 2000}, {10_000_000, 1000}, {SplitMinimum, 500},
+}
+
+// SplitPoints returns the points per member for a drop split of a total value.
+func SplitPoints(value int64) int {
+	for _, row := range splitPoints {
+		if value >= row.from {
+			return row.points
+		}
+	}
+	return 0
+}
+
 // PaysProofFrom reports whether a proof that was sent in at a time pays points.
 func (s *PointsService) PaysProofFrom(sentAt time.Time) bool {
 	return !s.start.IsZero() && !sentAt.Before(s.start)

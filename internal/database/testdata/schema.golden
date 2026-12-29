@@ -1,3 +1,6 @@
+-- index idx_drop_splits_message
+CREATE INDEX idx_drop_splits_message ON drop_splits(guild_id, proof_message_id)
+
 -- index idx_missing_account_notifications_guild_resolved
 CREATE INDEX idx_missing_account_notifications_guild_resolved
 ON missing_account_notifications(guild_id, resolved_at)
@@ -46,6 +49,21 @@ guild_id TEXT NOT NULL,
 problem TEXT NOT NULL,
 reported_at DATETIME NOT NULL,
 PRIMARY KEY (guild_id, problem)
+)
+
+-- table drop_splits
+CREATE TABLE drop_splits (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+drop_name TEXT NOT NULL,
+value INTEGER NOT NULL,
+proof_url TEXT NOT NULL,
+proof_message_id TEXT,
+status TEXT NOT NULL,
+reviewed_by_discord_id TEXT,
+reviewed_at DATETIME,
+created_at DATETIME NOT NULL,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
 )
 
 -- table events
@@ -293,6 +311,16 @@ FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
 FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
 )
 
+-- table split_members
+CREATE TABLE split_members (
+submission_id INTEGER NOT NULL,
+position INTEGER NOT NULL,
+discord_user_id TEXT NOT NULL,
+display_name TEXT NOT NULL,
+PRIMARY KEY (submission_id, discord_user_id),
+FOREIGN KEY (submission_id) REFERENCES drop_splits(id) ON DELETE CASCADE
+)
+
 -- table weekly_posts
 CREATE TABLE weekly_posts (
 guild_id TEXT NOT NULL,
@@ -308,6 +336,9 @@ id | rsn | discord_user_id | error_count | is_active
 
 -- rows admin_problems
 guild_id | problem | reported_at
+
+-- rows drop_splits
+id | guild_id | drop_name | value | proof_url | proof_message_id | status | reviewed_by_discord_id | reviewed_at | created_at
 
 -- rows events
 id | guild_id | type | week_number | metric_json_id | bosses_to_track | start_time | end_time | is_active | points_per_kc | points_per_xp | threshold_kc | xp_threshold | picked_by
@@ -397,6 +428,9 @@ guild_id | quarter | settled_at
 
 -- rows snapshots
 id | event_id | account_id | start_value | current_value
+
+-- rows split_members
+submission_id | position | discord_user_id | display_name
 
 -- rows weekly_posts
 guild_id | week_start | channel_id | message_id | finished

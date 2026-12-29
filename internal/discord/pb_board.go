@@ -30,7 +30,7 @@ type pbBoardStore interface {
 
 // pbBoard publishes PBs to Discord: the proof queue messages moderators
 // react to, and the leaderboard group messages. It implements
-// pb.ProofQueue.
+// pb.ProofQueue and splits.ProofQueue.
 type pbBoard struct {
 	store    pbBoardStore
 	session  *discordgo.Session
@@ -58,15 +58,18 @@ func newPBBoard(store pbBoardStore, api api, problems *problemLog) *pbBoard {
 // PostForReview posts the submission to the proof queue channel with the
 // approve and reject reactions. Failing to add a reaction is only logged.
 func (b *pbBoard) PostForReview(channelID string, submission *database.PBSubmission, category *database.PBCategory) (string, error) {
-	msg, err := b.session.ChannelMessageSendEmbed(channelID, b.buildSubmissionProofEmbed(submission, category))
+	return b.postForReview(channelID, b.buildSubmissionProofEmbed(submission, category))
+}
+
+func (b *pbBoard) postForReview(channelID string, embed *discordgo.MessageEmbed) (string, error) {
+	msg, err := b.session.ChannelMessageSendEmbed(channelID, embed)
 	if err != nil {
-		return "", err
+		return "", &apiError{err}
 	}
-	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.ApproveEmoji); err != nil {
-		log.Printf("failed to add approve reaction for pb submission %d: %v", submission.ID, err)
-	}
-	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.RejectEmoji); err != nil {
-		log.Printf("failed to add reject reaction for pb submission %d: %v", submission.ID, err)
+	for _, emoji := range []string{pb.ApproveEmoji, pb.RejectEmoji} {
+		if err := b.session.MessageReactionAdd(channelID, msg.ID, emoji); err != nil {
+			log.Printf("Failed to add the reaction %s to proof message %s: %v", emoji, msg.ID, err)
+		}
 	}
 	return msg.ID, nil
 }

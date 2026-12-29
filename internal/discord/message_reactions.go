@@ -132,10 +132,17 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 
 func (b *Bot) findProof(ctx context.Context, guildID, messageID string) (proof, error) {
 	submission, category, err := b.pbService.SubmissionByProofMessage(ctx, guildID, messageID)
+	if err == nil {
+		return &pbProof{bot: b, submission: submission, category: category}, nil
+	}
+	if !errors.Is(err, database.ErrNotFound) {
+		return nil, err
+	}
+	split, err := b.splitService.ByProofMessage(ctx, guildID, messageID)
 	if err != nil {
 		return nil, err
 	}
-	return &pbProof{bot: b, submission: submission, category: category}, nil
+	return &splitProof{bot: b, split: split}, nil
 }
 
 func whyNotCounted(err error) string {

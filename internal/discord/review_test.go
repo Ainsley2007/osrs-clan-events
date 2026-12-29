@@ -45,11 +45,11 @@ type brokenStorage struct {
 
 func (s *brokenStorage) Owns(string) bool { return false }
 
-func (s *brokenStorage) PersistFromURL(ctx context.Context, id int64, url string) (string, error) {
+func (s *brokenStorage) PersistFromURL(ctx context.Context, name, url string) (string, error) {
 	if s.broken {
 		return "", proofstorage.ErrUnavailableProof
 	}
-	return s.OriginalLinks.PersistFromURL(ctx, id, url)
+	return s.OriginalLinks.PersistFromURL(ctx, name, url)
 }
 
 func (b *devBot) postLink(t *testing.T, messageID string) string {

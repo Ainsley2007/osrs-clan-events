@@ -228,8 +228,8 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 type mockProofStore struct {
 	persistURL string
 	persistErr error
-	persisted  []int64
-	deleted    []int64
+	persisted  []string
+	deleted    []string
 }
 
 const mockProofBaseURL = "https://proof.example/"
@@ -238,19 +238,19 @@ func (m *mockProofStore) Owns(proofURL string) bool {
 	return strings.HasPrefix(proofURL, mockProofBaseURL)
 }
 
-func (m *mockProofStore) PersistFromURL(_ context.Context, submissionID int64, _ string) (string, error) {
-	m.persisted = append(m.persisted, submissionID)
+func (m *mockProofStore) PersistFromURL(_ context.Context, name, _ string) (string, error) {
+	m.persisted = append(m.persisted, name)
 	if m.persistErr != nil {
 		return "", m.persistErr
 	}
 	if m.persistURL != "" {
 		return m.persistURL, nil
 	}
-	return fmt.Sprintf("https://proof.example/%d.png", submissionID), nil
+	return mockProofBaseURL + name + ".png", nil
 }
 
-func (m *mockProofStore) DeleteBySubmissionID(_ context.Context, submissionID int64) error {
-	m.deleted = append(m.deleted, submissionID)
+func (m *mockProofStore) Delete(_ context.Context, name string) error {
+	m.deleted = append(m.deleted, name)
 	return nil
 }
 
@@ -353,7 +353,7 @@ func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
 	if result.Submission.ProofURL != "https://proof.example/42.png" {
 		t.Errorf("HandleApproval().Submission.ProofURL = %q, want the durable URL %q", result.Submission.ProofURL, "https://proof.example/42.png")
 	}
-	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != 7 {
+	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != "7" {
 		t.Errorf("HandleApproval() deleted proofs %v, want [7] (the superseded record)", proofStore.deleted)
 	}
 }

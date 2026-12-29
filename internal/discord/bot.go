@@ -18,6 +18,7 @@ import (
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/scheduler"
+	"osrs-events/internal/splits"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -35,6 +36,7 @@ type Bot struct {
 	leaderboardService *eventBoard
 	pointsService      *competition.PointsService
 	pbService          *pb.Service
+	splitService       *splits.Service
 	pbBoard            *pbBoard
 	reviewLocks        *guildLocks // by message in the proof queue instead of by guild
 	handlers           map[string]Command
@@ -100,6 +102,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		leaderboardService: leaderboardService,
 		pointsService:      pointsService,
 		pbService:          pbService,
+		splitService:       splits.NewService(store, proofStore, pbBoard, pointsService),
 		pbBoard:            pbBoard,
 		reviewLocks:        newGuildLocks(),
 		notifier:           NewSessionNotifier(api),

@@ -239,7 +239,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 
 	// Copy the proof to durable storage now. Discord attachment links expire
 	// after about a day, and a review can take longer than that.
-	proofURL, err := s.proofStore.PersistFromURL(ctx, submission.ID, input.ProofURL)
+	proofURL, err := s.proofStore.PersistFromURL(ctx, proofName(submission.ID), input.ProofURL)
 	if err != nil {
 		s.abandonSubmission(ctx, submission.ID)
 		return nil, nil, fmt.Errorf("could not save your proof image, please try again (%w)", err)
@@ -318,7 +318,7 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	if !s.proofStore.Owns(proofURL) {
 		// Submitted before proofs were copied at submit time: copy it now,
 		// and keep the copy even if this approval does not go through.
-		proofURL, err = s.proofStore.PersistFromURL(ctx, submission.ID, submission.ProofURL)
+		proofURL, err = s.proofStore.PersistFromURL(ctx, proofName(submission.ID), submission.ProofURL)
 		if err != nil {
 			return nil, err
 		}
@@ -365,7 +365,7 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	}
 
 	if existing != nil {
-		if err := s.proofStore.DeleteBySubmissionID(ctx, existing.ProofSubmissionID); err != nil {
+		if err := s.proofStore.Delete(ctx, proofName(existing.ProofSubmissionID)); err != nil {
 			log.Printf("failed to delete superseded pb proof for submission %d: %v", existing.ProofSubmissionID, err)
 		}
 	}
@@ -396,9 +396,17 @@ func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, cate
 	return nil
 }
 
+// proofName is the name of a submission's image in the proof store.
+func proofName(submissionID int64) string { return strconv.FormatInt(submissionID, 10) }
+
+// abandonTimeout is for closing a submission whose own time may be over.
+const abandonTimeout = 10 * time.Second
+
 // abandonSubmission closes a submission that could not be fully set up, so
 // it never lingers as pending, and removes any proof already uploaded for it.
 func (s *Service) abandonSubmission(ctx context.Context, submissionID int64) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonTimeout)
+	defer cancel()
 	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, clock.Now()); err != nil {
 		log.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
 	}
@@ -409,7 +417,7 @@ func (s *Service) rollbackUploadedProof(ctx context.Context, submissionID int64)
 	if s.proofStore == nil {
 		return
 	}
-	if err := s.proofStore.DeleteBySubmissionID(ctx, submissionID); err != nil {
+	if err := s.proofStore.Delete(ctx, proofName(submissionID)); err != nil {
 		log.Printf("failed to roll back uploaded pb proof for submission %d: %v", submissionID, err)
 	}
 }
