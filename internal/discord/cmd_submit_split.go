@@ -98,6 +98,9 @@ func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (
 	if err != nil {
 		return "", err
 	}
+	if kind := strings.ToLower(screenshot.ContentType); kind != "" && !strings.HasPrefix(kind, "image/") {
+		return "", errors.New("that file is not a picture. Attach a screenshot of the drop and the split")
+	}
 	tagged, err := b.splitMembers(ctx, i.GuildID, senderID, text("with"))
 	if err != nil {
 		return "", err

@@ -132,6 +132,20 @@ func TestSubmitSplitRefusals(t *testing.T) {
 	})
 }
 
+func TestSubmitSplitWithAFileThatIsNotAPicture(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		file := func(name string) *discordgo.ApplicationCommandInteractionDataOption {
+			return &discordgo.ApplicationCommandInteractionDataOption{Name: "attachment", Type: discordgo.ApplicationCommandOptionAttachment, Value: name}
+		}
+		if got := b.command(ada, "submit-split", textOption("value", "45m"), file("video"), textOption("with", tags(bram))); got != "❌ Not sent in: that file is not a picture. Attach a screenshot of the drop and the split" {
+			t.Errorf("answer to a video = %q", got)
+		}
+		b.wantNothingSentIn(t)
+		wantContains(t, "answer to a picture", b.command(ada, "submit-split", textOption("value", "45m"), file("picture"), textOption("with", tags(bram))), "✅")
+		wantContains(t, "/submit-pb with a video", b.command(ada, "submit-pb", textOption("category", "vorkath"), file("video"), textOption("time", "01:00.00")), "queued")
+	})
+}
+
 func TestSubmitSplitBeforeThePointsStart(t *testing.T) {
 	runProofsFrom(t, time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC), func(t *testing.T, b *devBot) {
 		wantContains(t, "answer", b.split(ada, "45m", tags(bram), ""), "Splits pay points, and those have not started yet. Points start <t:")
