@@ -30,6 +30,8 @@ type pollDiscord struct {
 	polls    []*fakePoll
 	replies  []string // what the admin sees
 	adminLog []string // embeds in the log channel
+
+	setup *fakeServer // if set, answers for channels and messages the bot makes
 }
 
 type fakePoll struct {
@@ -47,9 +49,13 @@ func (d *pollDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion)
+	if d.setup != nil {
+		status, reply := d.setup.answer(r.Method, path, body)
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	path := strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion)
 	reply := d.answer(r.Method, path, body)
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
 }
@@ -207,8 +213,9 @@ func (b *devBot) start(t *testing.T) {
 		voteService:        competition.NewVoteService(b.store, fakeMetrics{}, &voteBoard{session}),
 		snapshotService:    snapshots,
 		leaderboardService: board,
-		initializerService: newGuildInitializer(session, b.store, board, nil),
+		initializerService: newGuildInitializer(session, b.store, board, newPBBoard(b.store, session)),
 		notifier:           NewSessionNotifier(session),
+		initInProgress:     make(map[string]bool),
 	}
 	b.setupCommands()
 	sched := b.Scheduler(b.store)
