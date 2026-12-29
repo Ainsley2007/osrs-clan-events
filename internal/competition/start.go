@@ -84,7 +84,7 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedW
 
 	result, err := s.snapshotService.FetchStatsForNewEvents(fetch, guildID, events)
 	refused := func(err error) error { return &StartRefusedError{Err: err, NotFound: notFoundRSNs(result)} }
-	if err := fetchProblem(fetch, guildID, result, err); err != nil {
+	if err := FetchProblem(fetch, guildID, result, err); err != nil {
 		return nil, refused(err)
 	}
 	if len(result.FetchedStats) == 0 {
@@ -154,9 +154,9 @@ func (s *EventService) runningEvents(ctx context.Context, guildID string) ([]*da
 	return slices.Concat(botw, sotw), nil
 }
 
-// fetchProblem tells in plain words why a fetch cannot be used, by the same
-// rule as the week change. It returns nil if it can.
-func fetchProblem(ctx context.Context, guildID string, result *UpdateSnapshotsForEventsResult, err error) error {
+// FetchProblem tells in plain words why a fetch cannot be used to start a week.
+// It returns nil if it can.
+func FetchProblem(ctx context.Context, guildID string, result *UpdateSnapshotsForEventsResult, err error) error {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return errors.New("the bot is restarting")
 	}

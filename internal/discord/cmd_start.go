@@ -12,6 +12,7 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/scheduler"
 )
 
 func (b *Bot) startCommand() Command {
@@ -74,14 +75,13 @@ func (b *Bot) runStartAndReport(s *discordgo.Session, i *discordgo.InteractionCr
 	if started == nil {
 		return
 	}
-	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
-	if guild == nil {
-		return
-	}
 	for _, event := range started.Events {
-		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, event.Type, event); err != nil {
-			log.Printf("Failed to rename %s category: %v", event.Type, err)
-		}
+		b.problems.Solve(ctx, i.GuildID, scheduler.ProblemNotStarted(event.Type), fmt.Sprintf("✅ The %s runs again.", eventDisplayName(event.Type)))
+	}
+	publish, cancel := guildInitContext()
+	defer cancel()
+	if err := b.initializer.Publish(publish, i.GuildID, true); err != nil {
+		log.Printf("[Guild %s] Failed to publish the started week: %v", i.GuildID, err)
 	}
 }
 

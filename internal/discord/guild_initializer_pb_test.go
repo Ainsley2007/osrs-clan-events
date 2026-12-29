@@ -19,8 +19,8 @@ func (m *mockInitializerPBStore) Guild(context.Context, string) (*database.Guild
 func (m *mockInitializerPBStore) SaveGuild(context.Context, *database.Guild) error {
 	return fmt.Errorf("not implemented")
 }
-func (m *mockInitializerPBStore) ActiveEvent(context.Context, string, database.EventType) (*database.Event, error) {
-	return nil, fmt.Errorf("not implemented")
+func (m *mockInitializerPBStore) CreateGuild(context.Context, string) error {
+	return fmt.Errorf("not implemented")
 }
 func (m *mockInitializerPBStore) ActivePBCategories(context.Context) ([]*database.PBCategory, error) {
 	return m.categories, nil

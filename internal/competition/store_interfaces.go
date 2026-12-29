@@ -61,6 +61,7 @@ type VoteStore interface {
 	MetricScores(ctx context.Context, guildID string, eventType database.EventType) (map[string]int, error)
 	MetricPolls(ctx context.Context, guildID string, eventType database.EventType) ([]*database.MetricPoll, error)
 	UnresolvedMetricPolls(ctx context.Context) ([]*database.MetricPoll, error)
+	MetricPollsToRemove(ctx context.Context) ([]*database.MetricPoll, error)
 	CreateMetricPoll(ctx context.Context, poll *database.MetricPoll) error
 	UpdateMetricPoll(ctx context.Context, poll *database.MetricPoll) error
 	SaveForcedMetric(ctx context.Context, forced *database.ForcedMetric) error
@@ -69,7 +70,8 @@ type VoteStore interface {
 // GuildStore is the minimal persistence interface for guild workflows.
 type GuildStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	SaveGuild(ctx context.Context, guild *database.Guild) error
+	CreateGuild(ctx context.Context, guildID string) error
+	SetLogChannel(ctx context.Context, guildID, channelID string) error
 	ListGuildIDs(ctx context.Context) ([]string, error)
 	DeleteGuild(ctx context.Context, guildID string) error
 	PurgeOrphanedEvents(ctx context.Context) (int, error)

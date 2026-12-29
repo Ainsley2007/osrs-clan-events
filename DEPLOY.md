@@ -191,7 +191,7 @@ It reads the same bosses, skills and goals from Firebase as the clan bot. A chan
    docker compose -f docker-compose.dev.yml up -d
    ```
 
-6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it. Then run `/setup-logging-channel` with that channel, `/add` an account, and `/start`.
+6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it; it posts a test message and tells you if that fails. Then run `/setup-logging-channel` with that channel, `/add` an account, and `/start`.
 
 The Watchtower that already runs updates the dev bot too. Do not add a second one.
 
@@ -204,11 +204,11 @@ The Watchtower that already runs updates the dev bot too. Do not add a second on
 
 Wait until the bot has done that before you jump again. A jump to Friday on a Friday or Saturday goes to the Friday after that: the running week ends first, then the next polls open. The clock only goes forward, and a jump survives a restart and an update.
 
-Discord itself does not jump. Its countdowns, such as the time left on a poll, use the real time, so they look too long after a jump. That is fine: the bot ends the poll itself.
+Discord itself does not jump. The countdown in the weekly post takes that into account, but the time left on a poll that was already open looks too long after a jump. That is fine: the bot ends the poll itself.
 
 ### Test players
 
-`/dev-players` with `add` makes 12 made-up members join the running week, with `remove` they disappear again with everything stored about them. Their kills and XP follow the clock of the bot and grow at 00:00 UTC, so a `/dev-jump` gives them gains. The boards follow within about a minute.
+`/dev-players` with `add` makes 12 made-up members join the running week, with `remove` they disappear again with everything stored about them. Their kills and XP follow the clock of the bot and grow at 00:00 UTC, so a `/dev-jump` gives them gains. The weekly post follows within about a minute.
 
 Everyone has a fixed pace per week, so a full week from Sunday to Sunday shows every rule:
 
@@ -228,7 +228,7 @@ In a week that they join halfway they gain less, so fewer of them reach the mini
    sudo rm -r ~/osrs-events-dev/data
    ```
 
-2. In your private server, delete the channels and categories the bot made. It makes new ones and does not reuse the old ones.
+2. In your private server, delete the **Clan Events** category and its three channels. It makes new ones and does not reuse the old ones.
 3. Start the bot with `docker compose -f docker-compose.dev.yml up -d`, and do step 6 of the setup again.
 
 ## Summary

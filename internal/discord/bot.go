@@ -27,7 +27,7 @@ type Bot struct {
 	session            *discordgo.Session
 	guildService       *competition.GuildService
 	accountService     *competition.AccountService
-	initializerService *guildInitializer
+	initializer        *guildInitializer
 	eventService       *competition.EventService
 	voteService        *competition.VoteService
 	snapshotService    *competition.SnapshotService
@@ -36,6 +36,9 @@ type Bot struct {
 	pbService          *pb.Service
 	pbBoard            *pbBoard
 	handlers           map[string]Command
+	api                api
+	problems           *problemLog
+	proofReminder      *proofReminder
 	notifier           scheduler.Notifier
 	devClock           *clock.Jumper       // nil unless in dev mode
 	devPlayers         *devplayers.Service // nil unless in dev mode
@@ -65,13 +68,16 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	snapshotService := competition.NewSnapshotService(store, hiscoresFor(devMode, osrsClient, firebaseClient))
 	pointsService := competition.NewPointsService(store, pointsStart)
 	eventService := competition.NewEventService(store, snapshotService, firebaseClient)
-	leaderboardService := newEventBoard(store, pointsService, dg)
+	api := api{session: dg}
+	problems := newProblemLog(store, api)
+	leaderboardService := newEventBoard(store, pointsService, api, problems)
+	voteService := competition.NewVoteService(store, firebaseClient, &voteBoard{api: api}, problems)
 
 	guildService := competition.NewGuildService(store)
 	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
-	pbBoard := newPBBoard(store, dg)
+	pbBoard := newPBBoard(store, api, problems)
 	pbService := pb.NewService(store, proofStore, pbBoard)
-	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
+	initializer := newGuildInitializer(api, store, leaderboardService, pbBoard, voteService, problems)
 
 	running, stopRunning := context.WithCancel(context.Background())
 	bot := &Bot{
@@ -80,15 +86,18 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		session:            dg,
 		guildService:       guildService,
 		accountService:     accountService,
-		initializerService: initializerService,
+		initializer:        initializer,
+		api:                api,
+		problems:           problems,
+		proofReminder:      &proofReminder{store: store, problems: problems},
 		eventService:       eventService,
-		voteService:        competition.NewVoteService(store, firebaseClient, &voteBoard{session: dg}),
+		voteService:        voteService,
 		snapshotService:    snapshotService,
 		leaderboardService: leaderboardService,
 		pointsService:      pointsService,
 		pbService:          pbService,
 		pbBoard:            pbBoard,
-		notifier:           NewSessionNotifier(dg),
+		notifier:           NewSessionNotifier(api),
 		devClock:           devClock,
 		initInProgress:     make(map[string]bool),
 		legacyStore:        store,
@@ -120,7 +129,7 @@ func hiscoresFor(devMode bool, real competition.Hiscores, pools competition.OSRS
 
 // Scheduler wires background jobs to the bot's services and Discord notifier.
 func (b *Bot) Scheduler(store scheduler.Store) *scheduler.Scheduler {
-	return scheduler.New(store, b.eventService, b.snapshotService, b.pointsService, b.voteService, b.leaderboardService, b.initializerService, b.notifier)
+	return scheduler.New(store, b.eventService, b.snapshotService, b.pointsService, b.voteService, b.initializer, b.proofReminder, b.problems, b.notifier)
 }
 
 // RegisterCommands replaces the bot's slash commands in a guild. An empty
@@ -260,6 +269,15 @@ func (b *Bot) guildCreate(s *discordgo.Session, event *discordgo.GuildCreate) {
 	b.wg.Go(func() { b.initializeGuildAsync(event.Guild.ID) })
 }
 
+// firstSetupRetry is the wait before the setup of a guild is tried again. It
+// doubles up to maxSetupRetry.
+const (
+	firstSetupRetry = time.Minute
+	maxSetupRetry   = time.Hour
+)
+
+// initializeGuildAsync sets up a guild and keeps trying until that works, the
+// bot stops or it is no longer in the guild.
 func (b *Bot) initializeGuildAsync(guildID string) {
 	b.mu.Lock()
 	if b.initInProgress[guildID] {
@@ -276,10 +294,20 @@ func (b *Bot) initializeGuildAsync(guildID string) {
 		b.mu.Unlock()
 	}()
 
-	ctx, cancel := guildInitContext()
-	defer cancel()
-	if err := b.initializerService.InitializeGuild(ctx, guildID); err != nil {
-		log.Printf("Failed to initialize guild %s: %v", guildID, err)
+	for wait := firstSetupRetry; ; wait = min(2*wait, maxSetupRetry) {
+		if _, err := b.session.State.Guild(guildID); err != nil {
+			return
+		}
+		ctx, cancel := guildInitContext()
+		err := b.initializer.InitializeGuild(ctx, guildID)
+		cancel()
+		if err == nil {
+			return
+		}
+		log.Printf("Failed to initialize guild %s, trying again in %s: %v", guildID, wait, err)
+		if sleep(b.running, wait) != nil {
+			return
+		}
 	}
 }
 

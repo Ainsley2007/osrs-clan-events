@@ -81,8 +81,10 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |
 | Test players (`/dev-players`) | `internal/devplayers/`, `internal/discord/cmd_dev_players.go` |
 | Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
-| Guild setup | `internal/discord/guild_initializer.go` |
-| BOTW/SOTW and quarter leaderboards | `internal/discord/event_board.go` |
+| Channels of a guild | `internal/discord/guild_initializer.go`; `old_channels.go` removes the ones from before Clan Events |
+| Weekly post (live and finished) | `internal/discord/event_board.go` |
+| Messages to admins about problems | `internal/discord/problem_log.go`, `proof_reminder.go` |
+| Discord calls that must not block | `internal/discord/api.go` (time limit, no retries); the week change only collects work for `internal/scheduler/publish.go` |
 | Proof storage | `internal/proofstorage/r2.go` |
 
 ## Notes for AI agents and ticket workers
