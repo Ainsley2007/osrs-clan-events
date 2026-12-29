@@ -88,7 +88,7 @@ func (k *rankKeeper) postChange(ctx context.Context, logChannelID string, member
 				Embeds: []*discordgo.MessageEmbed{card},
 				Files:  files(),
 				Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-					discordgo.Button{Label: "Done in game", Style: discordgo.SuccessButton, CustomID: rankDoneButton + member.PostKey},
+					discordgo.Button{Label: "Updated in game", Style: discordgo.SuccessButton, CustomID: rankDoneButton + member.PostKey},
 				}}},
 			})
 		})
@@ -192,7 +192,7 @@ func (b *Bot) handleRankDone(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 	ctx, cancel := cmdContext()
 	defer cancel()
-	if err := b.api.updateClicked(ctx, i.Interaction, fmt.Sprintf("✅ Done in game by <@%s>", i.Member.User.ID)); err != nil {
+	if err := b.api.updateClicked(ctx, i.Interaction, fmt.Sprintf("✅ Updated in game by <@%s>", i.Member.User.ID)); err != nil {
 		log.Printf("Failed to answer a click (%s): %v", interactionLabel(i.Interaction), err)
 	}
 	// The bot may not know that this post arrived, and could not find it without its button.

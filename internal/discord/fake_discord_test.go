@@ -66,6 +66,7 @@ type fakeMessage struct {
 	resultOf   string // ID of the poll that this message is about
 	reactions  int
 	button     string // custom ID
+	label      string // of the button
 	nonce      string
 	file       []byte
 }
@@ -204,6 +205,7 @@ type sentToDiscord struct {
 	Components    []struct {
 		Components []struct {
 			CustomID string `json:"custom_id"`
+			Label    string
 		}
 	}
 	Nonce        string
@@ -341,7 +343,8 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 		}
 		message := &fakeMessage{id: d.newID(), author: "bot", content: sent.Content, embeds: sent.Embeds, nonce: sent.Nonce, file: sent.file}
 		if len(sent.Components) > 0 {
-			message.button = sent.Components[0].Components[0].CustomID
+			button := sent.Components[0].Components[0]
+			message.button, message.label = button.CustomID, button.Label
 		}
 		if sent.Poll != nil {
 			message.poll = &fakePoll{channelID: id, question: sent.Poll.Question.Text, endsAt: time.Now().Add(time.Duration(sent.Poll.Duration) * time.Hour)}
@@ -411,7 +414,7 @@ func (p *fakePoll) isFinal() bool { return !time.Now().Before(p.endsAt.Add(resul
 func (m *fakeMessage) json() map[string]any {
 	out := map[string]any{"id": m.id, "type": m.kind, "content": m.content, "embeds": m.embeds, "author": map[string]string{"id": m.author}}
 	if m.button != "" {
-		out["components"] = []any{map[string]any{"type": 1, "components": []any{map[string]any{"type": 2, "style": 3, "label": "Done in game", "custom_id": m.button}}}}
+		out["components"] = []any{map[string]any{"type": 1, "components": []any{map[string]any{"type": 2, "style": 3, "label": m.label, "custom_id": m.button}}}}
 	}
 	if m.resultOf != "" {
 		out["message_reference"] = map[string]string{"message_id": m.resultOf}

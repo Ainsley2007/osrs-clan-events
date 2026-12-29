@@ -33,7 +33,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - The total points of a member, over all quarters, give one of ten ranks. The names, points and colors are in `internal/ranks/ranks.go`. Everyone who signs up starts with the first.
 - A rank never drops, except when an admin takes points away with `/addpoints`.
 - **Rank roles** — the bot makes ten Discord roles and gives every member who signed up the one of their rank, within about a minute. It compares all members with Discord at every start and after every week change. It never touches a role that it did not make itself. The roles have the colors of the list. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
-- **Rank-up posts** — the log channel gets a post for every change of rank, with the account names to give the rank in the game. An admin clicks **Done in game** when that is done.
+- **Rank-up posts** — the log channel gets a post for every change of rank, with the account names to give the rank in the game. An admin clicks **Updated in game** when that is done.
 - Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
 
 **Another name or picture for a rank:**

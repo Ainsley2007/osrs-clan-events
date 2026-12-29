@@ -227,6 +227,9 @@ func TestDoneButton(t *testing.T) {
 		letSchedulerRun()
 		b.restart(t)
 		post := b.discord.rankPosts(t)[0]
+		if post.label != "Updated in game" {
+			t.Errorf("button = %q", post.label)
+		}
 
 		b.click("user", false, post)
 		if got := b.discord.cards[len(b.discord.cards)-1]; got.Flags != discordgo.MessageFlagsEphemeral || !strings.Contains(got.Content, "Only administrators") {
@@ -239,11 +242,26 @@ func TestDoneButton(t *testing.T) {
 		b.click("admin1", true, post)
 		b.click("admin2", true, post) // at the same moment
 		got := b.discord.rankPosts(t)[0]
-		if got.button != "" || got.content != "✅ Done in game by <@admin2>" && got.content != "✅ Done in game by <@admin1>" {
+		if got.button != "" || got.content != "✅ Updated in game by <@admin2>" && got.content != "✅ Updated in game by <@admin1>" {
 			t.Errorf("post after the clicks = %q with button %q", got.content, got.button)
 		}
 		if len(got.embeds) != 1 || got.embeds[0].Title != post.embeds[0].Title {
 			t.Error("the card is gone")
+		}
+	})
+}
+
+// A post of the version before has another text on its button.
+func TestOldDoneButtonStillWorks(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.discord.mu.Lock()
+		logs := b.discord.channelNamed("logs")
+		logs.messages = append(logs.messages, &fakeMessage{id: b.discord.newID(), author: "bot", nonce: "OLDKEY", label: "Done in game", button: "rank-done:OLDKEY",
+			embeds: []*discordgo.MessageEmbed{{Title: "⬆️ New rank: Emerald"}}})
+		b.discord.mu.Unlock()
+		b.click("owner", true, b.discord.rankPosts(t)[0])
+		if got := b.discord.rankPosts(t)[0]; got.button != "" || got.content != "✅ Updated in game by <@owner>" || len(got.embeds) != 1 {
+			t.Errorf("post after the click = %+v, want the new text, no button and the card", got)
 		}
 	})
 }
