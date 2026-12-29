@@ -66,7 +66,8 @@ type fakeMessage struct {
 	embeds     []*discordgo.MessageEmbed
 	poll       *fakePoll
 	resultOf   string // ID of the poll that this message is about
-	reactions  int
+	reactions  int    // of the bot
+	party      bool   // a member put a 🎉 on it
 	button     string // custom ID
 	label      string // of the button
 	nonce      string
@@ -381,6 +382,7 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 		message.reactions++
 		if r.Method == http.MethodDelete {
 			message.reactions = 0
+			message.party = message.party && len(rest) > 3 // only one reaction
 		}
 	case r.Method == http.MethodDelete:
 		channel.messages = slices.Delete(channel.messages, i, i+1)
@@ -418,6 +420,14 @@ func (m *fakeMessage) json() map[string]any {
 	if m.button != "" {
 		out["components"] = []any{map[string]any{"type": 1, "components": []any{map[string]any{"type": 2, "style": 3, "label": m.label, "custom_id": m.button}}}}
 	}
+	var reactions []*discordgo.MessageReactions
+	for _, emoji := range []string{"✅", "❌"}[:min(m.reactions, 2)] {
+		reactions = append(reactions, &discordgo.MessageReactions{Count: 1, Me: true, Emoji: &discordgo.Emoji{Name: emoji}})
+	}
+	if m.party {
+		reactions = append(reactions, &discordgo.MessageReactions{Count: 1, Emoji: &discordgo.Emoji{Name: "🎉"}})
+	}
+	out["reactions"] = reactions
 	if m.resultOf != "" {
 		out["message_reference"] = map[string]string{"message_id": m.resultOf}
 	}

@@ -51,7 +51,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - Players submit proofs with `/submit-pb` (screenshot + declared time).
 - Only **improving** submissions are accepted (faster than the player's current record, or no record yet).
 - Submissions land in the **proof queue** (`#submissions` channel) for moderator review.
-- Admins approve with ✅ or reject with ❌ on the proof post, also their own. An approved proof shrinks to one line with the points and a link to the screenshot; a rejected one is removed. The log channel gets a line about every decision, and about a ✅ that did not count. If a post still shows ✅ and ❌ after a click, click again: the bot finishes it and never pays twice.
+- Admins approve with ✅ or reject with ❌ on the proof post, also their own. An approved proof shrinks to one line with the points and a link to the screenshot; a rejected one is removed. The log channel gets a line about every decision, and about a ✅ that did not count. If a post still shows ✅ and ❌ after a click, take your reaction off and put it on again, or click the other one. The bot then finishes the decision that was made, whichever of the two you click, and never pays twice.
 - Approved proofs are stored in **Cloudflare R2** with a durable public URL on the leaderboard.
 - Optional **teammates** (up to 4) can be tagged on group PBs.
 - Leaderboards are grouped by activity (e.g. minigames, raids) with quick-link navigation at the bottom of the channel.

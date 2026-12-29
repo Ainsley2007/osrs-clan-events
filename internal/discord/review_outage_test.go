@@ -397,3 +397,35 @@ func TestStopStillSendsTheLineOfACommand(t *testing.T) {
 		b.wantLogLines(t, "➕ <@11> added account `Second`")
 	})
 }
+
+func TestClickOnAFinishedLine(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		post := b.sendPB(t, ada, "vorkath", "01:00.00")
+		b.setIntercept(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/reactions") {
+				return fakeReply(r, http.StatusInternalServerError, "", nil), nil
+			}
+			return nil, nil
+		})
+		b.react(t, "owner", pb.ApproveEmoji, post)
+		b.setIntercept(nil)
+		b.discord.takeAdminLog()
+		line := func() fakeMessage { return b.discord.messages(t, submissionsName)[0] }
+		if got := line(); len(got.embeds) != 0 || got.reactions != 2 {
+			t.Fatalf("post = %+v, want a line that still has the reactions of the bot", got)
+		}
+		b.react(t, "owner", pb.ApproveEmoji, post)
+		if got := line(); got.reactions != 0 {
+			t.Errorf("%d reactions of the bot after the next click, want none", got.reactions)
+		}
+
+		b.discord.mu.Lock()
+		b.discord.channelNamed(submissionsName).messages[0].party = true
+		b.discord.mu.Unlock()
+		b.react(t, "owner", pb.ApproveEmoji, post)
+		if !line().party {
+			t.Error("the click took the 🎉 of a member away")
+		}
+		b.wantLogLines(t)
+	})
+}

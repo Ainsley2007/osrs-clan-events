@@ -203,7 +203,9 @@ func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID st
 		return
 	}
 	if len(message.Embeds) == 0 {
-		b.clearReactions(channelID, messageID)
+		if hasOwnReviewReaction(message) { // clearing them failed
+			b.clearReactions(channelID, messageID)
+		}
 		return
 	}
 	approved, err := proof.approvedEarlier(ctx)
@@ -214,6 +216,13 @@ func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID st
 	if b.logAction(ctx, guildID, approvedLogLine(proof.reviewer(), proof.describe(), approved.points)+late) {
 		b.shrinkPost(channelID, messageID, approved.line)
 	}
+}
+
+// hasOwnReviewReaction reports whether the ✅ or ❌ of the bot is on a message.
+func hasOwnReviewReaction(message *discordgo.Message) bool {
+	return slices.ContainsFunc(message.Reactions, func(r *discordgo.MessageReactions) bool {
+		return r.Me && r.Emoji != nil && (r.Emoji.Name == pb.ApproveEmoji || r.Emoji.Name == pb.RejectEmoji)
+	})
 }
 
 func (b *Bot) removePost(channelID, messageID string) {
