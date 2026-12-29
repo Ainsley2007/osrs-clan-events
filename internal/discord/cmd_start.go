@@ -4,13 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
+	"osrs-events/internal/database"
 )
 
 func (b *Bot) startCommand() Command {
@@ -48,7 +49,7 @@ func (b *Bot) runStartAndReport(s *discordgo.Session, i *discordgo.InteractionCr
 	started, err := b.eventService.StartWeek(b.running, i.GuildID)
 	var running *competition.WeekRunningError
 	if errors.As(err, &running) {
-		editDeferredContent(s, i.Interaction, alreadyRunningText(running.Ends))
+		editDeferredContent(s, i.Interaction, alreadyRunningText(running.Events))
 		return
 	}
 	title, description, color := startReport(started, err)
@@ -84,23 +85,42 @@ func (b *Bot) runStartAndReport(s *discordgo.Session, i *discordgo.InteractionCr
 	}
 }
 
-func alreadyRunningText(ends time.Time) string {
-	if clock.Now().Before(ends) {
-		return fmt.Sprintf("⏰ The Boss and the Skill of the Week are already running, until <t:%d:F>.", ends.Unix())
+func alreadyRunningText(events []*database.Event) string {
+	byEnd := func(a, b *database.Event) int { return a.EndTime.Compare(b.EndTime) }
+	first, last := slices.MinFunc(events, byEnd), slices.MaxFunc(events, byEnd)
+	switch now := clock.Now(); {
+	case now.Before(first.EndTime):
+		return fmt.Sprintf("⏰ The Boss and the Skill of the Week are already running, until <t:%d:F>.", last.EndTime.Unix())
+	case now.Before(last.EndTime):
+		return fmt.Sprintf("⏰ The %s is already running, until <t:%d:F>. The %s ended <t:%d:F>, and the bot starts the next one by itself.",
+			eventDisplayName(last.Type), last.EndTime.Unix(), eventDisplayName(first.Type), first.EndTime.Unix())
 	}
-	return fmt.Sprintf("⏰ The Boss and the Skill of the Week ended <t:%d:F>. The bot starts the next ones by itself.", ends.Unix())
+	return fmt.Sprintf("⏰ The Boss and the Skill of the Week ended <t:%d:F>. The bot starts the next ones by itself.", last.EndTime.Unix())
 }
 
 // startReport tells the result of StartWeek, for the admin and for the admin log.
 func startReport(started *competition.StartedWeek, err error) (title, description string, color int) {
-	if err != nil {
-		return "⚠️ Competitions Not Started", fmt.Sprintf("Nothing was started, because %v. You can try `/start` again.", err), 0xFF6600
-	}
 	var text strings.Builder
+	if err != nil {
+		fmt.Fprintf(&text, "Nothing was started, because %v.", err)
+		tooFewFound := errors.Is(err, competition.ErrTooFewFound)
+		if !tooFewFound {
+			text.WriteString(" You can try `/start` again.")
+		}
+		var refused *competition.StartRefusedError
+		if errors.As(err, &refused) && len(refused.NotFound) > 0 {
+			fmt.Fprintf(&text, "\n\n**Not found on the hiscores:** %s", rsnPreview(refused.NotFound))
+		}
+		if tooFewFound {
+			text.WriteString("\n\nIf a name is wrong, fix it with `/rename` or `/remove` and try `/start` again. If the names are right, the hiscores have a problem, so try again later.")
+		}
+		return "⚠️ Competitions Not Started", text.String(), 0xFF6600
+	}
 	for _, event := range started.Events {
 		fmt.Fprintf(&text, "**%s:** %s (Week %d)\n", strings.ToUpper(string(event.Type)), event.MetricJSONID, event.WeekNumber)
 	}
 	fmt.Fprintf(&text, "**Ends:** <t:%d:F>", started.Events[0].EndTime.Unix())
+	text.WriteString("\nDrawn at random, without the vote or `/force-next`.")
 	if len(started.NotFound) > 0 {
 		fmt.Fprintf(&text, "\n\n**Not found on the hiscores, so without a start value yet:** %s", rsnPreview(started.NotFound))
 	}

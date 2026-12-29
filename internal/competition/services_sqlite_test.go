@@ -310,8 +310,8 @@ func TestStartWeek(t *testing.T) {
 		t.Errorf("ValidateRolloverCommitReadiness: %v", err)
 	}
 	var running *WeekRunningError
-	if _, err := svc.StartWeek(ctx, "g1"); !errors.As(err, &running) || !running.Ends.Equal(botw.EndTime) {
-		t.Errorf("StartWeek() while running error = %v, want a WeekRunningError until %v", err, botw.EndTime)
+	if _, err := svc.StartWeek(ctx, "g1"); !errors.As(err, &running) || len(running.Events) != 2 {
+		t.Errorf("StartWeek() while running error = %v, want a WeekRunningError with both weeks", err)
 	}
 
 	for _, event := range []*database.Event{botw, sotw} {

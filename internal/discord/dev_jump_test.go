@@ -283,15 +283,20 @@ func (b *devBot) start(t *testing.T) {
 
 // command runs a slash command to the end and returns the last reply.
 func (b *devBot) command(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) string {
+	b.beginCommand(user, name, options...)
+	b.wg.Wait()
+	b.discord.mu.Lock()
+	defer b.discord.mu.Unlock()
+	return b.discord.replies[len(b.discord.replies)-1]
+}
+
+// beginCommand does not wait for the part of the command that runs in the background.
+func (b *devBot) beginCommand(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) {
 	b.handlers[name].Handler(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
 		Member: &discordgo.Member{User: &discordgo.User{ID: user}},
 		Data:   discordgo.ApplicationCommandInteractionData{Name: name, Options: options},
 	}})
-	b.wg.Wait()
-	b.discord.mu.Lock()
-	defer b.discord.mu.Unlock()
-	return b.discord.replies[len(b.discord.replies)-1]
 }
 
 func (b *devBot) jump(user, day string) string {

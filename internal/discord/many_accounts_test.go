@@ -10,8 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/bwmarrin/discordgo"
-
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
 )
@@ -56,12 +55,18 @@ var troubles = []trouble{
 		b.hiscores.errs = map[string]error{"Player 7": fmt.Errorf("execute request: %w",
 			&url.Error{Op: "Get", URL: "https://hiscores.example/?player=Player+7", Err: context.DeadlineExceeded})}
 	}, "the hiscores gave no usable answer for Player 7 (no answer).", 0},
-	{"most not found", func(b *devBot) {
+	{"half not found", func(b *devBot) {
 		b.hiscores.errs = map[string]error{}
-		for i := range manyAccounts/2 + 1 {
-			b.hiscores.errs[fmt.Sprintf("Player %d", i)] = &osrs.PlayerNotFoundError{}
+		for i := range manyAccounts / 2 {
+			b.hiscores.errs[fmt.Sprintf("Player %d", i+1)] = &osrs.PlayerNotFoundError{}
 		}
 	}, "too few accounts were found", 0},
+	{"three not found and one fails", func(b *devBot) {
+		b.hiscores.errs = map[string]error{"Player 7": &osrs.APIError{StatusCode: 503}}
+		for _, rsn := range []string{"Player 3", "Player 21", "Zezima"} {
+			b.hiscores.errs[rsn] = &osrs.PlayerNotFoundError{RSN: rsn}
+		}
+	}, "the hiscores gave no usable answer for Player 7 (hiscores HTTP 503).", 0},
 	{"slow hiscores", func(b *devBot) { b.hiscores.delay = 9 * time.Second }, "it took too long", 0},
 	{"no turn before the time limit", func(b *devBot) {
 		for range 285 {
@@ -125,6 +130,13 @@ func TestStartWithManyAccounts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			runManyAccounts(t, func(t *testing.T, b *devBot) {
 				tt.begin(b)
+				var notFound []string
+				for rsn, err := range b.hiscores.errs {
+					if _, ok := err.(*osrs.PlayerNotFoundError); ok {
+						notFound = append(notFound, rsn)
+					}
+				}
+				slices.Sort(notFound)
 				reply := b.command("owner", "start")
 				wantContains(t, "first reply", b.discord.replies[0], "can take a few minutes")
 				b.wantRunning(t, tt.found)
@@ -136,15 +148,22 @@ func TestStartWithManyAccounts(t *testing.T) {
 				if got, want := b.lastAdminLog(), title+" "+text+"\n\n"+by; got != want {
 					t.Errorf("admin log = %q, want the same as the reply: %q", got, want)
 				}
-				if named := strings.HasSuffix(reply, "without a start value yet:** Player 7"); named != (tt.found == manyAccounts-1) {
-					t.Errorf("reply = %q, want it to name the account that was not found, and only then", reply)
+				_, names, _ := strings.Cut(reply, "**Not found on the hiscores")
+				_, names, _ = strings.Cut(names, ":** ")
+				names, _, _ = strings.Cut(names, "\n")
+				if want := strings.Join(notFound, ", "); names != want {
+					t.Errorf("reply = %q, want it to name the accounts that were not found: %q", reply, want)
 				}
 				if tt.why == "" {
-					wantContains(t, "reply", reply, "Competitions Started")
+					wantContains(t, "reply", reply, "Competitions Started", "Drawn at random, without the vote or `/force-next`")
 					b.wantOneCallPerAccount(t)
 					return
 				}
 				wantContains(t, "reply", reply, "Competitions Not Started", "Nothing was started, because "+tt.why, "try `/start` again")
+				fixNames := strings.Contains(reply, "fix it with `/rename` or `/remove`") && strings.Contains(reply, "try again later")
+				if tooFew := len(notFound) == manyAccounts/2; fixNames != tooFew {
+					t.Errorf("reply = %q, tells to check the names: %v, want %v", reply, fixNames, tooFew)
+				}
 				b.endTrouble()
 				wantContains(t, "second reply", b.command("owner", "start"), "Competitions Started")
 				b.wantRunning(t, manyAccounts)
@@ -157,11 +176,7 @@ func TestStartWithManyAccounts(t *testing.T) {
 // shutDownDuring stops the bot 20 seconds after a command began.
 func (b *devBot) shutDownDuring(t *testing.T, command string) {
 	t.Helper()
-	b.handlers[command].Handler(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
-		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
-		Member: &discordgo.Member{User: &discordgo.User{ID: "owner"}},
-		Data:   discordgo.ApplicationCommandInteractionData{Name: command},
-	}})
+	b.beginCommand("owner", command)
 	time.Sleep(20 * time.Second)
 	if n := len(b.hiscores.calls); n == 0 || n >= manyAccounts {
 		t.Fatalf("%d accounts were looked up, want the shutdown halfway", n)
@@ -185,6 +200,47 @@ func TestShutdownDuringStart(t *testing.T) {
 		b.start(t)
 		wantContains(t, "reply after the restart", b.command("owner", "start"), "Competitions Started")
 		b.wantRunning(t, manyAccounts)
+	})
+}
+
+// stopWhileSaving is a store that gets a shutdown at the moment /start saves.
+type stopWhileSaving struct {
+	*database.SQLiteStore
+	stopRunning func()
+}
+
+func (s stopWhileSaving) CreateEventsWithSnapshots(ctx context.Context, events []*database.EventWithSnapshots) error {
+	s.stopRunning()
+	return s.SQLiteStore.CreateEventsWithSnapshots(ctx, events)
+}
+
+func TestShutdownWhileStartSaves(t *testing.T) {
+	runManyAccounts(t, func(t *testing.T, b *devBot) {
+		b.eventService = competition.NewEventService(stopWhileSaving{b.store, b.stopRunning}, b.snapshotService, b.metrics)
+		reply := b.command("owner", "start")
+		if b.running.Err() == nil {
+			t.Fatal("the bot was not stopped")
+		}
+		wantContains(t, "reply", reply, "Competitions Started")
+		b.wantRunning(t, manyAccounts)
+	})
+}
+
+func TestTwoStartsAtOnce(t *testing.T) {
+	runManyAccounts(t, func(t *testing.T, b *devBot) {
+		b.beginCommand("owner", "start")
+		b.beginCommand("owner", "start")
+		b.wg.Wait()
+		if n := len(b.hiscores.calls); n != 2*manyAccounts {
+			t.Fatalf("%d accounts were looked up, want both commands to look up all %d", n, manyAccounts)
+		}
+		b.wantRunning(t, manyAccounts)
+		results := b.discord.replies[2:] // after "Starting..." of both
+		if len(results) != 2 {
+			t.Fatalf("results = %q, want one for each command", results)
+		}
+		wantContains(t, "first result", results[0], "Competitions Started")
+		wantContains(t, "second result", results[1], "are already running, until <t:1798934400:F>")
 	})
 }
 
@@ -245,19 +301,27 @@ func TestStartThatPassesTheEndOfTheWeek(t *testing.T) {
 }
 
 func TestStartWhenTheWeekIsOver(t *testing.T) {
-	runWithBoards(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
-		b.stop() // no week change
-		b.jump("owner", "sunday")
-		wantContains(t, "reply", b.command("owner", "start"), "ended <t:1798934400:F>", "starts the next ones by itself")
+	for closed, want := range map[database.EventType]string{
+		database.EventTypeBOTW: "The Boss of the Week is already running, until <t:1799539200:F>. The Skill of the Week ended <t:1798934400:F>, and the bot starts the next one by itself.",
+		database.EventTypeSOTW: "The Skill of the Week is already running, until <t:1799539200:F>. The Boss of the Week ended <t:1798934400:F>, and the bot starts the next one by itself.",
+	} {
+		t.Run(string(closed), func(t *testing.T) {
+			runWithBoards(t, func(t *testing.T, b *devBot) {
+				b.command("owner", "start")
+				b.stop() // no week change
+				b.jump("owner", "sunday")
+				wantContains(t, "reply", b.command("owner", "start"), "ended <t:1798934400:F>", "starts the next ones by itself")
 
-		// The Boss was closed by a week change that broke off.
-		if err := b.store.DeactivateEvent(t.Context(), b.event(t, database.EventTypeBOTW).ID); err != nil {
-			t.Fatalf("DeactivateEvent: %v", err)
-		}
-		b.command("owner", "start")
-		if got := b.event(t, database.EventTypeBOTW).EndTime.Format(time.DateTime); got != "2027-01-10 00:00:00" {
-			t.Errorf("the Boss ends %s, want the end of the new week", got)
-		}
-	})
+				// A week change that broke off closed only one of the two.
+				if err := b.store.DeactivateEvent(t.Context(), b.event(t, closed).ID); err != nil {
+					t.Fatalf("DeactivateEvent: %v", err)
+				}
+				b.command("owner", "start")
+				if got := b.event(t, closed).EndTime.Format(time.DateTime); got != "2027-01-10 00:00:00" {
+					t.Errorf("%s ends %s, want the end of the new week", closed, got)
+				}
+				wantContains(t, "reply when the other is over", b.command("owner", "start"), want)
+			})
+		})
+	}
 }

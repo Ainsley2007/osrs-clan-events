@@ -29,13 +29,28 @@ type StartedWeek struct {
 }
 
 // WeekRunningError is returned by StartWeek if the Boss and the Skill both run.
+// One or both can be over, if the week change has not closed them yet.
 type WeekRunningError struct {
-	Ends time.Time
+	Events []*database.Event // the Boss and the Skill, in that order
 }
 
 func (e *WeekRunningError) Error() string {
-	return "the weekly competitions are already running, until " + e.Ends.Format(time.DateTime)
+	return "the weekly competitions are already running"
 }
+
+// ErrTooFewFound means that so many accounts are not on the hiscores that
+// either their names are wrong or the hiscores have a problem.
+var ErrTooFewFound = errors.New("too few accounts were found on the hiscores")
+
+// StartRefusedError is returned by StartWeek if it cannot start after the lookup.
+type StartRefusedError struct {
+	Err      error
+	NotFound []string // RSNs that the hiscores do not know
+}
+
+func (e *StartRefusedError) Error() string { return e.Err.Error() }
+
+func (e *StartRefusedError) Unwrap() error { return e.Err }
 
 // StartWeek starts the Boss and the Skill of the Week, with a start value for
 // every account that is on the hiscores. If one of them runs already, it starts
@@ -64,12 +79,13 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedW
 		events = append(events, event)
 	}
 	if len(events) == 0 {
-		return nil, &WeekRunningError{Ends: lastEnd(running)}
+		return nil, &WeekRunningError{Events: running}
 	}
 
 	result, err := s.snapshotService.FetchStatsForNewEvents(fetch, guildID, events)
+	refused := func(err error) error { return &StartRefusedError{Err: err, NotFound: notFoundRSNs(result)} }
 	if err := fetchProblem(fetch, guildID, result, err); err != nil {
-		return nil, err
+		return nil, refused(err)
 	}
 	if len(result.FetchedStats) == 0 {
 		return nil, errors.New("there are no accounts to look up")
@@ -79,11 +95,11 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedW
 	defer cancel()
 	running, err = s.runningEvents(commit, guildID)
 	if err != nil {
-		return nil, err
+		return nil, refused(err)
 	}
 	events = slices.DeleteFunc(events, func(e *database.Event) bool { return hasType(running, e.Type) })
 	if len(events) == 0 {
-		return nil, &WeekRunningError{Ends: lastEnd(running)}
+		return nil, &WeekRunningError{Events: running}
 	}
 	now := clock.Now() // the fetch may have passed the end of a week
 	var starts []*database.EventWithSnapshots
@@ -91,12 +107,12 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedW
 		event.StartTime, event.EndTime, event.IsActive = now, nextWeekStart(now), true
 		snapshots, err := s.snapshotService.InitialSnapshots(commit, event, result.FetchedStats)
 		if err != nil {
-			return nil, err
+			return nil, refused(err)
 		}
 		starts = append(starts, &database.EventWithSnapshots{Event: event, Snapshots: snapshots})
 	}
 	if err := s.store.CreateEventsWithSnapshots(commit, starts); err != nil {
-		return nil, fmt.Errorf("save the competitions: %w", err)
+		return nil, refused(fmt.Errorf("save the competitions: %w", err))
 	}
 	return &StartedWeek{Events: events, NotFound: notFoundRSNs(result)}, nil
 }
@@ -105,20 +121,12 @@ func hasType(events []*database.Event, eventType database.EventType) bool {
 	return slices.ContainsFunc(events, func(e *database.Event) bool { return e.Type == eventType })
 }
 
-// lastEnd returns when the last of events ends, or the zero time without events.
-func lastEnd(events []*database.Event) time.Time {
-	var end time.Time
-	for _, event := range events {
-		if event.EndTime.After(end) {
-			end = event.EndTime
-		}
-	}
-	return end
-}
-
 // notFoundRSNs returns the accounts that are not on the hiscores, also those
 // that were not looked up because they have been missing for days.
 func notFoundRSNs(result *UpdateSnapshotsForEventsResult) []string {
+	if result == nil {
+		return nil
+	}
 	var rsns []string
 	for _, f := range result.FailedUpdates {
 		var notFound *osrs.PlayerNotFoundError
@@ -163,7 +171,7 @@ func fetchProblem(ctx context.Context, guildID string, result *UpdateSnapshotsFo
 	case FetchFailed:
 		return errors.New("the hiscores gave no usable answer for " + failedAccounts(result.FailedUpdates))
 	case FetchTooFewFound:
-		return errors.New("too few accounts were found, so the hiscores probably have a problem")
+		return ErrTooFewFound
 	}
 	return nil
 }
