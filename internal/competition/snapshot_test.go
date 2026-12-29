@@ -141,9 +141,6 @@ func (f *fakeSnapshotStoreForFromStats) Account(context.Context, int64) (*databa
 func (f *fakeSnapshotStoreForFromStats) SnapshotsWithAccounts(context.Context, int64) ([]*database.SnapshotWithAccount, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotStoreForFromStats) UpdateParticipantPoints(context.Context, []*database.ParticipantPointUpdate) error {
-	return nil
-}
 
 func (f *fakeSnapshotStoreForFromStats) UnresolvedMissingAccountNotificationsByGuild(_ context.Context, guildID string) ([]*database.MissingAccountNotification, error) {
 	return f.unresolved[guildID], f.unresolvedErr

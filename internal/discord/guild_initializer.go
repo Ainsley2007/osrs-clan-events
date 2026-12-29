@@ -348,8 +348,12 @@ func (gi *guildInitializer) ensureMessage(ctx context.Context, guild *database.G
 			log.Printf("[Guild %s] Updated %s leaderboard with active event data", guild.GuildID, dashboardType)
 		}
 	} else {
-		// Overall leaderboard - always try to update (doesn't require active event)
-		if err := gi.leaderboardService.UpdateOverallLeaderboard(ctx, guild.GuildID, eventType); err == nil {
+		// Overall messages don't require an active event
+		update := gi.leaderboardService.updateSOTWOverall
+		if eventType == database.EventTypeBOTW {
+			update = gi.leaderboardService.UpdateQuarterLeaderboard
+		}
+		if err := update(ctx, guild.GuildID); err == nil {
 			log.Printf("[Guild %s] Updated %s leaderboard", guild.GuildID, dashboardType)
 		}
 	}

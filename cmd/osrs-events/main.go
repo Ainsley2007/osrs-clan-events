@@ -67,6 +67,12 @@ func run() error {
 		devClock = restoreDevClock(filepath.Dir(cfg.DatabasePath))
 	}
 
+	if cfg.PointsStart.IsZero() {
+		log.Println("POINTS_START is not set: no points are paid")
+	} else {
+		log.Printf("Points are paid from the week that starts on %s", cfg.PointsStart.Format("Monday 2 January 2006"))
+	}
+
 	// ─── Database ─────────────────────────────────────────────────
 	db, err := database.NewSQLiteStore(cfg.DatabasePath)
 	if err != nil {
@@ -99,7 +105,7 @@ func run() error {
 	log.Println("Proof storage initialized successfully")
 
 	// ─── Discord bot ──────────────────────────────────────────────
-	bot, err := discord.New(cfg.DiscordToken, db, osrsClient, remoteConfigClient, proofStore, devClock)
+	bot, err := discord.New(cfg.DiscordToken, db, osrsClient, remoteConfigClient, proofStore, devClock, cfg.PointsStart)
 	if err != nil {
 		return fmt.Errorf("create Discord bot: %w", err)
 	}

@@ -11,7 +11,7 @@ import (
 
 var allKeys = []string{
 	"DISCORD_TOKEN", "DATABASE_PATH", "GOOGLE_APPLICATION_CREDENTIALS",
-	"R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_BASE_URL", "DEV_MODE",
+	"R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_BASE_URL", "DEV_MODE", "POINTS_START",
 }
 
 // isolate runs the test in an empty directory with every config variable
@@ -123,6 +123,31 @@ func TestValidate(t *testing.T) {
 	for _, name := range []string{"DISCORD_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS", "R2_ACCOUNT_ID", "R2_PUBLIC_BASE_URL"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("Validate error %q does not mention %s", err, name)
+		}
+	}
+}
+
+func TestPointsStart(t *testing.T) {
+	isolate(t)
+	tests := []struct{ value, want, wantErr string }{
+		{"", "0001-01-01", ""},
+		{"2027-02-07", "2027-02-07", ""},
+		{" 2026-10-04 ", "2026-10-04", ""},
+		{"2027-02-08", "", "POINTS_START is 2027-02-08, which is a Monday; a week starts on a Sunday"},
+		{"7 February", "", `POINTS_START is "7 February", which is not a date like 2027-02-07`},
+		{"2027-02-30", "", "not a date"},
+	}
+	for _, tt := range tests {
+		t.Setenv("POINTS_START", tt.value)
+		cfg, err := Load()
+		if tt.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("POINTS_START=%q: error = %v, want %q", tt.value, err, tt.wantErr)
+			}
+			continue
+		}
+		if err != nil || cfg.PointsStart.Format("2006-01-02") != tt.want {
+			t.Errorf("POINTS_START=%q: PointsStart = %v, %v, want %s", tt.value, cfg, err, tt.want)
 		}
 	}
 }

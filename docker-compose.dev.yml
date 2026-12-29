@@ -23,6 +23,7 @@ services:
       - .env
     environment:
       - DEV_MODE=true
+      - POINTS_START=2026-10-04
       - DATABASE_PATH=/app/data/osrs_events.db
       - LOG_FILE=/app/logs/app.log
       - GOOGLE_APPLICATION_CREDENTIALS=/app/firebase-credentials.json

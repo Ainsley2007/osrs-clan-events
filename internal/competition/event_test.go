@@ -55,7 +55,7 @@ func TestIsEventRunning(t *testing.T) {
 					return test.getEvent()
 				},
 			}
-			service := NewEventService(store, nil, nil)
+			service := NewEventService(store, nil, nil, nil)
 
 			active, err := service.IsEventRunning(t.Context(), "guild", "botw")
 			if (err != nil) != test.wantErr {
@@ -87,7 +87,7 @@ func TestCreateEventEndsNextSunday(t *testing.T) {
 				created = event
 				return nil
 			}}
-			if err := NewEventService(store, nil, nil).CreateEvent(t.Context(), &database.Event{StartTime: tt.start}); err != nil {
+			if err := NewEventService(store, nil, nil, nil).CreateEvent(t.Context(), &database.Event{StartTime: tt.start}); err != nil {
 				t.Fatalf("CreateEvent() error = %v", err)
 			}
 			if !created.IsActive || !created.EndTime.Equal(tt.end) {
@@ -109,7 +109,7 @@ func TestAbortStartedEvent_DeactivatesEvent(t *testing.T) {
 			return nil
 		},
 	}
-	svc := NewEventService(store, nil, nil)
+	svc := NewEventService(store, nil, nil, nil)
 
 	err := svc.AbortStartedEvent(t.Context(), &database.Event{ID: 42})
 	if err != nil {
@@ -143,7 +143,7 @@ func TestPrepareAndCommitRolloverEvent(t *testing.T) {
 	fakeSnapshot := &fakeSnapshotManagerForRollover{}
 	configProvider := &fakeOSRSConfigProvider{}
 
-	svc := NewEventService(eventStore, fakeSnapshot, configProvider)
+	svc := NewEventService(eventStore, fakeSnapshot, nil, configProvider)
 	statsByAccountID := map[int64]*osrs.PlayerStats{
 		1: {Skills: []osrs.Skill{{Name: "Vorkath", XP: 100}}},
 	}

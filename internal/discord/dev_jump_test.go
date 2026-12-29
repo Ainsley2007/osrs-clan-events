@@ -28,8 +28,10 @@ import (
 type pollDiscord struct {
 	mu       sync.Mutex
 	polls    []*fakePoll
-	replies  []string // what the admin sees
-	adminLog []string // embeds in the log channel
+	replies  []string                           // what the admin sees
+	embeds   map[string]*discordgo.MessageEmbed // by path, of edited messages
+	dms      int                                // direct message channels opened
+	adminLog []string                           // embeds in the log channel
 
 	setup  *fakeServer                                   // if set, answers for channels and messages the bot makes
 	rename func(r *http.Request) (*http.Response, error) // if set, answers renames
@@ -82,6 +84,15 @@ func (d *pollDiscord) answer(method, path string, body []byte) string {
 		d.replies = append(d.replies, sent.Data.Content)
 	case strings.HasPrefix(path, "/webhooks/"):
 		d.replies = append(d.replies, sent.Content)
+	case path == "/users/@me/channels":
+		d.dms++
+	case strings.HasPrefix(path, "/users/"):
+		return fmt.Sprintf(`{"id":%q}`, strings.TrimPrefix(path, "/users/"))
+	case method == "PATCH" && len(sent.Embeds) > 0:
+		if d.embeds == nil {
+			d.embeds = map[string]*discordgo.MessageEmbed{}
+		}
+		d.embeds[path] = sent.Embeds[0]
 	case method == "POST" && path == "/channels/logs/messages":
 		for _, embed := range sent.Embeds {
 			d.adminLog = append(d.adminLog, embed.Title+" "+embed.Description)
@@ -163,6 +174,8 @@ type devBot struct {
 	hiscores *fakeHiscores
 	clock    string // file with the saved jump
 	stop     func()
+
+	pointsStart time.Time
 }
 
 // runDevBot runs test in a bubble where time passes instantly, from Wednesday
@@ -208,14 +221,16 @@ func (b *devBot) start(t *testing.T) {
 	session.State.User = &discordgo.User{ID: "bot"}
 
 	snapshots := competition.NewSnapshotService(b.store, b.hiscores)
-	board := newEventBoard(b.store, session)
+	points := competition.NewPointsService(b.store, b.pointsStart)
+	board := newEventBoard(b.store, points, session)
 	b.Bot = &Bot{
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
-		eventService:       competition.NewEventService(b.store, snapshots, fakeMetrics{}),
+		eventService:       competition.NewEventService(b.store, snapshots, points, fakeMetrics{}),
 		voteService:        competition.NewVoteService(b.store, fakeMetrics{}, &voteBoard{session}),
 		snapshotService:    snapshots,
+		pointsService:      points,
 		leaderboardService: board,
 		initializerService: newGuildInitializer(session, b.store, board, newPBBoard(b.store, session)),
 		notifier:           NewSessionNotifier(session),

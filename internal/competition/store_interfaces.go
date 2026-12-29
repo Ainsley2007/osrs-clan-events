@@ -36,7 +36,6 @@ type SnapshotStore interface {
 	SnapshotsByEvent(ctx context.Context, eventID int64) ([]*database.Snapshot, error)
 	Account(ctx context.Context, id int64) (*database.Account, error)
 	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
-	UpdateParticipantPoints(ctx context.Context, updates []*database.ParticipantPointUpdate) error
 	UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*database.MissingAccountNotification, error)
 	SaveAccount(ctx context.Context, acc *database.Account) error
 	ResolveMissingAccountNotification(ctx context.Context, accountID int64, guildID string, resolvedAt time.Time) error
@@ -67,12 +66,6 @@ type VoteStore interface {
 	SaveForcedMetric(ctx context.Context, forced *database.ForcedMetric) error
 }
 
-// ParticipantStore is the minimal persistence interface for participant points workflows.
-type ParticipantStore interface {
-	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	UpdateParticipantPoints(ctx context.Context, updates []*database.ParticipantPointUpdate) error
-}
-
 // GuildStore is the minimal persistence interface for guild workflows.
 type GuildStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
@@ -92,5 +85,9 @@ type SnapshotManager interface {
 	CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName string) (*InitialSnapshotResult, error)
 	CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error
 	UpdateSnapshotsForEvent(ctx context.Context, event *database.Event) ([]FailedAccountUpdate, error)
-	CalculateAndAwardPoints(ctx context.Context, event *database.Event) error
+}
+
+// WeekPayer pays the points of an event that ends. PointsService implements it.
+type WeekPayer interface {
+	PayWeek(ctx context.Context, event *database.Event) error
 }

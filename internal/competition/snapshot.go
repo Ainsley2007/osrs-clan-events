@@ -19,8 +19,7 @@ type Hiscores interface {
 	PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error)
 }
 
-// SnapshotService records accounts' KC and XP from the OSRS hiscores and
-// awards points when events end.
+// SnapshotService records accounts' KC and XP from the OSRS hiscores.
 type SnapshotService struct {
 	store    SnapshotStore
 	hiscores Hiscores
@@ -534,73 +533,4 @@ func (s *SnapshotService) extractMetricValueFromStats(stats *osrs.PlayerStats, e
 	}
 
 	return 0, fmt.Errorf("invalid event type: %s", event.Type)
-}
-
-// CalculateAndAwardPoints converts each participant's gain in the event
-// into points and adds them to their totals.
-func (s *SnapshotService) CalculateAndAwardPoints(ctx context.Context, event *database.Event) error {
-	snapshotsWithAccounts, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
-	if err != nil {
-		return fmt.Errorf("get snapshots with accounts: %w", err)
-	}
-
-	// Aggregate total gain per participant (Discord user + guild); one user can have multiple accounts.
-	type participantKey struct {
-		discordUserID string
-		guildID       string
-	}
-	totalGainByParticipant := make(map[participantKey]int64)
-	for _, swa := range snapshotsWithAccounts {
-		gain := swa.Snapshot.CurrentValue - swa.Snapshot.StartValue
-		if gain < 0 {
-			gain = 0
-		}
-		key := participantKey{swa.Account.DiscordUserID, event.GuildID}
-		totalGainByParticipant[key] += gain
-	}
-
-	var threshold int64
-	if event.Type == database.EventTypeBOTW {
-		threshold = int64(event.ThresholdKC)
-	} else {
-		threshold = int64(event.XPThreshold)
-	}
-
-	pointUpdates := make(map[string]*database.ParticipantPointUpdate)
-	for key, totalGain := range totalGainByParticipant {
-		if totalGain < threshold {
-			continue
-		}
-		var points int
-		if event.Type == database.EventTypeBOTW {
-			points = int(float64(totalGain) * event.PointsPerKC)
-		} else {
-			points = int(float64(totalGain) * event.PointsPerXP)
-		}
-		updateKey := key.discordUserID + ":" + key.guildID
-		pointUpdates[updateKey] = &database.ParticipantPointUpdate{
-			DiscordUserID: key.discordUserID,
-			GuildID:       key.guildID,
-			BOTWPoints:    0,
-			SOTWPoints:    0,
-		}
-		if event.Type == database.EventTypeBOTW {
-			pointUpdates[updateKey].BOTWPoints = points
-		} else {
-			pointUpdates[updateKey].SOTWPoints = points
-		}
-	}
-
-	updates := make([]*database.ParticipantPointUpdate, 0, len(pointUpdates))
-	for _, update := range pointUpdates {
-		updates = append(updates, update)
-	}
-
-	if len(updates) > 0 {
-		if err := s.store.UpdateParticipantPoints(ctx, updates); err != nil {
-			return fmt.Errorf("update participant points: %w", err)
-		}
-	}
-
-	return nil
 }

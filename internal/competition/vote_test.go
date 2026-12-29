@@ -124,7 +124,7 @@ func newVoteEnv(t *testing.T) *voteEnv {
 func (e *voteEnv) restart() {
 	e.votes = NewVoteService(e.store, e.config, e.board)
 	e.votes.retryInterval = time.Millisecond
-	e.events = NewEventService(e.store, nil, e.config)
+	e.events = NewEventService(e.store, nil, nil, e.config)
 }
 
 func (e *voteEnv) addEvent(t *testing.T, eventType database.EventType, metric string, start time.Time, active bool) *database.Event {

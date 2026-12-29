@@ -59,7 +59,7 @@ func (m *mockCompletionStore) UnresolvedMissingAccountNotificationsByGuild(conte
 	return nil, nil
 }
 
-// mockCompletionSnapshots returns configurable snapshot result and records CalculateAndAwardPoints calls.
+// mockCompletionSnapshots returns configurable snapshot result and records PayWeek calls, as the Points service too.
 type mockCompletionSnapshots struct {
 	updateResult *competition.UpdateSnapshotsForEventsResult
 	updateErr    error
@@ -75,7 +75,8 @@ func (m *mockCompletionSnapshots) UpdateSnapshotsForEventsWithResult(_ context.C
 func (m *mockCompletionSnapshots) CreateInitialSnapshots(context.Context, int64, string, string) (int, error) {
 	return 0, nil
 }
-func (m *mockCompletionSnapshots) CalculateAndAwardPoints(context.Context, *database.Event) error {
+func (m *mockCompletionSnapshots) SettleQuarters(context.Context) ([]string, error) { return nil, nil }
+func (m *mockCompletionSnapshots) PayWeek(context.Context, *database.Event) error {
 	m.calcCount++
 	return nil
 }
@@ -122,7 +123,7 @@ type mockCompletionLeaderboards struct{}
 func (m *mockCompletionLeaderboards) UpdateWeeklyLeaderboard(context.Context, string, database.EventType) error {
 	return nil
 }
-func (m *mockCompletionLeaderboards) UpdateOverallLeaderboard(context.Context, string, database.EventType) error {
+func (m *mockCompletionLeaderboards) UpdateQuarterLeaderboard(context.Context, string) error {
 	return nil
 }
 
@@ -142,6 +143,7 @@ func completionSchedulerWithEvents(store *mockCompletionStore, snapshot *mockCom
 		store:           store,
 		events:          es,
 		snapshots:       snapshot,
+		points:          snapshot,
 		votes:           noopVotes{},
 		leaderboards:    &mockCompletionLeaderboards{},
 		categoryRenamer: &mockCompletionCategoryRenamer{},
@@ -168,7 +170,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOnTransientFailure(t *tes
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (transient failure should skip rollover)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (transient failure should skip rollover)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -193,7 +195,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOn5xx(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (5xx should skip rollover)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (5xx should skip rollover)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -219,7 +221,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverWhenAllAccounts404(t *tes
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (404 for all accounts should skip rollover)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (404 for all accounts should skip rollover)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -248,7 +250,7 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenOnlySome404(t *testing.T) 
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 1 (>50%% success with partial 404 should proceed)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 1 (>50%% success with partial 404 should proceed)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 1 {
 		t.Errorf("DeactivateEvent called %d times, want 1", store.deactivateCount)
@@ -283,7 +285,7 @@ func TestProcessEventCompletionsForEvents_DefersWhenTooFew404Successes(t *testin
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (1/50 success is likely API flake)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (1/50 success is likely API flake)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -311,7 +313,7 @@ func TestProcessEventCompletionsForEvents_DefersWhenExactlyHalf404(t *testing.T)
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (50%% success is not enough)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (50%% success is not enough)", snapshot.calcCount)
 	}
 }
 
@@ -331,7 +333,7 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenNoFailures(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 1", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 1", snapshot.calcCount)
 	}
 	if store.deactivateCount != 1 {
 		t.Errorf("DeactivateEvent called %d times, want 1", store.deactivateCount)
@@ -380,7 +382,7 @@ func TestRolloverGuild_PhaseAFailureCausesNoDeactivateOrPoints(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (Phase A failure must prevent any Phase B mutation)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (Phase A failure must prevent any Phase B mutation)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0 (Phase A failure must leave events untouched)", store.deactivateCount)
@@ -400,7 +402,7 @@ func TestRolloverGuild_TwoExpiredEventsForOneGuildBothRollover(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 2 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 2 (one per event)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 2 (one per event)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 2 {
 		t.Errorf("DeactivateEvent called %d times, want 2 (one per event)", store.deactivateCount)
@@ -477,7 +479,7 @@ func TestRolloverGuild_CommitFailureAbortsBeforeSecondEvent(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 1 (abort after first commit failure)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 1 (abort after first commit failure)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 1 {
 		t.Errorf("DeactivateEvent called %d times, want 1", store.deactivateCount)

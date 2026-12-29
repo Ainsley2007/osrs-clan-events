@@ -21,14 +21,16 @@ import (
 type EventService struct {
 	store           EventStore
 	snapshotService SnapshotManager
+	points          WeekPayer
 	configProvider  OSRSConfigProvider
 }
 
 // NewEventService returns an EventService.
-func NewEventService(store EventStore, snapshotService SnapshotManager, configProvider OSRSConfigProvider) *EventService {
+func NewEventService(store EventStore, snapshotService SnapshotManager, points WeekPayer, configProvider OSRSConfigProvider) *EventService {
 	return &EventService{
 		store:           store,
 		snapshotService: snapshotService,
+		points:          points,
 		configProvider:  configProvider,
 	}
 }
@@ -274,8 +276,8 @@ func (s *EventService) CompleteEvent(ctx context.Context, event *database.Event)
 
 // CompleteEventWithoutSnapshotUpdate completes an event without updating snapshots (assumes they're already updated)
 func (s *EventService) CompleteEventWithoutSnapshotUpdate(ctx context.Context, event *database.Event) error {
-	if err := s.snapshotService.CalculateAndAwardPoints(ctx, event); err != nil {
-		return fmt.Errorf("calculate points: %w", err)
+	if err := s.points.PayWeek(ctx, event); err != nil {
+		return fmt.Errorf("pay points: %w", err)
 	}
 
 	if err := s.store.DeactivateEvent(ctx, event.ID); err != nil {

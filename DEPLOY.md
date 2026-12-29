@@ -20,6 +20,8 @@ Builds of one branch wait for each other, so the newest merge normally ends up a
 
 Open a pull request from `develop` to `main` and merge it with **Create a merge commit**, not with a squash. After a squash Git no longer knows that `main` has the changes of `develop`, and the next pull request shows them again, with conflicts.
 
+The clan bot pays no points until `POINTS_START` is set. Choose the first week that pays, add the date of its Sunday to `~/osrs-events/.env`, for example `POINTS_START=2027-02-07`, and [recreate the container](#2-create-app-directory-and-put-configsecrets-there). The boards then show the day.
+
 After an urgent fix that went straight to `main`, merge `main` back into `develop`. Otherwise the dev bot misses the fix.
 
 ## How secrets and data are handled

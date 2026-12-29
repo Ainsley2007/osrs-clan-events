@@ -15,8 +15,18 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
   - **Mystery pick**: a random one, revealed when the week starts. It also wins a tie or a poll without votes.
 - **Metric selection** uses the pick an admin made with `/force-next`, else the poll result, else a random draw from Firebase Remote Config. Draws down-weight recently used bosses/skills so the pool rotates naturally.
 - The bot needs the **Send Polls** and **Read Message History** permissions in `botw-weekly`. Without a poll result the next week starts with a random draw, and the log channel says so.
-- **Leaderboards** are posted as embeds in dedicated channels (weekly and overall, per competition type).
-- **Points** are awarded at week end based on progress and configured thresholds.
+- **Leaderboards** are posted as embeds in dedicated channels for each week, and for the quarter in `botw-overall`.
+- **Points** are paid when a week ends, to every member who reached the minimum of the boss or skill. The gains of all accounts of a member count together. A shared place pays everyone on it, and the next place is skipped.
+
+  | Source | Points |
+  |---|---|
+  | Boss of the Week: reach the minimum | 5,000 |
+  | Boss of the Week: weekly top 3, on top of that | 3,000 / 2,000 / 1,000 |
+  | Skill of the Week: reach the minimum | 2,000 |
+  | Skill of the Week: weekly top 3, on top of that | 1,500 / 1,000 / 500 |
+  | Top 3 of the quarter, at the end of the quarter | 30,000 / 20,000 / 10,000 |
+
+- **Quarters** start on the first Sunday of January, April, July and October. The leaderboard of the quarter starts at zero; the total of a member keeps counting. The quarter bonus is for members who reached a minimum in at least 4 weeks of that quarter. A week counts for the quarter in which it starts.
 
 ### Personal bests (PB)
 
@@ -32,7 +42,8 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 On a schedule the bot:
 
-- **Rollover** — completes expired weeks, awards points, and starts the next BOTW/SOTW together (Sunday 00:00 UTC).
+- **Rollover** — completes expired weeks, pays points, and starts the next BOTW/SOTW together (Sunday 00:00 UTC).
+- **Quarter bonus** — pays the top 3 after the last week of a quarter is paid.
 - **Weekly polls** — posts the polls on Friday, ends them on Sunday 00:00 UTC and reads the final votes.
 - **Hourly snapshots** — refreshes hiscore data for active competitions and updates leaderboards.
 - **Pending starts** — creates initial snapshots when a competition's start time arrives.
@@ -47,9 +58,9 @@ The bot creates and maintains these channels (names are fixed; categories show t
 | Channel | Purpose |
 |---------|---------|
 | `botw-weekly` | Current week BOTW standings |
-| `botw-overall` | All-time BOTW points |
+| `botw-overall` | Top 10 of the quarter, BOTW and SOTW together |
 | `sotw-weekly` | Current week SOTW standings |
-| `sotw-overall` | All-time SOTW points |
+| `sotw-overall` | A pointer to the leaderboard in `botw-overall` |
 | `pb-leaderboard` | PB category boards and quick links |
 | `pb-proofs` | Moderation queue for pending submissions |
 
@@ -75,7 +86,7 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 | `/start` | Start BOTW and SOTW for the current week. |
 | `/force-next` `boss?` `skill?` | Choose next week's boss and/or skill. Beats the poll. |
 | `/stop` | End active competitions early and award points. |
-| `/addpoints` `user` `type` `amount` | Adjust BOTW or SOTW points (negative to subtract). |
+| `/addpoints` `user` `amount` | Add points to the total and the current quarter (negative to subtract). |
 | `/setup-logging-channel` `channel` | Channel for competition and rollover logs. |
 
 Admin-only commands also accept an optional `user` argument on `/add`, `/remove`, `/rename`, `/exit`, and `/tracked` to act on behalf of another member.
@@ -99,6 +110,7 @@ Environment variables (typically via `.env` on the host — see [DEPLOY.md](DEPL
 | `R2_BUCKET` | No | Bucket name (default: `pb-challenge`) |
 | `DATABASE_PATH` | No | SQLite path (default: `osrs_events.db`) |
 | `LOG_FILE` | No | Rotating log file path (default: `logs/app.log`) |
+| `POINTS_START` | No | The first week that pays points, as the date of its Sunday, such as `2027-02-07`. Not set: no points are paid. Another day than a Sunday stops the bot at startup |
 | `DEV_MODE` | No | `true` runs the bot as the dev bot: it adds `/dev-jump`, needs no `R2_*` settings and ignores them, and PB proofs keep their Discord link |
 
 Verify R2 connectivity: `go run cmd/r2-check/main.go`

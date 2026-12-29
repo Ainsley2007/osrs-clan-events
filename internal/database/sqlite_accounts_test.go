@@ -83,14 +83,6 @@ func TestAccountsByDiscordIDAndActiveCount(t *testing.T) {
 	if diff := cmp.Diff([]int64{a1.ID, a2.ID}, accountIDs(accounts)); diff != "" {
 		t.Errorf("AccountsByDiscordID() IDs mismatch (-want +got):\n%s", diff)
 	}
-
-	count, err := store.CountActiveAccountsByDiscordID(ctx, "u1")
-	if err != nil {
-		t.Fatalf("CountActiveAccountsByDiscordID: %v", err)
-	}
-	if count != 1 {
-		t.Errorf("CountActiveAccountsByDiscordID() = %d, want 1", count)
-	}
 }
 
 func TestAccountsByGuild(t *testing.T) {

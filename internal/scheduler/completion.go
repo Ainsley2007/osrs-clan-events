@@ -22,11 +22,30 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 		select {
 		case <-ticker.C():
 			s.processEventCompletions(ctx)
+			s.settleQuarters(ctx)
 			s.processPendingEventStarts(ctx)
 			s.processPolls(ctx)
 		case <-ctx.Done():
 			log.Println("Completion checker stopped")
 			return
+		}
+	}
+}
+
+// settleQuarters pays the bonuses of quarters whose last week is paid.
+func (s *Scheduler) settleQuarters(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	work, cancel := detached(ctx, time.Minute)
+	defer cancel()
+	guildIDs, err := s.points.SettleQuarters(work)
+	if err != nil {
+		log.Printf("Failed to settle quarters: %v", err)
+	}
+	for _, guildID := range guildIDs {
+		if err := s.leaderboards.UpdateQuarterLeaderboard(work, guildID); err != nil {
+			log.Printf("[Guild %s] Failed to update the quarter leaderboard: %v", guildID, err)
 		}
 	}
 }
@@ -166,14 +185,13 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 				oldEvent.ID, oldEvent.WeekNumber, oldEvent.StartTime.Format("2006-01-02 15:04"))
 
 			// Calculate and award points (do NOT start a new event)
-			if err := s.snapshots.CalculateAndAwardPoints(ctx, oldEvent); err != nil {
+			if err := s.points.PayWeek(ctx, oldEvent); err != nil {
 				log.Printf("  Failed to calculate points for stale event %d: %v", oldEvent.ID, err)
 				continue
 			}
 
-			// Update overall leaderboard
-			if err := s.leaderboards.UpdateOverallLeaderboard(ctx, oldEvent.GuildID, oldEvent.Type); err != nil {
-				log.Printf("  WARNING: Failed to update overall leaderboard: %v", err)
+			if err := s.leaderboards.UpdateQuarterLeaderboard(ctx, oldEvent.GuildID); err != nil {
+				log.Printf("  WARNING: Failed to update the quarter leaderboard: %v", err)
 			}
 
 			// Deactivate the event
@@ -281,7 +299,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 
 	var completedEvents, newEvents []RolloverEvent
 	for i, event := range events {
-		if err := s.snapshots.CalculateAndAwardPoints(ctx, event); err != nil {
+		if err := s.points.PayWeek(ctx, event); err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to award points for event %d (%s): %v — aborting rollover", guildID, event.ID, event.Type, err)
 			return
 		}
@@ -312,8 +330,8 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
 			log.Printf("[Guild %s] Failed to update weekly leaderboard for %s: %v", guildID, event.Type, err)
 		}
-		if err := s.leaderboards.UpdateOverallLeaderboard(ctx, event.GuildID, event.Type); err != nil {
-			log.Printf("[Guild %s] Failed to update overall leaderboard for %s: %v", guildID, event.Type, err)
+		if err := s.leaderboards.UpdateQuarterLeaderboard(ctx, event.GuildID); err != nil {
+			log.Printf("[Guild %s] Failed to update the quarter leaderboard: %v", guildID, err)
 		}
 		if guild != nil {
 			if err := s.categoryRenamer.RenameCategoryForEvent(ctx, guild, event.Type, prepared[i].Event); err != nil {

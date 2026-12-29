@@ -170,8 +170,24 @@ _Avoid_: PB records, proof queue
 Selection bias that lowers the chance a metric is picked again when it appears often in Recent Metric History, without removing it from the pool.
 _Avoid_: Ban list, guaranteed rotation, PB tie logic
 
+**Point Payout**:
+One stored amount of points for one member, with its source, reason and Quarter: a weekly minimum, a weekly top 3 place, a Quarter Bonus or an admin correction. A member's total and the Quarter leaderboard are sums of Point Payouts.
+_Avoid_: Points per KC, points per XP, score
+
+**Quarter**:
+The season of the points leaderboard, from the first Sunday of January, April, July or October 00:00 UTC to the next one. A week belongs to the Quarter in which it starts, even if it is paid later.
+_Avoid_: Season, calendar quarter
+
+**Joined Week**:
+A week in which a member reached the BOTW or the SOTW minimum and was paid for it. Both in one week count once.
+_Avoid_: Active week, participation
+
+**Quarter Bonus**:
+The points for the top 3 of a Quarter among members with at least 4 Joined Weeks, paid after the last week of that Quarter is paid.
+_Avoid_: Season prize
+
 **Rollover**:
-The end-of-week transition that completes the current Weekly Competition, awards points, and starts the next week with the Forced Pick, else the Weekly Poll result, else a random draw.
+The end-of-week transition that completes the current Weekly Competition, pays points, and starts the next week with the Forced Pick, else the Weekly Poll result, else a random draw.
 _Avoid_: Global Rebuild, guild initialization
 
 **Rollover Preparation**:

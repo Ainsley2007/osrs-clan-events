@@ -21,6 +21,7 @@ type Scheduler struct {
 	store            Store
 	events           Events
 	snapshots        Snapshots
+	points           Points
 	votes            Votes
 	leaderboards     LeaderboardUpdater
 	categoryRenamer  CategoryRenamer
@@ -36,12 +37,12 @@ type Scheduler struct {
 
 // New returns a Scheduler that uses the real clock. A nil notifier disables
 // notifications.
-func New(store Store, events Events, snapshots Snapshots, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier) *Scheduler {
-	return NewWithClock(store, events, snapshots, votes, leaderboards, categoryRenamer, notifier, realClock{})
+func New(store Store, events Events, snapshots Snapshots, points Points, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier) *Scheduler {
+	return NewWithClock(store, events, snapshots, points, votes, leaderboards, categoryRenamer, notifier, realClock{})
 }
 
 // NewWithClock is like New but takes the clock to use, for tests.
-func NewWithClock(store Store, events Events, snapshots Snapshots, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier, clock Clock) *Scheduler {
+func NewWithClock(store Store, events Events, snapshots Snapshots, points Points, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier, clock Clock) *Scheduler {
 	if notifier == nil {
 		notifier = noopNotifier{}
 	}
@@ -49,6 +50,7 @@ func NewWithClock(store Store, events Events, snapshots Snapshots, votes Votes, 
 		store:           store,
 		events:          events,
 		snapshots:       snapshots,
+		points:          points,
 		votes:           votes,
 		leaderboards:    leaderboards,
 		categoryRenamer: categoryRenamer,

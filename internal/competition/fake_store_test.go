@@ -80,9 +80,6 @@ func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsWithResult(contex
 func (f *fakeSnapshotManagerForRollover) UpdateSnapshotsForEvent(context.Context, *database.Event) ([]FailedAccountUpdate, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotManagerForRollover) CalculateAndAwardPoints(context.Context, *database.Event) error {
-	return nil
-}
 
 type fakeOSRSConfigProvider struct {
 	config *firebase.OSRSConfig
@@ -106,3 +103,6 @@ func (f *fakeOSRSConfigProvider) FetchOSRSConfig(context.Context) (*firebase.OSR
 		}},
 	}, nil
 }
+
+// alwaysPays is a start of the points before every test event.
+var alwaysPays = time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC)

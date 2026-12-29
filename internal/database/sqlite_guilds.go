@@ -85,6 +85,8 @@ func deleteGuildData(ctx context.Context, tx *sql.Tx, guildID string) error {
 		`DELETE FROM metric_weeks WHERE guild_id = ?`,
 		`DELETE FROM metric_polls WHERE guild_id = ?`,
 		`DELETE FROM forced_metrics WHERE guild_id = ?`,
+		`DELETE FROM point_payouts WHERE guild_id = ?`,
+		`DELETE FROM settled_quarters WHERE guild_id = ?`,
 		`DELETE FROM missing_account_notifications WHERE guild_id = ?`,
 		`DELETE FROM missing_account_weekly_summaries WHERE guild_id = ?`,
 		`DELETE FROM pb_records WHERE guild_id = ?`,

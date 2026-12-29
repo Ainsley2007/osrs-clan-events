@@ -24,6 +24,10 @@ CREATE UNIQUE INDEX idx_pb_submissions_proof_message
 ON pb_submissions(guild_id, proof_message_id)
 WHERE proof_message_id IS NOT NULL
 
+-- index idx_point_payouts_quarter
+CREATE INDEX idx_point_payouts_quarter
+ON point_payouts(guild_id, quarter)
+
 -- index idx_unique_active_event
 CREATE UNIQUE INDEX idx_unique_active_event ON events(guild_id, type, is_active) WHERE is_active = 1
 
@@ -208,6 +212,28 @@ FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE,
 FOREIGN KEY (category_slug) REFERENCES pb_categories(slug) ON DELETE RESTRICT
 )
 
+-- table point_payouts
+CREATE TABLE point_payouts (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+source TEXT NOT NULL,
+amount INTEGER NOT NULL,
+quarter TEXT NOT NULL,
+once_key TEXT,
+reason TEXT NOT NULL,
+paid_at DATETIME NOT NULL,
+UNIQUE (guild_id, discord_user_id, source, once_key)
+)
+
+-- table settled_quarters
+CREATE TABLE settled_quarters (
+guild_id TEXT NOT NULL,
+quarter TEXT NOT NULL,
+settled_at DATETIME NOT NULL,
+PRIMARY KEY (guild_id, quarter)
+)
+
 -- table snapshots
 CREATE TABLE snapshots (
 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -292,6 +318,12 @@ id | guild_id | category_slug | discord_user_id | display_name | time_text | tim
 
 -- rows pb_submissions
 id | guild_id | category_slug | discord_user_id | display_name | leaderboard_display_name | time_text | time_centiseconds | proof_url | proof_message_id | status | reviewed_by_discord_id | reviewed_at | created_at | updated_at
+
+-- rows point_payouts
+id | guild_id | discord_user_id | source | amount | quarter | once_key | reason | paid_at
+
+-- rows settled_quarters
+guild_id | quarter | settled_at
 
 -- rows snapshots
 id | event_id | account_id | start_value | current_value

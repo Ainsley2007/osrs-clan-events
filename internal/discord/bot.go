@@ -5,6 +5,7 @@ package discord
 import (
 	"log"
 	"sync"
+	"time"
 
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
@@ -29,7 +30,7 @@ type Bot struct {
 	voteService        *competition.VoteService
 	snapshotService    *competition.SnapshotService
 	leaderboardService *eventBoard
-	participantService *competition.ParticipantService
+	pointsService      *competition.PointsService
 	pbService          *pb.Service
 	pbBoard            *pbBoard
 	handlers           map[string]Command
@@ -46,20 +47,21 @@ type Bot struct {
 }
 
 // New creates a Bot and its services. Call Start to connect. devClock adds
-// /dev-jump; it must be nil outside dev mode.
-func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper) (*Bot, error) {
+// /dev-jump; it must be nil outside dev mode. The week that
+// starts at pointsStart is the first one that pays points; zero pays nothing.
+func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper, pointsStart time.Time) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		return nil, err
 	}
 
 	snapshotService := competition.NewSnapshotService(store, osrsClient)
-	eventService := competition.NewEventService(store, snapshotService, firebaseClient)
-	leaderboardService := newEventBoard(store, dg)
+	pointsService := competition.NewPointsService(store, pointsStart)
+	eventService := competition.NewEventService(store, snapshotService, pointsService, firebaseClient)
+	leaderboardService := newEventBoard(store, pointsService, dg)
 
 	guildService := competition.NewGuildService(store)
 	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
-	participantService := competition.NewParticipantService(store)
 	pbBoard := newPBBoard(store, dg)
 	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
@@ -73,7 +75,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		voteService:        competition.NewVoteService(store, firebaseClient, &voteBoard{session: dg}),
 		snapshotService:    snapshotService,
 		leaderboardService: leaderboardService,
-		participantService: participantService,
+		pointsService:      pointsService,
 		pbService:          pbService,
 		pbBoard:            pbBoard,
 		notifier:           NewSessionNotifier(dg),
@@ -95,7 +97,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 
 // Scheduler wires background jobs to the bot's services and Discord notifier.
 func (b *Bot) Scheduler(store scheduler.Store) *scheduler.Scheduler {
-	return scheduler.New(store, b.eventService, b.snapshotService, b.voteService, b.leaderboardService, b.initializerService, b.notifier)
+	return scheduler.New(store, b.eventService, b.snapshotService, b.pointsService, b.voteService, b.leaderboardService, b.initializerService, b.notifier)
 }
 
 // RegisterCommands replaces the bot's slash commands in a guild. An empty

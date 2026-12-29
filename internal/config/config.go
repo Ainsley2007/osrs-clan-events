@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"osrs-events/internal/proofstorage"
 
@@ -22,17 +23,25 @@ type Config struct {
 	// DevMode runs the bot as the dev bot: with a clock that can jump forward and
 	// without proof storage.
 	DevMode bool
-	R2      proofstorage.R2Config // empty in dev mode
+	// PointsStart is the start of the first week that pays points. Zero if that
+	// is not decided yet: then nothing is paid.
+	PointsStart time.Time
+	R2          proofstorage.R2Config // empty in dev mode
 }
 
 // Load reads settings from the environment. A .env file in the working
 // directory is loaded first if present; values already set in the
 // environment take precedence. A missing .env file is not an error, but an
 // unreadable or malformed one is. Load does not check that required values
-// are set; call Validate for that.
+// are set; call Validate for that. An invalid POINTS_START is an error.
 func Load() (*Config, error) {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("load .env: %w", err)
+	}
+
+	pointsStart, err := parsePointsStart(os.Getenv("POINTS_START"))
+	if err != nil {
+		return nil, err
 	}
 
 	cfg := &Config{
@@ -40,6 +49,7 @@ func Load() (*Config, error) {
 		DatabasePath:                 envOrDefault("DATABASE_PATH", "osrs_events.db"),
 		GoogleApplicationCredentials: os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"),
 		DevMode:                      os.Getenv("DEV_MODE") == "true",
+		PointsStart:                  pointsStart,
 	}
 	if !cfg.DevMode {
 		cfg.R2 = proofstorage.R2Config{
@@ -70,6 +80,21 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("missing or empty environment variables: %s", strings.Join(missing, ", "))
 	}
 	return nil
+}
+
+func parsePointsStart(value string) (time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}, nil
+	}
+	start, err := time.Parse(time.DateOnly, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("POINTS_START is %q, which is not a date like 2027-02-07", value)
+	}
+	if day := start.Weekday(); day != time.Sunday {
+		return time.Time{}, fmt.Errorf("POINTS_START is %s, which is a %s; a week starts on a Sunday", value, day)
+	}
+	return start, nil
 }
 
 func envOrDefault(key, fallback string) string {

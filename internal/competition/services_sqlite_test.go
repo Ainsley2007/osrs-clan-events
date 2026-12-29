@@ -272,36 +272,6 @@ func TestEnsureGuildLookupErrorSavesNothing(t *testing.T) {
 	}
 }
 
-func TestParticipantAddPoints(t *testing.T) {
-	ctx := t.Context()
-	store := newSQLiteStore(t, "g1")
-	if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
-		t.Fatalf("EnsureParticipant: %v", err)
-	}
-	svc := NewParticipantService(store)
-
-	if err := svc.AddPoints(ctx, "g1", "u1", database.EventTypeBOTW, 5); err != nil {
-		t.Fatalf("AddPoints(BOTW): %v", err)
-	}
-	if err := svc.AddPoints(ctx, "g1", "u1", database.EventTypeSOTW, -2); err != nil {
-		t.Fatalf("AddPoints(SOTW): %v", err)
-	}
-	p, err := store.Participant(ctx, "u1", "g1")
-	if err != nil {
-		t.Fatalf("Participant: %v", err)
-	}
-	if p.TotalPointsBOTW != 5 || p.TotalPointsSOTW != -2 {
-		t.Errorf("points = (%d, %d), want (5, -2)", p.TotalPointsBOTW, p.TotalPointsSOTW)
-	}
-
-	if err := svc.AddPoints(ctx, "g1", "nobody", database.EventTypeBOTW, 1); !errors.Is(err, ErrParticipantNotFound) {
-		t.Errorf("AddPoints(unknown user) error = %v, want ErrParticipantNotFound", err)
-	}
-	if err := svc.AddPoints(ctx, "g1", "u1", "pb", 1); err == nil {
-		t.Error("AddPoints(bad event type) error = nil, want an error")
-	}
-}
-
 func TestStartAndCompleteBOTW(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
@@ -314,7 +284,7 @@ func TestStartAndCompleteBOTW(t *testing.T) {
 	}
 	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": vorkathKC(100)}}
 	snapshots := NewSnapshotService(store, hiscores)
-	svc := NewEventService(store, snapshots, &fakeOSRSConfigProvider{})
+	svc := NewEventService(store, snapshots, NewPointsService(store, alwaysPays), &fakeOSRSConfigProvider{})
 
 	res, err := svc.StartBOTW(ctx, "g1", time.Now().UTC().Add(-time.Minute))
 	if err != nil {
@@ -345,12 +315,8 @@ func TestStartAndCompleteBOTW(t *testing.T) {
 	if err := svc.CompleteEvent(ctx, res.Event); err != nil {
 		t.Fatalf("CompleteEvent: %v", err)
 	}
-	p, err := store.Participant(ctx, "u1", "g1")
-	if err != nil {
-		t.Fatalf("Participant: %v", err)
-	}
-	if p.TotalPointsBOTW != 70 {
-		t.Errorf("BOTW points after CompleteEvent = %d, want 70 (70 KC at 1 point each)", p.TotalPointsBOTW)
+	if total, err := store.TotalPoints(ctx, "g1", "u1"); err != nil || total != 8000 {
+		t.Errorf("TotalPoints() after CompleteEvent = %d, %v, want 8000 (minimum and first place)", total, err)
 	}
 	if _, err := svc.ActiveEvent(ctx, "g1", database.EventTypeBOTW); !errors.Is(err, database.ErrNoActiveEvent) {
 		t.Errorf("ActiveEvent() after CompleteEvent error = %v, want ErrNoActiveEvent", err)
@@ -390,7 +356,7 @@ func TestStartSOTWRecordsFailures(t *testing.T) {
 		}
 	}
 	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Found": attackXP(5000)}}
-	svc := NewEventService(store, NewSnapshotService(store, hiscores), &fakeOSRSConfigProvider{})
+	svc := NewEventService(store, NewSnapshotService(store, hiscores), nil, &fakeOSRSConfigProvider{})
 
 	res, err := svc.StartSOTW(ctx, "g1", time.Now().UTC().Add(-time.Minute))
 	if err != nil {
@@ -464,7 +430,7 @@ func TestCreateSnapshotsForAccountLoadError(t *testing.T) {
 func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
-	svc := NewEventService(store, NewSnapshotService(store, &fakeHiscores{}), &fakeOSRSConfigProvider{})
+	svc := NewEventService(store, NewSnapshotService(store, &fakeHiscores{}), nil, &fakeOSRSConfigProvider{})
 
 	for _, start := range []func(context.Context, string, time.Time) (*StartEventResult, error){svc.StartBOTW, svc.StartSOTW} {
 		if _, err := start(ctx, "g1", time.Now().UTC()); err == nil {
