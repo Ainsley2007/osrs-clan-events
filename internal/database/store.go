@@ -301,7 +301,7 @@ type PointPayout struct {
 // submission or a split that could not be sent in completely.
 const SystemReviewerID = "system"
 
-// ProofMember is someone who took part in a PB or a drop split, with the name
+// ProofMember is someone who took part in a PB or sent in a drop split, with the name
 // they had when it was sent in.
 type ProofMember struct {
 	DiscordUserID string
@@ -315,7 +315,7 @@ type Split struct {
 	GuildID        string
 	DropName       string // may be empty
 	Value          int64
-	Members        []ProofMember // who sent it in comes first
+	Member         ProofMember // who sent it in
 	ProofURL       string
 	ProofMessageID string
 	Status         PBSubmissionStatus

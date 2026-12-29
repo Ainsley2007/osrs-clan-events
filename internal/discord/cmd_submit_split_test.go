@@ -2,16 +2,19 @@ package discord
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
@@ -41,8 +44,8 @@ func (b *devBot) useStorage(t *testing.T, storage proofstorage.Store) {
 }
 
 // split runs /submit-split and returns the answer.
-func (b *devBot) split(user, value, with, drop string) string {
-	options := []*discordgo.ApplicationCommandInteractionDataOption{textOption("value", value), screenshotOption(), textOption("with", with)}
+func (b *devBot) split(user, value, drop string) string {
+	options := []*discordgo.ApplicationCommandInteractionDataOption{textOption("value", value), screenshotOption()}
 	if drop != "" {
 		options = append(options, textOption("drop", drop))
 	}
@@ -50,9 +53,9 @@ func (b *devBot) split(user, value, with, drop string) string {
 }
 
 // sendSplit sends in a split that is accepted, and returns the ID of the post.
-func (b *devBot) sendSplit(t *testing.T, user, value, drop string, with ...string) string {
+func (b *devBot) sendSplit(t *testing.T, user, value, drop string) string {
 	t.Helper()
-	wantContains(t, "/submit-split answer", b.split(user, value, tags(with...), drop), "✅ Your split waits for an admin.")
+	wantContains(t, "/submit-split answer", b.split(user, value, drop), "✅ Your split waits for an admin.")
 	return b.lastProof(t)
 }
 
@@ -66,12 +69,27 @@ func (b *devBot) wantNothingSentIn(t *testing.T) {
 	}
 }
 
+func TestSubmitSplitFields(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		var got []string
+		for _, option := range b.submitSplitCommand().Definition.Options {
+			got = append(got, fmt.Sprintf("%s, required %t: %s", option.Name, option.Required, option.Description))
+		}
+		want := []string{
+			"value, required true: Total value of the drop, like 45m or 1.2b",
+			"attachment, required true: Screenshot that shows the drop and who you shared it with",
+			"drop, required false: What the drop was, like Twisted bow",
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("fields = %q, want %q", got, want)
+		}
+	})
+}
+
 func TestSubmitSplit(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		answer := b.split(ada, "1,6b", "<@12> and <@!19>", "**Twisted bow** @everyone")
-		want := "✅ Your split waits for an admin.\n**Drop split: Twisted bow everyone** · 1.6B (1,600,000,000 gp)\nShared by <@11>, <@12>, <@19>\n" +
-			"After an admin approves: **+5,000 points each**\n⚠️ Not signed up: <@19>. They get points if they join with `/add` before an admin approves."
-		if answer != want {
+		answer := b.split(ada, "45m", "**Twisted bow** <@12>")
+		if want := "✅ Your split waits for an admin.\n**Drop split: Twisted bow 12** · 45M (45,000,000 gp)\nAfter an admin approves, you get **+1,000 points**."; answer != want {
 			t.Errorf("answer = %q, want %q", answer, want)
 		}
 		posts := b.discord.messages(t, submissionsName)
@@ -79,56 +97,107 @@ func TestSubmitSplit(t *testing.T) {
 			t.Fatalf("#submissions = %+v, want one post with two reactions", posts)
 		}
 		if card := posts[0].embeds[0]; card.Title != "Drop Split Review" || card.Image == nil || card.Image.URL != screenshot || card.Description !=
-			"**Drop split: Twisted bow everyone**\n**Players:** Ada, Bram, Nora\n**Total value:** 1.6B (1,600,000,000 gp)\n**Points:** +5,000 points each\n\nReact with ✅ to accept or ❌ to reject." {
+			"**Drop split: Twisted bow 12**\n**Player:** Ada\n**Total value:** 45M (45,000,000 gp)\n**Points:** +1,000 points\n\nReact with ✅ to accept or ❌ to reject." {
 			t.Errorf("post = %+v", card)
 		}
+		b.discord.takeAdminLog()
+		b.react(t, "owner", pb.ApproveEmoji, posts[0].id)
+		b.wantLogLines(t, "✅ <@owner> approved the **Drop split: Twisted bow 12** · 45M of <@11>: +1,000 points for <@11>.")
+		if got := b.discord.messages(t, submissionsName)[0].content; got != "✅ **Drop split: Twisted bow 12** · Ada · 45M · +1,000 points · [screenshot](<"+screenshot+">)" {
+			t.Errorf("line = %q", got)
+		}
+		b.wantTotals(t, map[string]int{ada: 1000, bram: 0, cleo: 0, dirk: 0, emma: 0, nora: 0})
+	})
+}
 
-		// Nora joins in time, and Bram leaves.
-		if err := b.store.EnsureParticipant(t.Context(), nora, "g1"); err != nil {
+func TestSplitOfAMemberWhoLeft(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		post := b.sendSplit(t, ada, "45m", "")
+		b.command(ada, "exit")
+		b.approve(t, post, "✅ **Drop split** · Ada · 45M", "nothing for <@11> (not signed up)")
+		b.wantTotals(t, map[string]int{ada: 0})
+	})
+}
+
+// An earlier version let the sender tag members, stored them after the sender
+// and paid them too.
+func TestSplitsThatWereSentInWithTags(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(b.clock), "dev.db"))
+		if err != nil {
 			t.Fatal(err)
 		}
-		b.command(bram, "exit")
-		b.approve(t, posts[0].id, "✅ **Drop split: Twisted bow everyone** · Ada, Bram, Nora · 1.6B · +5,000 points for Ada and Nora",
-			"+5,000 points for <@11> and <@19>, nothing for <@12> (not signed up)")
+		defer db.Close()
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := db.Exec(query, args...); err != nil {
+				t.Fatalf("%s: %v", query, err)
+			}
+		}
+		sendTagged := func() (post string, id int64) {
+			t.Helper()
+			post = b.sendSplit(t, cleo, "1b", "")
+			split, err := b.splitService.ByProofMessage(t.Context(), "g1", post)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec(`INSERT INTO split_members (submission_id, position, discord_user_id, display_name) VALUES (?, 1, ?, 'Ada'), (?, 2, ?, 'Bram')`, split.ID, ada, split.ID, bram)
+			return post, split.ID
+		}
+		approveAsBefore := func(id int64) {
+			t.Helper()
+			exec(`UPDATE drop_splits SET status = ?, reviewed_by_discord_id = 'owner' WHERE id = ?`, database.PBSubmissionAccepted, id)
+			for _, user := range []string{ada, bram, cleo} {
+				if err := b.store.SavePointPayout(t.Context(), &database.PointPayout{GuildID: "g1", DiscordUserID: user, Source: database.PointSourceSplit, Amount: 5000,
+					Quarter: "2026-Q4", OnceKey: fmt.Sprint(id), PaidAt: clock.Now()}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		finished, finishedID := sendTagged()
+		approveAsBefore(finishedID)
+		const oldLine = "✅ **Drop split** · Cleo, Ada, Bram · 1B · +5,000 points each"
+		b.discord.mu.Lock()
+		message := b.discord.channelNamed(submissionsName).messages[0]
+		message.content, message.embeds, message.reactions = oldLine, nil, 0
+		b.discord.mu.Unlock()
+		brokenOff, brokenOffID := sendTagged()
+		approveAsBefore(brokenOffID)
+		waiting, _ := sendTagged()
+		b.restart(t)
+		b.startOfMinute(t)
+		b.discord.takeAdminLog()
+
+		b.react(t, "owner", pb.ApproveEmoji, finished)
+		b.wantLogLines(t)
+		if got := b.discord.messages(t, submissionsName)[0].content; got != oldLine {
+			t.Errorf("line of the finished split = %q, want it as it was", got)
+		}
+		b.react(t, "owner", pb.ApproveEmoji, brokenOff)
+		b.wantLogLines(t, "✅ <@owner> approved the **Drop split** · 1B of <@13>: +5,000 points for <@13>. This line comes late.")
+		b.wantTotals(t, map[string]int{ada: 10_000, bram: 10_000, cleo: 10_000})
+
+		b.approve(t, waiting, "✅ **Drop split** · Cleo · 1B · +5,000 points", "+5,000 points for <@13>")
+		for _, post := range []string{finished, brokenOff, waiting} {
+			b.react(t, "owner", pb.ApproveEmoji, post)
+		}
+		b.wantTotals(t, map[string]int{ada: 10_000, bram: 10_000, cleo: 15_000})
 	})
 }
 
 func TestSubmitSplitRefusals(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.discord.bots["16"] = true
-		b.discord.gone["17"] = true
-		var ten []string
-		for _, id := range "0123456789" {
-			ten = append(ten, "2"+string(id))
-		}
-		for _, test := range []struct{ value, with, want string }{
-			{"45", tags(bram), "❌ Not sent in: the bot does not understand that value. Write the total value like `45m`, `1.2b` or `45,000,000`"},
-			{"1200b", tags(bram), "like `45m`"},
-			{"999,999", tags(bram), "a split starts at 1M"},
-			{"45m", tags(ada), "tag only the others"},
-			{"45m", tags(bram, ada), "tag only the others"},
-			{"45m", tags(bram, cleo, bram), "<@12> is tagged twice"},
-			{"45m", tags("16"), "<@16> is a bot"},
-			{"45m", tags(bram, "17"), "<@17> is not in this server"},
-			{"45m", tags(ten...), "at most 9 members"},
-			{"45m", "Bram", "tag the clan members"},
-			{"45m", "<@&12>", "tag the clan members"},
+		for _, test := range []struct{ value, want string }{
+			{"45", "❌ Not sent in: the bot does not understand that value. Write the total value like `45m`, `1.2b` or `45,000,000`"},
+			{"1200b", "like `45m`"},
+			{"999,999", "a split starts at 1M"},
 		} {
-			wantContains(t, "answer to "+test.value+" "+test.with, b.split(ada, test.value, test.with, ""), "❌ Not sent in: ", test.want)
+			wantContains(t, "answer to "+test.value, b.split(ada, test.value, ""), "❌ Not sent in: ", test.want)
 		}
-		if answer := b.split(nora, "45m", tags(ada), ""); answer != "You are not signed up yet. Join with `/add`." {
+		if answer := b.split(nora, "45m", ""); answer != "You are not signed up yet. Join with `/add`." {
 			t.Errorf("answer to someone who is not signed up = %q", answer)
 		}
-		b.discord.setFail(func(_, path, _ string) (int, string) {
-			if strings.HasSuffix(path, "/members/12") {
-				return http.StatusInternalServerError, ""
-			}
-			return 0, ""
-		})
-		wantContains(t, "answer while Discord is down", b.split(ada, "45m", tags(bram), ""), "could not look up <@12>")
 		b.wantNothingSentIn(t)
-		b.discord.setFail(nil)
-		wantContains(t, "answer with nine tags", b.split(ada, "45m", tags(ten[:9]...), ""), "✅", "Shared by <@11>, <@20>")
 	})
 }
 
@@ -137,22 +206,22 @@ func TestSubmitSplitWithAFileThatIsNotAPicture(t *testing.T) {
 		file := func(name string) *discordgo.ApplicationCommandInteractionDataOption {
 			return &discordgo.ApplicationCommandInteractionDataOption{Name: "attachment", Type: discordgo.ApplicationCommandOptionAttachment, Value: name}
 		}
-		if got := b.command(ada, "submit-split", textOption("value", "45m"), file("video"), textOption("with", tags(bram))); got != "❌ Not sent in: that file is not a picture. Attach a screenshot of the drop and the split" {
+		if got := b.command(ada, "submit-split", textOption("value", "45m"), file("video")); got != "❌ Not sent in: that file is not a picture. Attach a screenshot of the drop and the split" {
 			t.Errorf("answer to a video = %q", got)
 		}
 		b.wantNothingSentIn(t)
-		wantContains(t, "answer to a picture", b.command(ada, "submit-split", textOption("value", "45m"), file("picture"), textOption("with", tags(bram))), "✅")
+		wantContains(t, "answer to a picture", b.command(ada, "submit-split", textOption("value", "45m"), file("picture")), "✅")
 		wantContains(t, "/submit-pb with a video", b.command(ada, "submit-pb", textOption("category", "vorkath"), file("video"), textOption("time", "01:00.00")), "queued")
 	})
 }
 
 func TestSubmitSplitBeforeThePointsStart(t *testing.T) {
 	runProofsFrom(t, time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC), func(t *testing.T, b *devBot) {
-		wantContains(t, "answer", b.split(ada, "45m", tags(bram), ""), "Splits pay points, and those have not started yet. Points start <t:")
+		wantContains(t, "answer", b.split(ada, "45m", ""), "Splits pay points, and those have not started yet. Points start <t:")
 		b.wantNothingSentIn(t)
 	})
 	runProofsFrom(t, time.Time{}, func(t *testing.T, b *devBot) {
-		wantContains(t, "answer without a date", b.split(ada, "45m", tags(bram), ""), "Points start later.")
+		wantContains(t, "answer without a date", b.split(ada, "45m", ""), "Points start later.")
 		b.wantNothingSentIn(t)
 	})
 }
@@ -160,7 +229,7 @@ func TestSubmitSplitBeforeThePointsStart(t *testing.T) {
 func TestSplitThatCannotBePosted(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		b.useStorage(t, &brokenStorage{broken: true})
-		wantContains(t, "answer", b.split(ada, "45m", tags(bram), ""), "your screenshot could not be saved")
+		wantContains(t, "answer", b.split(ada, "45m", ""), "your screenshot could not be saved")
 		b.wantNothingSentIn(t)
 
 		storage := &memoryStorage{map[string]bool{}}
@@ -171,7 +240,7 @@ func TestSplitThatCannotBePosted(t *testing.T) {
 			}
 			return 0, ""
 		})
-		wantContains(t, "answer", b.split(ada, "45m", tags(bram), ""), "the bot could not post it for the admins: Missing Permissions")
+		wantContains(t, "answer", b.split(ada, "45m", ""), "the bot could not post it for the admins: Missing Permissions")
 		b.discord.setFail(nil)
 		b.wantNothingSentIn(t)
 		if len(storage.stored) != 0 {
@@ -187,11 +256,11 @@ func TestReviewOfASplit(t *testing.T) {
 		b.discord.names["owner"] = "Olaf"
 		b.member(t, "owner", 0)
 		b.sendPB(t, ada, "vorkath", "01:00.00") // has number 1 too
-		rejected := b.sendSplit(t, ada, "9,999,999", "", bram)
+		rejected := b.sendSplit(t, ada, "9,999,999", "")
 		b.react(t, ada, pb.ApproveEmoji, rejected) // not an admin
 		b.wantLogLines(t)
 		b.react(t, "owner", pb.RejectEmoji, rejected)
-		b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 9.99M of <@11>, <@12>.")
+		b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 9.99M of <@11>.")
 		if got := slices.Collect(maps.Keys(storage.stored)); len(got) != 1 || got[0] != "1" {
 			t.Errorf("stored screenshots = %q, want only that of the PB", got)
 		}
@@ -199,23 +268,23 @@ func TestReviewOfASplit(t *testing.T) {
 			t.Errorf("#submissions = %+v, want only the PB", posts)
 		}
 
-		own := b.sendSplit(t, "owner", "10m", "Dragon claws", bram)
+		own := b.sendSplit(t, "owner", "10m", "Dragon claws")
 		b.react(t, "owner", pb.ApproveEmoji, own)
-		b.wantLogLines(t, "✅ <@owner> approved the **Drop split: Dragon claws** · 10M of <@owner>, <@12>: +1,000 points for <@owner> and <@12>.")
+		b.wantLogLines(t, "✅ <@owner> approved the **Drop split: Dragon claws** · 10M of <@owner>: +1,000 points for <@owner>.")
 		b.react(t, "owner", pb.ApproveEmoji, own)
 		b.react(t, "owner", pb.RejectEmoji, own)
 		b.wantLogLines(t)
-		if got := b.discord.messages(t, submissionsName)[1].content; got != "✅ **Drop split: Dragon claws** · Olaf, Bram · 10M · +1,000 points each · [screenshot](<"+screenshot+">)" {
+		if got := b.discord.messages(t, submissionsName)[1].content; got != "✅ **Drop split: Dragon claws** · Olaf · 10M · +1,000 points · [screenshot](<"+screenshot+">)" {
 			t.Errorf("line = %q", got)
 		}
-		b.wantTotals(t, map[string]int{"owner": 1000, bram: 1000, ada: 0})
+		b.wantTotals(t, map[string]int{"owner": 1000, bram: 0, ada: 0})
 	})
 }
 
 // The bot stopped after the decision and before the post changed.
 func TestClickFinishesASplitReviewThatBrokeOff(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		post := b.sendSplit(t, ada, "250m", "", bram, nora)
+		post := b.sendSplit(t, ada, "250m", "")
 		split, err := b.splitService.ByProofMessage(t.Context(), "g1", post)
 		if err != nil {
 			t.Fatal(err)
@@ -225,31 +294,32 @@ func TestClickFinishesASplitReviewThatBrokeOff(t *testing.T) {
 		}
 		b.restart(t)
 		b.react(t, "owner", pb.ApproveEmoji, post)
-		if got := b.discord.messages(t, submissionsName)[0].content; got != "✅ **Drop split** · Ada, Bram, Nora · 250M · +3,500 points for Ada and Bram · [screenshot](<"+screenshot+">)" {
+		if got := b.discord.messages(t, submissionsName)[0].content; got != "✅ **Drop split** · Ada · 250M · +3,500 points · [screenshot](<"+screenshot+">)" {
 			t.Errorf("line = %q", got)
 		}
-		b.wantTotals(t, map[string]int{ada: 3500, bram: 3500, nora: 0})
+		b.wantTotals(t, map[string]int{ada: 3500, bram: 0})
 	})
 }
 
 func TestSplitsAndPBsShareTheLimit(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		for range 5 {
-			b.approve(t, b.sendSplit(t, ada, "1b", "", bram), "✅ **Drop split** · Ada, Bram · 1B · +5,000 points each", "+5,000 points for <@11> and <@12>")
+		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ **Vorkath** · Ada · 01:00.00 · 🥇 +3,000 points", "+3,000 points for <@11>")
+		for range 4 {
+			b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ **Drop split** · Ada · 1B · +5,000 points", "+5,000 points for <@11>")
 		}
-		b.approve(t, b.sendSplit(t, ada, "1b", "", cleo), "✅ **Drop split** · Ada, Cleo · 1B · +5,000 points for Cleo",
-			"nothing for <@11> (limit of 25,000 a quarter), +5,000 points for <@13>")
-		b.approvePB(t, bram, "vorkath", "01:00.00", "✅ **Vorkath** · Bram · 01:00.00", "nothing for <@12> (limit of 25,000 a quarter)")
-		b.approvePB(t, cleo, "zulrah", "01:00.00", "✅ **Zulrah** · Cleo · 01:00.00 · 🥇 +3,000 points", "+3,000 points for <@13>")
-		waiting := b.sendSplit(t, ada, "1b", "", bram)
+		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ **Drop split** · Ada · 1B · +2,000 points", "+2,000 points for <@11> (limit of 25,000 a quarter)")
+		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ **Drop split** · Ada · 1B", "nothing for <@11> (limit of 25,000 a quarter)")
+		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ **Zulrah** · Ada · 01:00.00", "nothing for <@11> (limit of 25,000 a quarter)")
+		b.approve(t, b.sendSplit(t, cleo, "1b", ""), "✅ **Drop split** · Cleo · 1B · +5,000 points", "+5,000 points for <@13>")
+		waiting := b.sendSplit(t, ada, "1b", "")
 		b.jump("owner", "sunday")
-		b.approve(t, waiting, "✅ **Drop split** · Ada, Bram · 1B · +5,000 points each", "+5,000 points for <@11> and <@12>")
+		b.approve(t, waiting, "✅ **Drop split** · Ada · 1B · +5,000 points", "+5,000 points for <@11>")
 	})
 }
 
 func TestReminderCountsSplits(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		split := b.sendSplit(t, ada, "45m", "Dragon claws", bram)
+		split := b.sendSplit(t, ada, "45m", "Dragon claws")
 		time.Sleep(time.Hour)
 		proof := b.sendPB(t, ada, "vorkath", "01:00.00")
 		time.Sleep(24 * time.Hour)
@@ -265,8 +335,10 @@ func TestWholeRoundWithPBAndSplit(t *testing.T) {
 		b.startOfMinute(t)
 
 		b.approvePB(t, ada, "vorkath", "00:52.20", "✅ **Vorkath** · Ada, Bram · 00:52.20 · 🥇 +3,000 points each", "+3,000 points for <@11> and <@12>", bram)
-		b.approve(t, b.sendSplit(t, bram, "1.6b", "Twisted bow", ada, cleo), "✅ **Drop split: Twisted bow** · Bram, Ada, Cleo · 1.6B · +5,000 points each",
-			"+5,000 points for <@12>, <@11> and <@13>")
+		b.approve(t, b.sendSplit(t, bram, "1.6b", "Twisted bow"), "✅ **Drop split: Twisted bow** · Bram · 1.6B · +5,000 points",
+			"+5,000 points for <@12>")
+		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ **Drop split** · Ada · 1B · +5,000 points", "+5,000 points for <@11>")
+		b.approve(t, b.sendSplit(t, cleo, "1b", ""), "✅ **Drop split** · Cleo · 1B · +5,000 points", "+5,000 points for <@13>")
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
 		b.wantTotals(t, map[string]int{ada: 13_000, bram: 8000, cleo: 5000})

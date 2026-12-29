@@ -25,10 +25,10 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
   | Skill of the Week: reach the minimum | 2,000 |
   | Skill of the Week: weekly top 3, on top of that | 1,500 / 1,000 / 500 |
   | PB in the clan top 3, per team member | 3,000 / 2,000 / 1,000 |
-  | Drop split by total value, per member: from 1M / 10M / 50M / 200M / 1B | 500 / 1,000 / 2,000 / 3,500 / 5,000 |
+  | Drop split by total value, for the member who sends it in: from 1M / 10M / 50M / 200M / 1B | 500 / 1,000 / 2,000 / 3,500 / 5,000 |
   | Top 3 of the quarter, at the end of the quarter | 30,000 / 20,000 / 10,000 |
 
-- **PBs and drop splits** pay when an admin approves them, to everyone who took part and is signed up at that moment. The approval decides the quarter. Together they pay a member at most 25,000 points per quarter. A PB category pays a member once per quarter; a better place later in that quarter pays the difference. A PB that was sent in before the points started pays nothing. The bot never takes these points back; use `/addpoints` for that.
+- **PBs and drop splits** pay when an admin approves them. A PB pays everyone on the team, a drop split only the member who sent it in: the others already got money from the split. Whoever is not signed up at that moment gets nothing. The approval decides the quarter. Together they pay a member at most 25,000 points per quarter. A PB category pays a member once per quarter; a better place later in that quarter pays the difference. A PB that was sent in before the points started pays nothing. The bot never takes these points back; use `/addpoints` for that.
 
 - **Quarters** start on the first Sunday of January, April, July and October. The leaderboard of the quarter starts at zero; the total of a member keeps counting. The quarter bonus is for members who reached a minimum in at least 4 weeks of that quarter. A week counts for the quarter in which it starts.
 
@@ -58,7 +58,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 ### Drop splits
 
-- Members who are signed up send in a drop that they shared with 1 to 9 clan members with `/submit-split` (total value + screenshot + tags). It works from the start of the points.
+- Members who are signed up send in a drop that they shared with clan members with `/submit-split` (total value + screenshot that shows the drop and who they shared it with). Only the sender gets the points. It works from the start of the points.
 - The value can be written as `45m`, `1.2b` or `45,000,000`. The bot refuses a value that can mean two things. There is no price lookup: the admin checks the value on the screenshot.
 - A split waits in `#submissions` and is approved or rejected like a PB. The screenshot of a rejected split is deleted.
 
@@ -108,7 +108,7 @@ The bot needs these permissions: Manage Channels, Add Reactions, View Channels, 
 | `/tracked` | List tracked accounts (your own, or another user if admin). |
 | `/rank` | Show your own rank, total points and place in the quarter. Only you see the answer. |
 | `/submit-pb` `category` `attachment` `time` `teammates?` | Submit a PB proof. Time format: `MM:SS.xx` or `H:MM:SS.xx`. |
-| `/submit-split` `value` `attachment` `with` `drop?` | Send in a drop that you shared with the 1 to 9 members you tag. |
+| `/submit-split` `value` `attachment` `drop?` | Send in a drop that you shared with clan members. |
 
 ### Administrators
 

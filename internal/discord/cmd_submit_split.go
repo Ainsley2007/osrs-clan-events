@@ -14,9 +14,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// maxSplitTags is the most members that the sender can tag.
-const maxSplitTags = 9
-
 func (b *Bot) submitSplitCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
@@ -32,13 +29,7 @@ func (b *Bot) submitSplitCommand() Command {
 				{
 					Type:        discordgo.ApplicationCommandOptionAttachment,
 					Name:        "attachment",
-					Description: "Screenshot of the drop and the split",
-					Required:    true,
-				},
-				{
-					Type:        discordgo.ApplicationCommandOptionString,
-					Name:        "with",
-					Description: "@ tag the 1 to 9 clan members you shared it with",
+					Description: "Screenshot that shows the drop and who you shared it with",
 					Required:    true,
 				},
 				{
@@ -101,67 +92,23 @@ func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (
 	if kind := strings.ToLower(screenshot.ContentType); kind != "" && !strings.HasPrefix(kind, "image/") {
 		return "", errors.New("that file is not a picture. Attach a screenshot of the drop and the split")
 	}
-	tagged, err := b.splitMembers(ctx, i.GuildID, senderID, text("with"))
-	if err != nil {
-		return "", err
-	}
-	split, notSignedUp, err := b.splitService.Submit(ctx, splits.Submission{
+	split, err := b.splitService.Submit(ctx, splits.Submission{
 		GuildID:       i.GuildID,
 		DropName:      text("drop"),
 		Value:         value,
-		Members:       append([]database.ProofMember{{DiscordUserID: senderID, DisplayName: senderName}}, tagged...),
+		Member:        database.ProofMember{DiscordUserID: senderID, DisplayName: senderName},
 		ScreenshotURL: screenshot.URL,
 	})
 	if err != nil {
 		return "", err
 	}
 	log.Printf("[Guild %s] Split %d of %d sent in by %s", i.GuildID, split.ID, split.Value, senderID)
-	return splitAnswer(split, notSignedUp), nil
+	return splitAnswer(split), nil
 }
 
-// splitMembers returns the members who are tagged in text.
-func (b *Bot) splitMembers(ctx context.Context, guildID, senderID, text string) ([]database.ProofMember, error) {
-	ids := parseDiscordMentionIDs(text)
-	if len(ids) == 0 {
-		return nil, errors.New("tag the clan members you shared it with, like `@Ada @Bram`")
-	}
-	if len(ids) > maxSplitTags {
-		return nil, fmt.Errorf("you can tag at most %d members", maxSplitTags)
-	}
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if id == senderID {
-			return nil, errors.New("tag only the others, you are in it already")
-		}
-		if seen[id] {
-			return nil, fmt.Errorf("<@%s> is tagged twice", id)
-		}
-		seen[id] = true
-	}
-	var members []database.ProofMember
-	for _, id := range ids {
-		member, err := b.session.GuildMember(guildID, id, discordgo.WithContext(ctx))
-		if isNoMember(err) {
-			return nil, fmt.Errorf("<@%s> is not in this server", id)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("could not look up <@%s>: %w", id, &apiError{err})
-		}
-		if member.User != nil && member.User.Bot {
-			return nil, fmt.Errorf("<@%s> is a bot", id)
-		}
-		members = append(members, database.ProofMember{DiscordUserID: id, DisplayName: guildMemberDisplayName(member)})
-	}
-	return members, nil
-}
-
-func splitAnswer(split *database.Split, notSignedUp []database.ProofMember) string {
-	answer := fmt.Sprintf("✅ Your split waits for an admin.\n**%s** · %s\nShared by %s\nAfter an admin approves: **%s each**",
-		splitTitle(split), splitValue(split), mentions(split.Members), pointsWon(competition.SplitPoints(split.Value)))
-	if len(notSignedUp) > 0 {
-		answer += "\n⚠️ Not signed up: " + mentions(notSignedUp) + ". They get points if they join with `/add` before an admin approves."
-	}
-	return answer
+func splitAnswer(split *database.Split) string {
+	return fmt.Sprintf("✅ Your split waits for an admin.\n**%s** · %s\nAfter an admin approves, you get **%s**.",
+		splitTitle(split), splitValue(split), pointsWon(competition.SplitPoints(split.Value)))
 }
 
 func splitTitle(split *database.Split) string {
@@ -174,12 +121,4 @@ func splitTitle(split *database.Split) string {
 // splitValue also shows the full amount, so that a typing mistake stands out.
 func splitValue(split *database.Split) string {
 	return fmt.Sprintf("%s (%s gp)", splits.FormatValue(split.Value), formatNumber(split.Value))
-}
-
-func displayNames(members []database.ProofMember) string {
-	var names []string
-	for _, member := range members {
-		names = append(names, escapeMarkdown(member.DisplayName))
-	}
-	return strings.Join(names, ", ")
 }

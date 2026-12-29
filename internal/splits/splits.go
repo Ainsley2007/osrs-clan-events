@@ -1,6 +1,6 @@
 // Package splits handles drop splits: a drop whose value was shared with clan
 // members. A split waits in the proof queue until an admin approves it, which
-// pays points to everyone who shared it. Package discord publishes the proof
+// pays points to the member who sent it in. Package discord publishes the proof
 // queue; this package does not import Discord.
 package splits
 
@@ -68,22 +68,14 @@ func (s *Service) CheckSender(ctx context.Context, guildID, discordUserID string
 	if !s.points.PaysProofs() {
 		return ErrPointsNotStarted
 	}
-	signedUp, err := s.isSignedUp(ctx, guildID, discordUserID)
-	if err == nil && !signedUp {
-		return ErrNotSignedUp
-	}
-	return err
-}
-
-func (s *Service) isSignedUp(ctx context.Context, guildID, discordUserID string) (bool, error) {
 	_, err := s.store.Participant(ctx, discordUserID, guildID)
 	if errors.Is(err, database.ErrNotFound) {
-		return false, nil
+		return ErrNotSignedUp
 	}
 	if err != nil {
-		return false, fmt.Errorf("look up participant: %w", err)
+		return fmt.Errorf("look up participant: %w", err)
 	}
-	return true, nil
+	return nil
 }
 
 // Submission is what a member sends in.
@@ -91,47 +83,36 @@ type Submission struct {
 	GuildID       string
 	DropName      string // free text, may be empty
 	Value         int64
-	Members       []database.ProofMember // the sender comes first
+	Member        database.ProofMember // who sends it in
 	ScreenshotURL string
 }
 
-// Submit stores the screenshot and posts the split in the proof queue. It also
-// returns the members who are not signed up.
-func (s *Service) Submit(ctx context.Context, sent Submission) (split *database.Split, notSignedUp []database.ProofMember, err error) {
+// Submit stores the screenshot and posts the split in the proof queue.
+func (s *Service) Submit(ctx context.Context, sent Submission) (*database.Split, error) {
 	guild, err := s.store.Guild(ctx, sent.GuildID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load guild settings: %w", err)
+		return nil, fmt.Errorf("load guild settings: %w", err)
 	}
 	if guild.PBProofsChannelID == "" {
-		return nil, nil, errors.New("the channel for submissions is not ready yet, please try again later")
+		return nil, errors.New("the channel for submissions is not ready yet, please try again later")
 	}
-	for _, member := range sent.Members {
-		signedUp, err := s.isSignedUp(ctx, sent.GuildID, member.DiscordUserID)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !signedUp {
-			notSignedUp = append(notSignedUp, member)
-		}
-	}
-
-	split = &database.Split{
+	split := &database.Split{
 		GuildID:   sent.GuildID,
 		DropName:  cleanDropName(sent.DropName),
 		Value:     sent.Value,
-		Members:   sent.Members,
+		Member:    sent.Member,
 		ProofURL:  sent.ScreenshotURL,
 		Status:    database.PBSubmissionPending,
 		CreatedAt: clock.Now(),
 	}
 	if err := s.store.CreateSplit(ctx, split); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := s.publish(ctx, guild.PBProofsChannelID, split); err != nil {
 		s.abandon(ctx, split.ID)
-		return nil, nil, err
+		return nil, err
 	}
-	return split, notSignedUp, nil
+	return split, nil
 }
 
 func (s *Service) publish(ctx context.Context, channelID string, split *database.Split) error {
@@ -174,8 +155,8 @@ func (s *Service) ByProofMessage(ctx context.Context, guildID, messageID string)
 	return s.store.SplitByProofMessageID(ctx, guildID, messageID)
 }
 
-// Approve approves a split and pays everyone who shared it and is signed up. The
-// result has no members if the split was sent in before the points started.
+// Approve approves a split and pays the member who sent it in, if they are signed
+// up. The result has no members if the split was sent in before the points started.
 func (s *Service) Approve(ctx context.Context, split *database.Split, adminID string) (*database.AwardResult, error) {
 	var award *database.Award
 	if s.points.PaysProofFrom(split.CreatedAt) {
@@ -183,7 +164,7 @@ func (s *Service) Approve(ctx context.Context, split *database.Split, adminID st
 			Source:       database.PointSourceSplit,
 			SubmissionID: split.ID,
 			Points:       competition.SplitPoints(split.Value),
-			Members:      split.Members,
+			Members:      []database.ProofMember{split.Member},
 			Reason:       "drop split of " + FormatValue(split.Value),
 		})
 	}
@@ -205,9 +186,9 @@ func (s *Service) reject(ctx context.Context, splitID int64, reviewerID string) 
 	return nil
 }
 
-// Paid returns what the members of an approved split got for it.
+// Paid returns what the member who sent in an approved split got for it.
 func (s *Service) Paid(ctx context.Context, split *database.Split) ([]database.MemberAward, error) {
-	return s.store.PaidForProof(ctx, split.GuildID, database.PointSourceSplit, split.ID, split.Members)
+	return s.store.PaidForProof(ctx, split.GuildID, database.PointSourceSplit, split.ID, []database.ProofMember{split.Member})
 }
 
 // cleanDropName makes a short plain text of what a member typed: no formatting,

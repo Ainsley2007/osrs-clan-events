@@ -38,7 +38,6 @@ type fakeDiscord struct {
 	roleIcons   map[string]string   // data URI by role ID
 	hasIcons    bool                // the server has ROLE_ICONS
 	cards       []fakeReplyData     // the answers to commands and buttons
-	bots        map[string]bool     // users who are a bot
 	roleChanges []string            // "+role user", "-role user" and what was done to a role itself
 
 	// gateway is what the bot knows from the gateway. It hears about new channels,
@@ -94,7 +93,7 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, bots: map[string]bool{}, members: map[string][]string{}, gone: map[string]bool{}, roleIcons: map[string]string{}}
+	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, members: map[string][]string{}, gone: map[string]bool{}, roleIcons: map[string]string{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }

@@ -187,7 +187,7 @@ One stored amount of points for one member, with its source, reason and Quarter:
 _Avoid_: Points per KC, points per XP, score
 
 **Drop Split**:
-A drop whose value a member shared with 1 to 9 clan members, sent in with `/submit-split`. An approved one pays points to everyone who shared it and is signed up.
+A drop whose value a member shared with clan members, sent in with `/submit-split`. An approved one pays points only to the member who sent it in, if they are signed up.
 _Avoid_: Loot, PB Submission, share
 
 **Proof Limit**:

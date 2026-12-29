@@ -78,7 +78,7 @@ func TestStartOnADatabaseOfAnEarlierVersion(t *testing.T) {
 			}
 			now := time.Now().UTC()
 			if err := store.CreateSplit(ctx, &database.Split{GuildID: "g1", Value: 45_000_000, Status: database.PBSubmissionPending, CreatedAt: now,
-				Members: []database.ProofMember{{DiscordUserID: "ada", DisplayName: "Ada"}}}); err != nil {
+				Member: database.ProofMember{DiscordUserID: "ada", DisplayName: "Ada"}}); err != nil {
 				t.Errorf("CreateSplit: %v", err)
 			}
 		})
