@@ -25,7 +25,9 @@ const submissionRulesEmbedDescription = "**1.** All submissions must be posted u
 	"**4.** Group PBs must use a team of Clan Members only. If someone later leaves the Clan, the submission is still honored if a majority of the team remains.\n\n" +
 	"**5.** Raid PBs will be based on the overall time taken to complete, as broadcasted.\n\n" +
 	"**6.** Evidence must include everything needed to validate the run. For group bosses or raids, show the time and a clear view or list of participants.\n\n" +
-	"**7.** All submissions must include your RSN and be a full-screen picture, especially for team submissions."
+	"**7.** All submissions must include your RSN and be a full-screen picture, especially for team submissions.\n\n" +
+	"**8.** Once the points have started, a PB in the clan top 3 pays 3,000 / 2,000 / 1,000 points for 1st / 2nd / 3rd place, once per category per quarter. " +
+	"Everyone on the team who signed up with `/add` gets them."
 
 func (b *pbBoard) buildSubmissionRulesEmbed() *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{

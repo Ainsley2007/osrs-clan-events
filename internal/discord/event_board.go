@@ -465,6 +465,7 @@ func (b *eventBoard) quarterCard(ctx context.Context, guildID string, quarter co
 	if more := len(standings) - maxListed; more > 0 {
 		fmt.Fprintf(&text, "and %d more\n", more)
 	}
+	text.WriteString("More points: a PB in the clan top 3 with `/submit-pb`, or a drop split with `/submit-split`\n")
 	text.WriteString("Your own rank and total: `/rank` · New here? Join with `/add`")
 	return &discordgo.MessageEmbed{
 		Title:       fmt.Sprintf("🏆 Most points in Quarter %d", quarter.Number),
