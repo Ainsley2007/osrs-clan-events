@@ -237,6 +237,7 @@ func (s *SQLiteStore) init() error {
 			role_id TEXT NOT NULL,
 			name TEXT NOT NULL,
 			picture_id TEXT NOT NULL,
+			color INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY (guild_id, rank),
 			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
 		);`,
@@ -277,6 +278,9 @@ func (s *SQLiteStore) init() error {
 	}
 	if err := s.migrateRemovedPolls(); err != nil {
 		return fmt.Errorf("migrate removed polls: %w", err)
+	}
+	if err := s.migrateRankRoleColor(); err != nil {
+		return fmt.Errorf("migrate rank role color: %w", err)
 	}
 	if err := s.seedPBCategories(); err != nil {
 		return err

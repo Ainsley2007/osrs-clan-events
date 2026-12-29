@@ -57,7 +57,7 @@ func (k *rankKeeper) keepRoles(ctx context.Context, guildID string) (roles map[i
 		return nil, nil, errors.New("a role was deleted while the bot made the others")
 	}
 
-	for _, step := range []func(context.Context, *discordgo.Guild, map[int]*database.RankRole) error{k.renameRoles, k.setIcons} {
+	for _, step := range []func(context.Context, *discordgo.Guild, map[int]*database.RankRole) error{k.renameRoles, k.setColors, k.setIcons} {
 		if err := step(ctx, guild, saved); isRefused(err) && !hasCode(err, discordgo.ErrCodeUnknownRole) {
 			refusals = append(refusals, err)
 		} else if err != nil {
@@ -104,7 +104,7 @@ func (k *rankKeeper) saveRole(ctx context.Context, role *database.RankRole) erro
 // rank, so the role first gets a name that only the bot knows, and renameRoles
 // gives it the real one.
 func (k *rankKeeper) makeRole(ctx context.Context, existing []*discordgo.Role, role *database.RankRole) error {
-	name := ranks.Get(role.Rank).Name
+	rank := ranks.Get(role.Rank)
 	if role.RoleID != "" || role.Name == "" { // there is no earlier attempt
 		*role = database.RankRole{GuildID: role.GuildID, Rank: role.Rank, Name: "Rank role " + rand.Text()}
 		if err := k.saveRole(ctx, role); err != nil {
@@ -113,7 +113,7 @@ func (k *rankKeeper) makeRole(ctx context.Context, existing []*discordgo.Role, r
 	}
 	if i := slices.IndexFunc(existing, func(r *discordgo.Role) bool { return r.Name == role.Name }); i >= 0 {
 		role.RoleID = existing[i].ID
-		log.Printf("[Guild %s] Found the role for %s from an earlier attempt: %s", role.GuildID, name, role.RoleID)
+		log.Printf("[Guild %s] Found the role for %s from an earlier attempt: %s", role.GuildID, rank.Name, role.RoleID)
 		return k.saveRole(ctx, role)
 	}
 	var made *discordgo.Role
@@ -121,17 +121,17 @@ func (k *rankKeeper) makeRole(ctx context.Context, existing []*discordgo.Role, r
 		made, err = k.api.createRole(ctx, role.GuildID, discordgo.RoleParams{
 			Name:        role.Name,
 			Permissions: ptr(int64(0)), // without it the role gets the rights of @everyone
-			Color:       ptr(0),
+			Color:       ptr(rank.Color),
 			Hoist:       ptr(false),
 			Mentionable: ptr(false),
 		})
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("make the role %s: %w", name, err)
+		return fmt.Errorf("make the role %s: %w", rank.Name, err)
 	}
-	log.Printf("[Guild %s] Made the role for %s: %s", role.GuildID, name, made.ID)
-	role.RoleID = made.ID
+	log.Printf("[Guild %s] Made the role for %s: %s", role.GuildID, rank.Name, made.ID)
+	role.RoleID, role.Color = made.ID, rank.Color
 	return k.saveRole(ctx, role)
 }
 
@@ -157,6 +157,35 @@ func (k *rankKeeper) renameRoles(ctx context.Context, guild *discordgo.Guild, sa
 		}
 		log.Printf("[Guild %s] Renamed the role %s to %s", guild.ID, role.Name, name)
 		role.Name = name
+		if err := k.saveRole(ctx, role); err != nil {
+			return err
+		}
+	}
+	return errors.Join(refusals...)
+}
+
+// setColors changes the roles that did not get the color of the list yet. It does
+// not look at the color on Discord, so one that an admin picked stays. A refusal
+// for one role does not stop the others.
+func (k *rankKeeper) setColors(ctx context.Context, guild *discordgo.Guild, saved map[int]*database.RankRole) error {
+	var refusals []error
+	for number, role := range saved {
+		rank := ranks.Get(number)
+		if role.Color == rank.Color {
+			continue
+		}
+		if err := patiently(ctx, func() error {
+			return k.api.editRole(ctx, guild.ID, role.RoleID, discordgo.RoleParams{Color: &rank.Color})
+		}); err != nil {
+			err = fmt.Errorf("set the color of the role %s: %w", rank.Name, err)
+			if !isRefused(err) {
+				return err
+			}
+			refusals = append(refusals, err)
+			continue
+		}
+		log.Printf("[Guild %s] Gave the role %s the color #%06X", guild.ID, rank.Name, rank.Color)
+		role.Color = rank.Color
 		if err := k.saveRole(ctx, role); err != nil {
 			return err
 		}

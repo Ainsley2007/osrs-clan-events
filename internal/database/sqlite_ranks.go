@@ -176,7 +176,7 @@ func (s *SQLiteStore) CancelRankPost(ctx context.Context, guildID, postKey strin
 // RankRoles returns the roles of a guild by the number of their rank.
 func (s *SQLiteStore) RankRoles(ctx context.Context, guildID string) (map[int]*RankRole, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT guild_id, rank, role_id, name, picture_id FROM rank_roles WHERE guild_id = ?`, guildID)
+		SELECT guild_id, rank, role_id, name, picture_id, color FROM rank_roles WHERE guild_id = ?`, guildID)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func (s *SQLiteStore) RankRoles(ctx context.Context, guildID string) (map[int]*R
 	roles := make(map[int]*RankRole)
 	for rows.Next() {
 		var r RankRole
-		if err := rows.Scan(&r.GuildID, &r.Rank, &r.RoleID, &r.Name, &r.PictureID); err != nil {
+		if err := rows.Scan(&r.GuildID, &r.Rank, &r.RoleID, &r.Name, &r.PictureID, &r.Color); err != nil {
 			return nil, err
 		}
 		roles[r.Rank] = &r
@@ -196,9 +196,9 @@ func (s *SQLiteStore) RankRoles(ctx context.Context, guildID string) (map[int]*R
 // the guild was deleted.
 func (s *SQLiteStore) SaveRankRole(ctx context.Context, r *RankRole) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO rank_roles (guild_id, rank, role_id, name, picture_id) VALUES (?, ?, ?, ?, ?)
+		INSERT INTO rank_roles (guild_id, rank, role_id, name, picture_id, color) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(guild_id, rank) DO UPDATE SET
-			role_id = excluded.role_id, name = excluded.name, picture_id = excluded.picture_id`,
-		r.GuildID, r.Rank, r.RoleID, r.Name, r.PictureID)
+			role_id = excluded.role_id, name = excluded.name, picture_id = excluded.picture_id, color = excluded.color`,
+		r.GuildID, r.Rank, r.RoleID, r.Name, r.PictureID, r.Color)
 	return err
 }
