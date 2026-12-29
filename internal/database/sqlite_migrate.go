@@ -124,6 +124,43 @@ func (s *SQLiteStore) migrateEventPickedBy() error {
 	return err
 }
 
+func (s *SQLiteStore) migrateEventsChannels() error {
+	for _, column := range []string{"events_category_id", "events_channel_id"} {
+		has, err := s.hasTableColumn("guilds", column)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := s.db.Exec(`ALTER TABLE guilds ADD COLUMN ` + column + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateRemovedPolls adds metric_polls.message_removed. Polls that were
+// resolved before that go away together with the old BOTW channel.
+func (s *SQLiteStore) migrateRemovedPolls() error {
+	has, err := s.hasTableColumn("metric_polls", "message_removed")
+	if err != nil || has {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`ALTER TABLE metric_polls ADD COLUMN message_removed BOOLEAN NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE metric_polls SET message_removed = 1 WHERE status IN (?, ?)`, MetricPollClosed, MetricPollFailed); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // LegacyDonationChannel is a channel that an admin picked with the removed
 // /setup-donation-channel command. It is only read by the one-time cleanup
 // that deletes these channels before DropLegacyDonationData runs.

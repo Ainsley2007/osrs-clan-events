@@ -32,6 +32,12 @@ func FromReal(t time.Time) time.Time {
 	return t.Add(Ahead())
 }
 
+// ToReal converts a time of the bot to the real time, for a service that counts
+// down to it, such as Discord.
+func ToReal(t time.Time) time.Time {
+	return t.Add(-Ahead())
+}
+
 // Ahead returns how far the bot's time is ahead of the real time. It changes
 // only when a Jumper moves the time.
 func Ahead() time.Duration {

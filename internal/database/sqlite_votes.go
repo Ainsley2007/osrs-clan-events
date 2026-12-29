@@ -62,7 +62,7 @@ func (s *SQLiteStore) MetricScores(ctx context.Context, guildID string, eventTyp
 }
 
 const metricPollColumns = `id, guild_id, type, closes_at, channel_id, message_id, status,
-	favourite_metric, repeat_metric, mystery_metric, favourite_votes, repeat_votes, mystery_votes`
+	favourite_metric, repeat_metric, mystery_metric, favourite_votes, repeat_votes, mystery_votes, message_removed`
 
 // CreateMetricPoll inserts a poll and sets its ID.
 func (s *SQLiteStore) CreateMetricPoll(ctx context.Context, p *MetricPoll) error {
@@ -77,13 +77,13 @@ func (s *SQLiteStore) CreateMetricPoll(ctx context.Context, p *MetricPoll) error
 	return err
 }
 
-// UpdateMetricPoll saves a poll's message, status and votes. The options are
-// fixed when the poll is created.
+// UpdateMetricPoll saves a poll's channel, message, status and votes. The
+// options are fixed when the poll is created.
 func (s *SQLiteStore) UpdateMetricPoll(ctx context.Context, p *MetricPoll) error {
 	_, err := s.db.ExecContext(ctx, `
-		UPDATE metric_polls SET message_id = ?, status = ?, favourite_votes = ?, repeat_votes = ?, mystery_votes = ?
+		UPDATE metric_polls SET channel_id = ?, message_id = ?, status = ?, favourite_votes = ?, repeat_votes = ?, mystery_votes = ?, message_removed = ?
 		WHERE id = ?`,
-		p.MessageID, p.Status, p.FavouriteVotes, p.RepeatVotes, p.MysteryVotes, p.ID)
+		p.ChannelID, p.MessageID, p.Status, p.FavouriteVotes, p.RepeatVotes, p.MysteryVotes, p.MessageRemoved, p.ID)
 	return err
 }
 
@@ -100,6 +100,13 @@ func (s *SQLiteStore) UnresolvedMetricPolls(ctx context.Context) ([]*MetricPoll,
 		WHERE status IN (?, ?) ORDER BY id`, MetricPollDraft, MetricPollOpen)
 }
 
+// MetricPollsToRemove returns the resolved polls of all guilds whose messages
+// may still be on Discord, oldest first.
+func (s *SQLiteStore) MetricPollsToRemove(ctx context.Context) ([]*MetricPoll, error) {
+	return s.queryMetricPolls(ctx, `SELECT `+metricPollColumns+` FROM metric_polls
+		WHERE status IN (?, ?) AND message_removed = 0 ORDER BY id`, MetricPollClosed, MetricPollFailed)
+}
+
 func (s *SQLiteStore) queryMetricPolls(ctx context.Context, query string, args ...any) ([]*MetricPoll, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -111,7 +118,7 @@ func (s *SQLiteStore) queryMetricPolls(ctx context.Context, query string, args .
 	for rows.Next() {
 		var p MetricPoll
 		if err := rows.Scan(&p.ID, &p.GuildID, &p.Type, &p.ClosesAt, &p.ChannelID, &p.MessageID, &p.Status,
-			&p.FavouriteMetric, &p.RepeatMetric, &p.MysteryMetric, &p.FavouriteVotes, &p.RepeatVotes, &p.MysteryVotes); err != nil {
+			&p.FavouriteMetric, &p.RepeatMetric, &p.MysteryMetric, &p.FavouriteVotes, &p.RepeatVotes, &p.MysteryVotes, &p.MessageRemoved); err != nil {
 			return nil, err
 		}
 		polls = append(polls, &p)

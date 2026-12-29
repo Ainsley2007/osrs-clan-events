@@ -33,7 +33,9 @@ func (s *SQLiteStore) init() error {
 			pb_leaderboard_channel_id TEXT,
 			pb_proofs_channel_id TEXT,
 			interval_day TEXT DEFAULT 'Sunday',
-			interval_time TEXT DEFAULT '22:00'
+			interval_time TEXT DEFAULT '22:00',
+			events_category_id TEXT NOT NULL DEFAULT '',
+			events_channel_id TEXT NOT NULL DEFAULT ''
 		);`,
 		`CREATE TABLE IF NOT EXISTS participants (
 			discord_user_id TEXT,
@@ -185,6 +187,7 @@ func (s *SQLiteStore) init() error {
 			favourite_votes INTEGER NOT NULL DEFAULT 0,
 			repeat_votes INTEGER NOT NULL DEFAULT 0,
 			mystery_votes INTEGER NOT NULL DEFAULT 0,
+			message_removed BOOLEAN NOT NULL DEFAULT 0,
 			UNIQUE (guild_id, type, closes_at)
 		);`,
 		`CREATE TABLE IF NOT EXISTS forced_metrics (
@@ -214,6 +217,20 @@ func (s *SQLiteStore) init() error {
 			settled_at DATETIME NOT NULL,
 			PRIMARY KEY (guild_id, quarter)
 		);`,
+		`CREATE TABLE IF NOT EXISTS weekly_posts (
+			guild_id TEXT NOT NULL,
+			week_start DATETIME NOT NULL,
+			channel_id TEXT NOT NULL,
+			message_id TEXT NOT NULL,
+			finished BOOLEAN NOT NULL DEFAULT 0,
+			PRIMARY KEY (guild_id, week_start)
+		);`,
+		`CREATE TABLE IF NOT EXISTS admin_problems (
+			guild_id TEXT NOT NULL,
+			problem TEXT NOT NULL,
+			reported_at DATETIME NOT NULL,
+			PRIMARY KEY (guild_id, problem)
+		);`,
 	}
 
 	for _, query := range queries {
@@ -232,6 +249,12 @@ func (s *SQLiteStore) init() error {
 	}
 	if err := s.migrateEventPickedBy(); err != nil {
 		return fmt.Errorf("migrate event picked by: %w", err)
+	}
+	if err := s.migrateEventsChannels(); err != nil {
+		return fmt.Errorf("migrate events channels: %w", err)
+	}
+	if err := s.migrateRemovedPolls(); err != nil {
+		return fmt.Errorf("migrate removed polls: %w", err)
 	}
 	if err := s.seedPBCategories(); err != nil {
 		return err

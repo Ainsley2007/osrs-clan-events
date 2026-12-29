@@ -40,6 +40,14 @@ error_count INTEGER DEFAULT 0,
 is_active BOOLEAN DEFAULT 1
 )
 
+-- table admin_problems
+CREATE TABLE admin_problems (
+guild_id TEXT NOT NULL,
+problem TEXT NOT NULL,
+reported_at DATETIME NOT NULL,
+PRIMARY KEY (guild_id, problem)
+)
+
 -- table events
 CREATE TABLE events (
 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,7 +94,9 @@ pb_category_id TEXT,
 pb_leaderboard_channel_id TEXT,
 pb_proofs_channel_id TEXT,
 interval_day TEXT DEFAULT 'Sunday',
-interval_time TEXT DEFAULT '22:00'
+interval_time TEXT DEFAULT '22:00',
+events_category_id TEXT NOT NULL DEFAULT '',
+events_channel_id TEXT NOT NULL DEFAULT ''
 )
 
 -- table metric_polls
@@ -104,6 +114,7 @@ mystery_metric TEXT NOT NULL,
 favourite_votes INTEGER NOT NULL DEFAULT 0,
 repeat_votes INTEGER NOT NULL DEFAULT 0,
 mystery_votes INTEGER NOT NULL DEFAULT 0,
+message_removed BOOLEAN NOT NULL DEFAULT 0,
 UNIQUE (guild_id, type, closes_at)
 )
 
@@ -245,8 +256,21 @@ FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
 FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
 )
 
+-- table weekly_posts
+CREATE TABLE weekly_posts (
+guild_id TEXT NOT NULL,
+week_start DATETIME NOT NULL,
+channel_id TEXT NOT NULL,
+message_id TEXT NOT NULL,
+finished BOOLEAN NOT NULL DEFAULT 0,
+PRIMARY KEY (guild_id, week_start)
+)
+
 -- rows accounts
 id | rsn | discord_user_id | error_count | is_active
+
+-- rows admin_problems
+guild_id | problem | reported_at
 
 -- rows events
 id | guild_id | type | week_number | metric_json_id | bosses_to_track | start_time | end_time | is_active | points_per_kc | points_per_xp | threshold_kc | xp_threshold | picked_by
@@ -255,10 +279,10 @@ id | guild_id | type | week_number | metric_json_id | bosses_to_track | start_ti
 guild_id | type | week_start | metric_json_id
 
 -- rows guilds
-guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | interval_day | interval_time
+guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | interval_day | interval_time | events_category_id | events_channel_id
 
 -- rows metric_polls
-id | guild_id | type | closes_at | channel_id | message_id | status | favourite_metric | repeat_metric | mystery_metric | favourite_votes | repeat_votes | mystery_votes
+id | guild_id | type | closes_at | channel_id | message_id | status | favourite_metric | repeat_metric | mystery_metric | favourite_votes | repeat_votes | mystery_votes | message_removed
 
 -- rows metric_weeks
 guild_id | type | metric_json_id | start_time | members_reached
@@ -327,4 +351,7 @@ guild_id | quarter | settled_at
 
 -- rows snapshots
 id | event_id | account_id | start_value | current_value
+
+-- rows weekly_posts
+guild_id | week_start | channel_id | message_id | finished
 
