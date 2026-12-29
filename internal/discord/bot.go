@@ -39,6 +39,7 @@ type Bot struct {
 	splitService       *splits.Service
 	pbBoard            *pbBoard
 	reviewLocks        *guildLocks // by message in the proof queue instead of by guild
+	turns              *guildLocks // by what insist sends
 	handlers           map[string]Command
 	api                api
 	problems           *problemLog
@@ -105,6 +106,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		splitService:       splits.NewService(store, proofStore, pbBoard, pointsService),
 		pbBoard:            pbBoard,
 		reviewLocks:        newGuildLocks(),
+		turns:              newGuildLocks(),
 		notifier:           NewSessionNotifier(api),
 		devClock:           devClock,
 		initInProgress:     make(map[string]bool),

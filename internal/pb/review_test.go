@@ -148,7 +148,7 @@ func TestSubmitPB_AbandonsSubmissionWhenProofUploadFails(t *testing.T) {
 	if !IsUnavailableSubmissionProof(err) {
 		t.Fatalf("err = %v, want an unavailable-proof error", err)
 	}
-	if store.rejectedBy != systemReviewerID {
+	if store.rejectedBy != database.SystemReviewerID {
 		t.Errorf("half-created submission not closed (rejectedBy=%q), it would stay pending forever", store.rejectedBy)
 	}
 }

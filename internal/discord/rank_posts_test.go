@@ -20,7 +20,7 @@ import (
 // rankPosts returns the posts about changes of rank in the log channel.
 func (d *fakeDiscord) rankPosts(t *testing.T) []fakeMessage {
 	t.Helper()
-	return slices.DeleteFunc(d.messages(t, "logs"), func(m fakeMessage) bool { return m.nonce == "" })
+	return slices.DeleteFunc(d.messages(t, "logs"), func(m fakeMessage) bool { return m.label == "" })
 }
 
 func (b *devBot) wantRankPosts(t *testing.T, want ...string) []fakeMessage {

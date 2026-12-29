@@ -65,13 +65,6 @@ func (b *Bot) addAccountCommand() Command {
 					return
 				}
 
-				if isOtherUser {
-					user, _ := s.User(targetUser)
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s` for <@%s>", actorID, rsn, user.ID))
-				} else {
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s`", targetUser, rsn))
-				}
-
 				if result.JoinedGuild {
 					if isOtherUser {
 						editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Account `%s` was already linked to <@%s>. They're now participating in this server's competitions.", rsn, targetUser))
@@ -84,6 +77,12 @@ func (b *Bot) addAccountCommand() Command {
 					} else {
 						editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Added RSN `%s`.", rsn))
 					}
+				}
+
+				if isOtherUser {
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s` for <@%s>", actorID, rsn, targetUser))
+				} else {
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s`", targetUser, rsn))
 				}
 			})
 		},

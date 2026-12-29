@@ -297,6 +297,10 @@ type PointPayout struct {
 	PaidAt  time.Time
 }
 
+// SystemReviewerID is stored as the reviewer when the bot itself closes a PB
+// submission or a split that could not be sent in completely.
+const SystemReviewerID = "system"
+
 // ProofMember is someone who took part in a PB or a drop split, with the name
 // they had when it was sent in.
 type ProofMember struct {
@@ -315,6 +319,7 @@ type Split struct {
 	ProofURL       string
 	ProofMessageID string
 	Status         PBSubmissionStatus
+	ReviewedBy     string // empty as long as it waits
 	CreatedAt      time.Time
 }
 

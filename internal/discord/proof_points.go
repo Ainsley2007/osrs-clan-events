@@ -47,6 +47,21 @@ func adminPoints(members []database.MemberAward) string {
 	return groups.String()
 }
 
+// earlierPoints tells the admins who got points for an earlier approval. Why
+// someone got less is not stored.
+func earlierPoints(paid []database.MemberAward) string {
+	var groups pointGroups
+	total := 0
+	for _, member := range paid {
+		groups.add(member.Points, "", memberLabel(member.DiscordUserID))
+		total += member.Points
+	}
+	if total == 0 {
+		return "nobody got points"
+	}
+	return groups.String()
+}
+
 // pointGroups are members with the same points for the same reason.
 type pointGroups []pointGroup
 

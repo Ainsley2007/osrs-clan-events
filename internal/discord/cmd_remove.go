@@ -66,12 +66,11 @@ func (b *Bot) removeCommand() Command {
 				}
 
 				if isOtherUser {
-					user, _ := s.User(targetUser)
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s` from <@%s>", actorID, rsn, user.ID))
 					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Removed RSN `%s` from <@%s>.", rsn, targetUser))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s` from <@%s>", actorID, rsn, targetUser))
 				} else {
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s`", targetUser, rsn))
 					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Removed RSN `%s`.", rsn))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s`", targetUser, rsn))
 				}
 			})
 		},

@@ -55,12 +55,14 @@ func (p *splitProof) reject(ctx context.Context, adminID string) error {
 	return p.bot.splitService.Reject(ctx, p.split, adminID)
 }
 
-func (p *splitProof) approvedLine(ctx context.Context) (string, error) {
+func (p *splitProof) reviewer() string { return p.split.ReviewedBy }
+
+func (p *splitProof) approvedEarlier(ctx context.Context) (*approval, error) {
 	paid, err := p.bot.splitService.Paid(ctx, p.split)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return p.line(paid), nil
+	return &approval{line: p.line(paid), points: earlierPoints(paid)}, nil
 }
 
 func (p *splitProof) line(paid []database.MemberAward) string {

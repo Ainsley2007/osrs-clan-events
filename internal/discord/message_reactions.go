@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	// afterReviewTimeout limits what Discord must still hear about a decision.
-	afterReviewTimeout = time.Minute
-	shrinkRetryWait    = 5 * time.Second
+	// postTimeout limits how long the bot tries to change the post of a reviewed
+	// proof. The next click on the post does it after all.
+	postTimeout     = time.Minute
+	reactionTimeout = 10 * time.Second
 )
 
 // proof is something in the proof queue that an admin approves or rejects.
@@ -30,8 +31,10 @@ type proof interface {
 	describe() string
 	approve(ctx context.Context, adminID string) (*approval, error)
 	reject(ctx context.Context, adminID string) error
-	// approvedLine replaces the post of a proof that was approved earlier.
-	approvedLine(ctx context.Context) (string, error)
+	// reviewer is the ID of who decided.
+	reviewer() string
+	// approvedEarlier returns what an earlier approval changed.
+	approvedEarlier(ctx context.Context) (*approval, error)
 }
 
 // approval is what an approved proof changes on Discord.
@@ -64,7 +67,9 @@ func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageR
 }
 
 // review does what an admin decided with a reaction. Clicks on the same post
-// wait for each other.
+// wait for each other. The post changes last and only when the admin log needs
+// nothing more, so a post that still looks like it waits is the sign that
+// something is not finished: the next click on it does the rest.
 func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 	ctx, cancel := cmdContext()
 	defer cancel()
@@ -76,12 +81,17 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 	if guild.PBProofsChannelID == "" || guild.PBProofsChannelID != channelID {
 		return
 	}
-	unlock, err := b.reviewLocks.lock(ctx, messageID)
+	waiting, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+	defer context.AfterFunc(b.running, stopWaiting)()
+	unlock, err := b.reviewLocks.lock(waiting, messageID)
 	if err != nil {
 		log.Printf("[Guild %s] The %s of %s on message %s had to wait too long", guildID, emoji, adminID, messageID)
 		return
 	}
 	defer unlock()
+	ctx, cancel = cmdContext() // the wait may have used up the time
+	defer cancel()
 
 	proof, err := b.findProof(ctx, guildID, messageID)
 	if errors.Is(err, database.ErrNotFound) {
@@ -92,7 +102,7 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 	if err == nil {
 		what = proof.describe()
 		if proof.status() != database.PBSubmissionPending {
-			b.finishReview(channelID, messageID, proof)
+			b.finishReview(ctx, guildID, channelID, messageID, proof)
 			return
 		}
 		if emoji == pb.ApproveEmoji {
@@ -102,31 +112,29 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 		}
 	}
 
-	// The decision may have used up its time.
-	ctx, cancel = context.WithTimeout(context.Background(), afterReviewTimeout)
-	defer cancel()
 	switch {
 	case err != nil:
 		log.Printf("[Guild %s] The %s of %s on message %s did not count: %v", guildID, emoji, adminID, messageID, err)
-		if err := b.session.MessageReactionRemove(channelID, messageID, emoji, adminID); err != nil {
-			log.Printf("Failed to take off a reaction on message %s: %v", messageID, err)
-		}
+		b.takeOffReaction(channelID, messageID, emoji, adminID)
 		b.logAction(ctx, guildID, fmt.Sprintf("⚠️ The %s of <@%s> did not count for %s: %s. [Open the post](%s)",
 			emoji, adminID, what, whyNotCounted(err), discordMessageJumpURL(guildID, channelID, messageID)))
 	case approved == nil:
 		log.Printf("[Guild %s] %s rejected message %s", guildID, adminID, messageID)
-		b.removePost(channelID, messageID)
-		b.logAction(ctx, guildID, fmt.Sprintf("❌ <@%s> rejected %s.", adminID, what))
+		if b.logAction(ctx, guildID, rejectedLogLine(adminID, what)) {
+			b.removePost(channelID, messageID)
+		}
 	default:
 		log.Printf("[Guild %s] %s approved message %s", guildID, adminID, messageID)
-		b.logAction(ctx, guildID, fmt.Sprintf("✅ <@%s> approved %s: %s.", adminID, what, approved.points))
+		logged := b.logAction(ctx, guildID, approvedLogLine(adminID, what, approved.points))
 		if approved.award.RankChanged {
 			b.ranks.publishSoon() // after the line about the points, which is the reason for the post
 		}
 		if approved.isPaid() {
 			b.leaderboardService.refreshSoon(guildID)
 		}
-		b.shrinkPost(ctx, channelID, messageID, approved.line)
+		if logged {
+			b.shrinkPost(channelID, messageID, approved.line)
+		}
 	}
 }
 
@@ -157,49 +165,102 @@ func whyNotCounted(err error) string {
 	return "something went wrong in the bot. Try again"
 }
 
-// finishReview changes the post of a reviewed proof that still looks like it
-// waits, because the bot stopped right after the decision.
-func (b *Bot) finishReview(channelID, messageID string, proof proof) {
-	ctx, cancel := context.WithTimeout(context.Background(), afterReviewTimeout)
-	defer cancel()
+func approvedLogLine(adminID, what, points string) string {
+	return fmt.Sprintf("✅ %s approved %s: %s.", reviewerLabel(adminID), what, points)
+}
+
+func rejectedLogLine(adminID, what string) string {
+	return fmt.Sprintf("❌ %s rejected %s.", reviewerLabel(adminID), what)
+}
+
+func reviewerLabel(id string) string {
+	if id == "" || id == database.SystemReviewerID {
+		return "The bot"
+	}
+	return "<@" + id + ">"
+}
+
+// finishReview does what is left of an earlier decision, if the post still looks
+// like it waits: the bot stopped, or Discord did not take the line for the
+// admins or the change of the post. It never decides or pays.
+func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID string, proof proof) {
+	var message *discordgo.Message
+	err := b.insist(ctx, discordgo.EndpointChannelMessage(channelID, ""), func() (err error) {
+		message, err = b.api.message(ctx, channelID, messageID)
+		return err
+	})
+	if err != nil {
+		if !isGoneErr(err) {
+			log.Printf("Failed to look at the reviewed post %s: %v", messageID, err)
+		}
+		return
+	}
+	const late = " This line comes late."
 	if proof.status() == database.PBSubmissionRejected {
-		b.removePost(channelID, messageID)
+		if b.logAction(ctx, guildID, rejectedLogLine(proof.reviewer(), proof.describe())+late) {
+			b.removePost(channelID, messageID)
+		}
 		return
 	}
-	message, err := b.api.message(ctx, channelID, messageID)
-	if err != nil || len(message.Embeds) == 0 {
+	if len(message.Embeds) == 0 {
+		b.clearReactions(channelID, messageID)
 		return
 	}
-	line, err := proof.approvedLine(ctx)
+	approved, err := proof.approvedEarlier(ctx)
 	if err != nil {
 		log.Printf("Failed to load an approved proof for message %s: %v", messageID, err)
 		return
 	}
-	b.shrinkPost(ctx, channelID, messageID, line)
+	if b.logAction(ctx, guildID, approvedLogLine(proof.reviewer(), proof.describe(), approved.points)+late) {
+		b.shrinkPost(channelID, messageID, approved.line)
+	}
 }
 
 func (b *Bot) removePost(channelID, messageID string) {
-	if err := b.session.ChannelMessageDelete(channelID, messageID); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
+	defer cancel()
+	err := b.insist(ctx, discordgo.EndpointChannelMessage(channelID, "")+"#delete", func() error {
+		return b.api.deleteMessage(ctx, channelID, messageID)
+	})
+	if err != nil && !isGoneErr(err) {
 		log.Printf("Failed to delete rejected proof message %s: %v", messageID, err)
 	}
 }
 
 // shrinkPost replaces the post of an approved proof by one line without
-// reactions. It keeps trying, because many approvals in a row run into the rate
-// limit of the channel.
-func (b *Bot) shrinkPost(ctx context.Context, channelID, messageID, line string) {
-	for {
-		err := b.api.edit(ctx, channelID, messageID, line, nil)
-		if err == nil {
-			break
-		}
-		if isRefused(err) || ctx.Err() != nil || sleep(b.running, shrinkRetryWait) != nil {
-			log.Printf("Failed to shrink approved proof message %s: %v", messageID, err)
-			return
-		}
+// reactions.
+func (b *Bot) shrinkPost(channelID, messageID, line string) {
+	ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
+	defer cancel()
+	err := b.insist(ctx, discordgo.EndpointChannelMessage(channelID, ""), func() error {
+		return b.api.edit(ctx, channelID, messageID, line, nil)
+	})
+	if err != nil {
+		log.Printf("Failed to shrink approved proof message %s: %v", messageID, err)
+		return
 	}
-	if err := b.session.MessageReactionsRemoveAll(channelID, messageID, discordgo.WithContext(ctx)); err != nil {
+	b.clearReactions(channelID, messageID)
+}
+
+func (b *Bot) clearReactions(channelID, messageID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
+	defer cancel()
+	err := b.insist(ctx, discordgo.EndpointMessageReactionsAll(channelID, ""), func() error {
+		return b.api.clearReactions(ctx, channelID, messageID)
+	})
+	if err != nil {
 		log.Printf("Failed to clear the reactions on message %s: %v", messageID, err)
+	}
+}
+
+func (b *Bot) takeOffReaction(channelID, messageID, emoji, userID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), reactionTimeout)
+	defer cancel()
+	err := b.insist(ctx, discordgo.EndpointMessageReaction(channelID, "", "", ""), func() error {
+		return b.api.removeReaction(ctx, channelID, messageID, emoji, userID)
+	})
+	if err != nil {
+		log.Printf("Failed to take off a reaction on message %s: %v", messageID, err)
 	}
 }
 
@@ -269,12 +330,14 @@ func (p *pbProof) reject(ctx context.Context, adminID string) error {
 	return err
 }
 
-func (p *pbProof) approvedLine(ctx context.Context) (string, error) {
+func (p *pbProof) reviewer() string { return derefString(p.submission.ReviewedByDiscordID) }
+
+func (p *pbProof) approvedEarlier(ctx context.Context) (*approval, error) {
 	paid, err := p.bot.pbService.Paid(ctx, p.submission)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return p.line(0, paid), nil // the place of that moment is not stored
+	return &approval{line: p.line(0, paid), points: earlierPoints(paid)}, nil // the place of that moment is not stored
 }
 
 func (p *pbProof) line(place int, paid []database.MemberAward) string {

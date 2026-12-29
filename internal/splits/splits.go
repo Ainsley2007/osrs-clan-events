@@ -26,9 +26,6 @@ var (
 	ErrNotSignedUp = errors.New("not signed up")
 )
 
-// systemReviewerID is the reviewer of a split that could not be posted.
-const systemReviewerID = "system"
-
 const (
 	abandonTimeout = 10 * time.Second // for closing a split whose own time may be over
 	maxDropName    = 50
@@ -162,7 +159,7 @@ func (s *Service) publish(ctx context.Context, channelID string, split *database
 func (s *Service) abandon(ctx context.Context, splitID int64) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonTimeout)
 	defer cancel()
-	if err := s.reject(ctx, splitID, systemReviewerID); err != nil {
+	if err := s.reject(ctx, splitID, database.SystemReviewerID); err != nil {
 		log.Printf("Failed to close the abandoned split %d: %v", splitID, err)
 	}
 }

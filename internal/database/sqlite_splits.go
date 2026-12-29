@@ -47,8 +47,8 @@ func (s *SQLiteStore) SaveSplitProof(ctx context.Context, splitID int64, proofUR
 // about, or ErrNotFound.
 func (s *SQLiteStore) SplitByProofMessageID(ctx context.Context, guildID, messageID string) (*Split, error) {
 	split := &Split{GuildID: guildID, ProofMessageID: messageID}
-	err := s.db.QueryRowContext(ctx, `SELECT id, drop_name, value, proof_url, status, created_at FROM drop_splits WHERE guild_id = ? AND proof_message_id = ?`,
-		guildID, messageID).Scan(&split.ID, &split.DropName, &split.Value, &split.ProofURL, &split.Status, &split.CreatedAt)
+	err := s.db.QueryRowContext(ctx, `SELECT id, drop_name, value, proof_url, status, COALESCE(reviewed_by_discord_id, ''), created_at FROM drop_splits WHERE guild_id = ? AND proof_message_id = ?`,
+		guildID, messageID).Scan(&split.ID, &split.DropName, &split.Value, &split.ProofURL, &split.Status, &split.ReviewedBy, &split.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

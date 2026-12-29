@@ -24,10 +24,6 @@ import (
 // the user's current PB.
 var ErrSubmissionNotImproving = errors.New("pb submission is not improving")
 
-// systemReviewerID is recorded as the reviewer when the bot itself closes a
-// submission that could not be completed (e.g. its proof failed to upload).
-const systemReviewerID = "system"
-
 // IsSubmissionNotImproving reports whether err is ErrSubmissionNotImproving.
 func IsSubmissionNotImproving(err error) bool {
 	return errors.Is(err, ErrSubmissionNotImproving)
@@ -407,7 +403,7 @@ const abandonTimeout = 10 * time.Second
 func (s *Service) abandonSubmission(ctx context.Context, submissionID int64) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonTimeout)
 	defer cancel()
-	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, clock.Now()); err != nil {
+	if err := s.store.RejectPBSubmission(ctx, submissionID, database.SystemReviewerID, clock.Now()); err != nil {
 		log.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
 	}
 	s.rollbackUploadedProof(ctx, submissionID)

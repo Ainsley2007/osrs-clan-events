@@ -153,7 +153,7 @@ func (b *devBot) build(t *testing.T) {
 	if err != nil {
 		t.Fatalf("discordgo.New: %v", err)
 	}
-	session.Client = &http.Client{Transport: b.discord}
+	session.Client = &http.Client{Transport: b.discord, Timeout: 20 * time.Second} // as in discordgo.New
 	session.State.User = &discordgo.User{ID: "bot"}
 	if err := b.discord.connect(session.State); err != nil {
 		t.Fatalf("connect: %v", err)
@@ -180,6 +180,7 @@ func (b *devBot) build(t *testing.T) {
 		pbService:          pb.NewService(b.store, b.proofStore, pbBoard, points),
 		splitService:       splits.NewService(b.store, b.proofStore, pbBoard, points),
 		reviewLocks:        newGuildLocks(),
+		turns:              newGuildLocks(),
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
@@ -217,7 +218,7 @@ func (b *devBot) beginCommand(user, name string, options ...*discordgo.Applicati
 		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
 		Member: &discordgo.Member{User: b.discord.user(user)},
 		Data: discordgo.ApplicationCommandInteractionData{Name: name, Options: options, Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
-			Attachments: map[string]*discordgo.MessageAttachment{"shot": {URL: screenshot}},
+			Attachments: map[string]*discordgo.MessageAttachment{"shot": {URL: screenshot}, "picture": {URL: screenshot, ContentType: "image/png"}, "video": {URL: screenshot, ContentType: "video/mp4"}},
 		}},
 	}})
 }

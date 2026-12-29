@@ -74,12 +74,11 @@ func (b *Bot) renameCommand() Command {
 				}
 
 				if isOtherUser {
-					user, _ := s.User(targetUser)
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s` for <@%s>", actorID, currentRSN, newRSN, user.ID))
 					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s` for <@%s>.", currentRSN, newRSN, targetUser))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s` for <@%s>", actorID, currentRSN, newRSN, targetUser))
 				} else {
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s`", targetUser, currentRSN, newRSN))
 					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s`.", currentRSN, newRSN))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s`", targetUser, currentRSN, newRSN))
 				}
 			})
 		},

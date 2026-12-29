@@ -1,0 +1,399 @@
+package discord
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"osrs-events/internal/database"
+	"osrs-events/internal/pb"
+)
+
+func (b *devBot) setIntercept(intercept func(r *http.Request) (*http.Response, error)) {
+	b.discord.mu.Lock()
+	defer b.discord.mu.Unlock()
+	b.discord.intercept = intercept
+}
+
+func isFor(r *http.Request, channelID string) bool {
+	return strings.Contains(r.URL.Path, "/channels/"+channelID+"/")
+}
+
+// hang makes Discord give no answer about a channel.
+func (b *devBot) hang(channelID string) {
+	b.setIntercept(func(r *http.Request) (*http.Response, error) {
+		if !isFor(r, channelID) {
+			return nil, nil
+		}
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})
+}
+
+// failLines makes the log channel answer with a status until a number of
+// requests failed.
+func (b *devBot) failLines(status int, body string, times int) {
+	b.setIntercept(func(r *http.Request) (*http.Response, error) {
+		if times == 0 || !isFor(r, "logs") {
+			return nil, nil
+		}
+		times--
+		return fakeReply(r, status, body, nil), nil
+	})
+}
+
+// limitRequests allows 5 messages and 5 edits per channel in 5 seconds.
+func (b *devBot) limitRequests() {
+	var mu sync.Mutex
+	sent := map[string][]time.Time{}
+	b.setIntercept(func(r *http.Request) (*http.Response, error) {
+		channel, _, isMessage := strings.Cut(r.URL.Path, "/messages")
+		if !isMessage || r.Method != http.MethodPost && r.Method != http.MethodPatch {
+			return nil, nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		key := r.Method + channel
+		recent := slices.DeleteFunc(sent[key], func(at time.Time) bool { return time.Since(at) >= 5*time.Second })
+		if len(recent) >= 5 {
+			return fakeReply(r, http.StatusTooManyRequests, `{"message":"You are being rate limited.","retry_after":4,"global":false}`, nil), nil
+		}
+		sent[key] = append(recent, time.Now())
+		return nil, nil
+	})
+}
+
+// clickAll clicks on all posts at the same moment.
+func (b *devBot) clickAll(t *testing.T, emoji string, posts ...string) {
+	t.Helper()
+	channelID := b.guild(t).PBProofsChannelID
+	for _, post := range posts {
+		b.wg.Go(func() { b.review("g1", channelID, post, "owner", emoji) })
+	}
+}
+
+// waitingPosts returns the posts in #submissions that look like they wait.
+func (b *devBot) waitingPosts(t *testing.T) []string {
+	t.Helper()
+	var waiting []string
+	for _, message := range b.discord.messages(t, submissionsName) {
+		if len(message.embeds) > 0 {
+			waiting = append(waiting, message.id)
+		}
+	}
+	return waiting
+}
+
+func TestStopWhileDiscordGivesNoAnswer(t *testing.T) {
+	for _, channel := range []string{"logs", submissionsName} {
+		t.Run(channel, func(t *testing.T) {
+			runProofs(t, func(t *testing.T, b *devBot) {
+				var approve, reject []string
+				for i := range 24 {
+					user := fmt.Sprint(200 + i)
+					b.member(t, user, 0)
+					post := ""
+					if i%2 == 0 {
+						post = *b.addProofOf(t, user, time.Now()).ProofMessageID
+					} else {
+						post = b.sendSplit(t, user, "200m", "", nora)
+					}
+					if i < 12 {
+						approve = append(approve, post)
+					} else {
+						reject = append(reject, post)
+					}
+				}
+				b.discord.takeAdminLog()
+				wantPaid := func() {
+					t.Helper()
+					total := 0
+					for i := range 24 {
+						points, err := b.store.TotalPoints(t.Context(), "g1", fmt.Sprint(200+i))
+						if want := []int{3000, 3500}[i%2]; err != nil || i < 12 && points != want || i >= 12 && points != 0 {
+							t.Errorf("member %d has %d points, %v", i, points, err)
+						}
+						total += points
+					}
+					if total != 6*3000+6*3500 {
+						t.Errorf("%d points in all", total)
+					}
+				}
+
+				hung := channel
+				if channel == submissionsName {
+					hung = b.guild(t).PBProofsChannelID
+				}
+				b.hang(hung)
+				b.clickAll(t, pb.ApproveEmoji, approve...)
+				b.clickAll(t, pb.RejectEmoji, reject...)
+				time.Sleep(5 * time.Second)
+				start := time.Now()
+				if err := b.Stop(); err != nil {
+					t.Fatal(err)
+				}
+				took := time.Since(start)
+				t.Logf("the stop took %v", took)
+				if took > time.Minute {
+					t.Error("want at most a minute")
+				}
+				b.stop()
+				wantPaid()
+				if got := len(b.waitingPosts(t)); got != 24 {
+					t.Errorf("%d posts look like they wait, want all 24", got)
+				}
+
+				b.setIntercept(nil)
+				b.start(t)
+				letSchedulerRun()
+				lines := b.reviewLines()
+				if channel == "logs" && len(lines) != 0 || channel != "logs" && len(lines) != 24 {
+					t.Errorf("%d lines before the new clicks", len(lines))
+				}
+				for _, post := range slices.Concat(approve, reject) {
+					b.react(t, "owner", pb.ApproveEmoji, post)
+				}
+				late := b.reviewLines()
+				if len(late) != 24 || !strings.HasSuffix(late[0], "This line comes late.") {
+					t.Errorf("%d lines after a click per post, want 24 that say they are late: %q", len(late), late)
+				}
+				wantPaid()
+				if got := b.waitingPosts(t); len(got) != 0 {
+					t.Errorf("posts %v still look like they wait", got)
+				}
+				if got := len(b.discord.messages(t, submissionsName)); got != 12 {
+					t.Errorf("%d posts left, want one line per approved proof", got)
+				}
+			})
+		})
+	}
+}
+
+// reviewLines takes the lines about reviews from the admin log.
+func (b *devBot) reviewLines() []string {
+	return slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool {
+		return !strings.HasPrefix(line, " ✅ <@") && !strings.HasPrefix(line, " ❌ <@")
+	})
+}
+
+func TestLineIsTriedAgain(t *testing.T) {
+	for name, trouble := range map[string]func(b *devBot){
+		"one error":            func(b *devBot) { b.failLines(http.StatusInternalServerError, "", 1) },
+		"errors for a while":   func(b *devBot) { b.failLines(http.StatusBadGateway, "", 5) },
+		"the answer got lost":  func(b *devBot) { b.loseAnswer(http.MethodPost, "/channels/logs/messages", true) },
+		"the request got lost": func(b *devBot) { b.loseAnswer(http.MethodPost, "/channels/logs/messages", false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			runProofs(t, func(t *testing.T, b *devBot) {
+				approved, rejected := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendSplit(t, ada, "1b", "", bram)
+				trouble(b)
+				b.react(t, "owner", pb.ApproveEmoji, approved)
+				b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 01:00.00 of <@11>: +3,000 points for <@11>.")
+				trouble(b)
+				b.react(t, "owner", pb.RejectEmoji, rejected)
+				b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 1B of <@11>, <@12>.")
+				if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
+					t.Errorf("#submissions = %+v, want one line", posts)
+				}
+			})
+		})
+	}
+}
+
+func TestLogChannelThatRefusesHoldsNothingUp(t *testing.T) {
+	for name, trouble := range map[string]func(t *testing.T, b *devBot){
+		"no rights": func(_ *testing.T, b *devBot) { b.failLines(http.StatusForbidden, missingPermissions, -1) },
+		"gone":      func(_ *testing.T, b *devBot) { b.failLines(http.StatusNotFound, unknownChannel, -1) },
+		"not set": func(t *testing.T, b *devBot) {
+			if err := b.store.SetLogChannel(t.Context(), "g1", ""); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runProofs(t, func(t *testing.T, b *devBot) {
+				approved, rejected := b.sendSplit(t, ada, "1b", "", bram), b.sendPB(t, ada, "vorkath", "01:00.00")
+				trouble(t, b)
+				start := time.Now()
+				b.react(t, "owner", pb.ApproveEmoji, approved)
+				b.react(t, "owner", pb.RejectEmoji, rejected)
+				if took := time.Since(start); took > 5*time.Second {
+					t.Errorf("two reviews took %v", took)
+				}
+				if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
+					t.Errorf("#submissions = %+v, want one line", posts)
+				}
+			})
+		})
+	}
+}
+
+// The line does not get through, and later the admin clicks again.
+func TestPostStaysUntilTheLineIsThere(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.pay(t, ada, 11_000)
+		b.startOfMinute(t)
+		approved, rejected := b.sendPB(t, ada, "vorkath", "01:00.00", nora), b.sendSplit(t, ada, "1b", "Bow", bram)
+		b.failLines(http.StatusInternalServerError, "", -1)
+		b.react(t, "owner", pb.ApproveEmoji, approved)
+		b.react(t, "owner", pb.RejectEmoji, rejected)
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		b.wantRoles(t, "11: Emerald") // goes on without the line
+		for _, post := range b.discord.messages(t, submissionsName) {
+			if len(post.embeds) != 1 || post.reactions != 2 {
+				t.Errorf("post = %+v, want it as it was", post)
+			}
+		}
+		b.setIntercept(nil)
+		letSchedulerRun()
+		b.discord.takeAdminLog()
+		b.react(t, "admin", pb.ApproveEmoji, approved) // not an admin
+		b.react(t, "owner", pb.RejectEmoji, approved)
+		b.react(t, "owner", pb.ApproveEmoji, rejected)
+		b.wantLogLines(t,
+			"✅ <@owner> approved the PB **Vorkath** · 01:00.00 of <@11>, <@19>: +3,000 points for <@11>, nothing for <@19>. This line comes late.",
+			"❌ <@owner> rejected the **Drop split: Bow** · 1B of <@11>, <@12>. This line comes late.")
+		if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
+			t.Errorf("#submissions = %+v, want one line", posts)
+		}
+		b.wantTotals(t, map[string]int{ada: 14_000, bram: 0})
+	})
+}
+
+func TestClickAfterAStopRightAfterTheDecision(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		ctx := t.Context()
+		approvedPB, rejectedPB, closedPB := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendPB(t, bram, "vorkath", "01:00.00"), b.addProofOf(t, cleo, time.Now())
+		approvedSplit, rejectedSplit := b.sendSplit(t, ada, "1b", "", bram), b.sendSplit(t, ada, "1b", "", cleo)
+		if _, err := b.pbService.HandleApproval(ctx, "g1", approvedPB, "boss"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.pbService.HandleRejection(ctx, "g1", rejectedPB, "boss"); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.store.RejectPBSubmission(ctx, closedPB.ID, database.SystemReviewerID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		split := func(post string) *database.Split {
+			split, err := b.splitService.ByProofMessage(ctx, "g1", post)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return split
+		}
+		if _, err := b.splitService.Approve(ctx, split(approvedSplit), "boss"); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.splitService.Reject(ctx, split(rejectedSplit), "boss"); err != nil {
+			t.Fatal(err)
+		}
+		b.restart(t)
+		b.startOfMinute(t)
+		for post, want := range map[string]string{
+			approvedPB:               "✅ <@boss> approved the PB **Vorkath** · 01:00.00 of <@11>: +3,000 points for <@11>. This line comes late.",
+			rejectedPB:               "❌ <@boss> rejected the PB **Vorkath** · 01:00.00 of <@12>. This line comes late.",
+			*closedPB.ProofMessageID: "❌ The bot rejected the PB **Vorkath** · 1:02.40 of <@13>. This line comes late.",
+			approvedSplit:            "✅ <@boss> approved the **Drop split** · 1B of <@11>, <@12>: +5,000 points for <@11> and <@12>. This line comes late.",
+			rejectedSplit:            "❌ <@boss> rejected the **Drop split** · 1B of <@11>, <@13>. This line comes late.",
+		} {
+			b.clickAll(t, pb.ApproveEmoji, post)
+			b.clickAll(t, pb.RejectEmoji, post)
+			b.wg.Wait()
+			b.wantLogLines(t, want)
+		}
+		if got := b.discord.messages(t, submissionsName); len(got) != 2 || len(b.waitingPosts(t)) != 0 {
+			t.Errorf("#submissions = %+v, want two lines", got)
+		}
+		b.wantTotals(t, map[string]int{ada: 8000, bram: 5000, cleo: 0})
+	})
+}
+
+func TestTwoClicksAtTheSameMoment(t *testing.T) {
+	for _, emojis := range [][2]string{{pb.RejectEmoji, pb.RejectEmoji}, {pb.ApproveEmoji, pb.RejectEmoji}, {pb.ApproveEmoji, pb.ApproveEmoji}} {
+		runProofs(t, func(t *testing.T, b *devBot) {
+			post := b.sendPB(t, ada, "vorkath", "01:00.00")
+			b.clickAll(t, emojis[0], post)
+			b.clickAll(t, emojis[1], post)
+			b.wg.Wait()
+			lines := b.reviewLines()
+			points, err := b.store.TotalPoints(t.Context(), "g1", ada)
+			if err != nil || len(lines) != 1 || strings.Contains(lines[0], "late") || strings.Contains(lines[0], " approved ") != (points == 3000) {
+				t.Errorf("%v: lines %q and %d points, %v, want one decision", emojis, lines, points, err)
+			}
+		})
+	}
+}
+
+// Discord allows 5 messages and 5 edits in 5 seconds.
+func TestManyApprovalsAtTheSameMoment(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.mustInitialize(t)
+		b.startOfMinute(t)
+		var posts []string
+		for i := range 30 {
+			posts = append(posts, *b.addProofOf(t, fmt.Sprintf("m%d", i), time.Now()).ProofMessageID)
+		}
+		b.limitRequests()
+		b.clickAll(t, pb.ApproveEmoji, posts...)
+		b.wg.Wait()
+		if got := b.reviewLines(); len(got) != 30 {
+			t.Errorf("%d lines in the admin log, want 30", len(got))
+		}
+		if got := b.waitingPosts(t); len(got) != 0 {
+			t.Errorf("%d posts still look like they wait", len(got))
+		}
+	})
+}
+
+func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.command("owner", "start")
+		b.startOfMinute(t)
+		slowLog := func() {
+			until := time.Now().Add(cmdTimeout + 5*time.Second)
+			b.setIntercept(func(r *http.Request) (*http.Response, error) {
+				if time.Now().Before(until) && isFor(r, "logs") {
+					return nil, errors.New("connection reset")
+				}
+				return nil, nil
+			})
+		}
+		slowLog()
+		start := time.Now()
+		b.beginCommand(ada, "add", textOption("rsn", "Second"))
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		b.discord.mu.Lock()
+		if got := b.discord.replies[len(b.discord.replies)-1]; got != "✅ Added RSN `Second`." {
+			t.Errorf("answer while the log channel is slow = %q", got)
+		}
+		b.discord.mu.Unlock()
+		b.wg.Wait()
+		if time.Since(start) < cmdTimeout {
+			t.Fatal("the command did not use up its time")
+		}
+		b.wantLogLines(t, "➕ <@11> added account `Second`")
+		slowLog()
+		b.addPoints(ada, 40)
+		b.wantLogLines(t, "➕ <@owner> added 40 points to <@11>.")
+		wantContains(t, "weekly post", b.card(t, "🏆").Description, "**<@11>** · 40 points")
+	})
+}
+
+// A line that was never sent has no post that brings it back.
+func TestStopStillSendsTheLineOfACommand(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.beginCommand(ada, "add", textOption("rsn", "Second"))
+		if err := b.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		b.wantLogLines(t, "➕ <@11> added account `Second`")
+	})
+}
