@@ -49,12 +49,11 @@ func (b *Bot) exitCommand() Command {
 				}
 
 				if isOtherUser {
-					user, _ := s.User(targetUser)
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> removed <@%s> from competitions", actorID, user.ID))
 					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Removed <@%s> from all competitions.", targetUser))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> removed <@%s> from competitions", actorID, targetUser))
 				} else {
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> left all competitions", targetUser))
 					editDeferredContent(s, i.Interaction, "✅ Left all competitions.")
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> left all competitions", targetUser))
 				}
 			})
 		},

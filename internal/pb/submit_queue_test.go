@@ -68,7 +68,7 @@ func submitInput() *SubmissionInput {
 		CategorySlug:  "inferno",
 		DiscordUserID: "user-1",
 		DisplayName:   "Zezima",
-		TeammateNames: []string{"Lynx Titan"},
+		Teammates:     []database.ProofMember{{DiscordUserID: "user-2", DisplayName: "Lynx Titan"}},
 		TimeText:      &timeText,
 		ProofURL:      "https://cdn.discordapp.com/attachments/1/2/proof.png",
 	}
@@ -77,7 +77,7 @@ func submitInput() *SubmissionInput {
 func TestSubmitPB_PostsStoredProofToQueue(t *testing.T) {
 	store := newSubmitQueueStore()
 	queue := &fakeProofQueue{messageID: "review-msg"}
-	service := NewService(store, &mockProofStore{}, queue)
+	service := NewService(store, &mockProofStore{}, queue, nil)
 
 	submission, category, err := service.SubmitPB(t.Context(), submitInput())
 	if err != nil {
@@ -107,12 +107,12 @@ func TestSubmitPB_PostsStoredProofToQueue(t *testing.T) {
 func TestSubmitPB_PostFailureAbandonsSubmission(t *testing.T) {
 	store := newSubmitQueueStore()
 	queue := &fakeProofQueue{postErr: errors.New("discord down")}
-	service := NewService(store, &mockProofStore{}, queue)
+	service := NewService(store, &mockProofStore{}, queue, nil)
 
 	if _, _, err := service.SubmitPB(t.Context(), submitInput()); err == nil {
 		t.Fatal("SubmitPB succeeded although posting the review failed")
 	}
-	if store.rejectedBy != systemReviewerID {
+	if store.rejectedBy != database.SystemReviewerID {
 		t.Errorf("submission not closed after a failed post (rejectedBy=%q)", store.rejectedBy)
 	}
 }
@@ -121,12 +121,12 @@ func TestSubmitPB_MessageIDSaveFailureRemovesReview(t *testing.T) {
 	store := newSubmitQueueStore()
 	store.messageIDErr = errors.New("database locked")
 	queue := &fakeProofQueue{messageID: "review-msg"}
-	service := NewService(store, &mockProofStore{}, queue)
+	service := NewService(store, &mockProofStore{}, queue, nil)
 
 	if _, _, err := service.SubmitPB(t.Context(), submitInput()); err == nil {
 		t.Fatal("SubmitPB succeeded although saving the message ID failed")
 	}
-	if store.rejectedBy != systemReviewerID {
+	if store.rejectedBy != database.SystemReviewerID {
 		t.Errorf("submission not closed (rejectedBy=%q)", store.rejectedBy)
 	}
 	if len(queue.removedIDs) != 1 || queue.removedIDs[0] != "review-msg" {

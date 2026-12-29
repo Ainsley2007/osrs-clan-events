@@ -24,7 +24,11 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
   | Boss of the Week: weekly top 3, on top of that | 3,000 / 2,000 / 1,000 |
   | Skill of the Week: reach the minimum | 2,000 |
   | Skill of the Week: weekly top 3, on top of that | 1,500 / 1,000 / 500 |
+  | PB in the clan top 3, per team member | 3,000 / 2,000 / 1,000 |
+  | Drop split by total value, per member: from 1M / 10M / 50M / 200M / 1B | 500 / 1,000 / 2,000 / 3,500 / 5,000 |
   | Top 3 of the quarter, at the end of the quarter | 30,000 / 20,000 / 10,000 |
+
+- **PBs and drop splits** pay when an admin approves them, to everyone who took part and is signed up at that moment. The approval decides the quarter. Together they pay a member at most 25,000 points per quarter. A PB category pays a member once per quarter; a better place later in that quarter pays the difference. A PB that was sent in before the points started pays nothing. The bot never takes these points back; use `/addpoints` for that.
 
 - **Quarters** start on the first Sunday of January, April, July and October. The leaderboard of the quarter starts at zero; the total of a member keeps counting. The quarter bonus is for members who reached a minimum in at least 4 weeks of that quarter. A week counts for the quarter in which it starts.
 
@@ -32,7 +36,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - The total points of a member, over all quarters, give one of ten ranks. The names, points and colors are in `internal/ranks/ranks.go`. Everyone who signs up starts with the first.
 - A rank never drops, except when an admin takes points away with `/addpoints`.
-- **Rank roles** — the bot makes ten Discord roles and gives every member who signed up the one of their rank, within about a minute. After `/addpoints` it takes a few seconds. It compares all members with Discord at every start and after every week change. It never touches a role that it did not make itself. The roles have the colors of the list. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
+- **Rank roles** — the bot makes ten Discord roles and gives every member who signed up the one of their rank, within about a minute. After `/addpoints` or an approved PB or split it takes a few seconds. It compares all members with Discord at every start and after every week change. It never touches a role that it did not make itself. The roles have the colors of the list. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
 - **Rank-up posts** — the log channel gets a post for every change of rank, just as fast, with the account names to give the rank in the game. An admin clicks **Updated in game** when that is done.
 - Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
 
@@ -47,10 +51,16 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - Players submit proofs with `/submit-pb` (screenshot + declared time).
 - Only **improving** submissions are accepted (faster than the player's current record, or no record yet).
 - Submissions land in the **proof queue** (`#submissions` channel) for moderator review.
-- Admins approve with ✅ or reject with ❌ on the proof post. An approved proof shrinks to one line with a link to the screenshot; a rejected one is removed.
+- Admins approve with ✅ or reject with ❌ on the proof post, also their own. An approved proof shrinks to one line with the points and a link to the screenshot; a rejected one is removed. The log channel gets a line about every decision, and about a ✅ that did not count. If a post still shows ✅ and ❌ after a click, take your reaction off and put it on again, or click the other one. The bot then finishes the decision that was made, whichever of the two you click, and never pays twice.
 - Approved proofs are stored in **Cloudflare R2** with a durable public URL on the leaderboard.
 - Optional **teammates** (up to 4) can be tagged on group PBs.
 - Leaderboards are grouped by activity (e.g. minigames, raids) with quick-link navigation at the bottom of the channel.
+
+### Drop splits
+
+- Members who are signed up send in a drop that they shared with 1 to 9 clan members with `/submit-split` (total value + screenshot + tags). It works from the start of the points.
+- The value can be written as `45m`, `1.2b` or `45,000,000`. The bot refuses a value that can mean two things. There is no price lookup: the admin checks the value on the screenshot.
+- A split waits in `#submissions` and is approved or rejected like a PB. The screenshot of a rejected split is deleted.
 
 ### Automation
 
@@ -74,7 +84,7 @@ The bot creates and maintains one category, **Clan Events**, with these channels
 | Channel | Purpose |
 |---------|---------|
 | `#events` | The weekly post, and the two polls from Friday to Sunday |
-| `#submissions` | Proof queue: PB proofs that wait for review, and one line per approved proof |
+| `#submissions` | Proof queue: PBs and drop splits that wait for review, and one line per approved one |
 | `#pb-leaderboard` | PB category boards and quick links |
 
 The channel for admin messages is the one that admins choose with `/setup-logging-channel`. The bot never moves, renames or deletes it.
@@ -98,6 +108,7 @@ The bot needs these permissions: Manage Channels, Add Reactions, View Channels, 
 | `/tracked` | List tracked accounts (your own, or another user if admin). |
 | `/rank` | Show your own rank, total points and place in the quarter. Only you see the answer. |
 | `/submit-pb` `category` `attachment` `time` `teammates?` | Submit a PB proof. Time format: `MM:SS.xx` or `H:MM:SS.xx`. |
+| `/submit-split` `value` `attachment` `with` `drop?` | Send in a drop that you shared with the 1 to 9 members you tag. |
 
 ### Administrators
 
@@ -112,7 +123,7 @@ Admin-only commands also accept an optional `user` argument on `/add`, `/remove`
 
 In [dev mode](#configuration) there are two more admin commands: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC, and `/dev-players` `action` adds or removes 12 test players. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
 
-PB moderation uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `#submissions` and only by server administrators.
+The review of PBs and drop splits uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `#submissions` and only by server administrators.
 
 ## Configuration
 
@@ -122,7 +133,7 @@ Environment variables (typically via `.env` on the host — see [DEPLOY.md](DEPL
 |----------|----------|-------------|
 | `DISCORD_TOKEN` | Yes | Discord bot token |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Yes | Path to Firebase service account JSON (Remote Config for boss/skill/PB definitions) |
-| `R2_ACCOUNT_ID` | Yes | Cloudflare account ID for PB proof storage |
+| `R2_ACCOUNT_ID` | Yes | Cloudflare account ID for proof storage |
 | `R2_ACCESS_KEY_ID` | Yes | R2 access key |
 | `R2_SECRET_ACCESS_KEY` | Yes | R2 secret key |
 | `R2_PUBLIC_BASE_URL` | Yes | Public base URL for proof images |
@@ -130,7 +141,7 @@ Environment variables (typically via `.env` on the host — see [DEPLOY.md](DEPL
 | `DATABASE_PATH` | No | SQLite path (default: `osrs_events.db`) |
 | `LOG_FILE` | No | Rotating log file path (default: `logs/app.log`) |
 | `POINTS_START` | No | The first week that pays points, as the date of its Sunday, such as `2027-02-07`. Not set: no points are paid. Another day than a Sunday stops the bot at startup |
-| `DEV_MODE` | No | `true` runs the bot as the dev bot: it adds `/dev-jump` and `/dev-players`, needs no `R2_*` settings and ignores them, and PB proofs keep their Discord link |
+| `DEV_MODE` | No | `true` runs the bot as the dev bot: it adds `/dev-jump` and `/dev-players`, needs no `R2_*` settings and ignores them, and proofs keep their Discord link |
 
 Verify R2 connectivity: `go run cmd/r2-check/main.go`
 

@@ -32,11 +32,13 @@ type fakeDiscord struct {
 	dms      int
 
 	roles       []*discordgo.Role   // without @everyone
+	names       map[string]string   // display names by user ID; without one it is the ID
 	members     map[string][]string // role IDs; someone who is not in it has none
 	gone        map[string]bool     // users who are not in the server
 	roleIcons   map[string]string   // data URI by role ID
 	hasIcons    bool                // the server has ROLE_ICONS
 	cards       []fakeReplyData     // the answers to commands and buttons
+	bots        map[string]bool     // users who are a bot
 	roleChanges []string            // "+role user", "-role user" and what was done to a role itself
 
 	// gateway is what the bot knows from the gateway. It hears about new channels,
@@ -64,7 +66,8 @@ type fakeMessage struct {
 	embeds     []*discordgo.MessageEmbed
 	poll       *fakePoll
 	resultOf   string // ID of the poll that this message is about
-	reactions  int
+	reactions  int    // of the bot
+	party      bool   // a member put a 🎉 on it
 	button     string // custom ID
 	label      string // of the button
 	nonce      string
@@ -91,7 +94,7 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000, members: map[string][]string{}, gone: map[string]bool{}, roleIcons: map[string]string{}}
+	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, bots: map[string]bool{}, members: map[string][]string{}, gone: map[string]bool{}, roleIcons: map[string]string{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }
@@ -379,6 +382,7 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 		message.reactions++
 		if r.Method == http.MethodDelete {
 			message.reactions = 0
+			message.party = message.party && len(rest) > 3 // only one reaction
 		}
 	case r.Method == http.MethodDelete:
 		channel.messages = slices.Delete(channel.messages, i, i+1)
@@ -416,6 +420,14 @@ func (m *fakeMessage) json() map[string]any {
 	if m.button != "" {
 		out["components"] = []any{map[string]any{"type": 1, "components": []any{map[string]any{"type": 2, "style": 3, "label": m.label, "custom_id": m.button}}}}
 	}
+	var reactions []*discordgo.MessageReactions
+	for _, emoji := range []string{"✅", "❌"}[:min(m.reactions, 2)] {
+		reactions = append(reactions, &discordgo.MessageReactions{Count: 1, Me: true, Emoji: &discordgo.Emoji{Name: emoji}})
+	}
+	if m.party {
+		reactions = append(reactions, &discordgo.MessageReactions{Count: 1, Emoji: &discordgo.Emoji{Name: "🎉"}})
+	}
+	out["reactions"] = reactions
 	if m.resultOf != "" {
 		out["message_reference"] = map[string]string{"message_id": m.resultOf}
 	}

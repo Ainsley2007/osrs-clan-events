@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"osrs-events/internal/clock"
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/proofstorage"
 )
@@ -22,13 +23,6 @@ import (
 // ErrSubmissionNotImproving is returned when an approved time does not beat
 // the user's current PB.
 var ErrSubmissionNotImproving = errors.New("pb submission is not improving")
-
-// ErrSelfApproval is returned when an admin tries to approve their own PB.
-var ErrSelfApproval = errors.New("you cannot approve your own pb submission")
-
-// systemReviewerID is recorded as the reviewer when the bot itself closes a
-// submission that could not be completed (e.g. its proof failed to upload).
-const systemReviewerID = "system"
 
 // IsSubmissionNotImproving reports whether err is ErrSubmissionNotImproving.
 func IsSubmissionNotImproving(err error) bool {
@@ -59,8 +53,10 @@ type Store interface {
 	PBCategoryBySlug(ctx context.Context, slug string) (*database.PBCategory, error)
 	CreatePBSubmission(ctx context.Context, submission *database.PBSubmission) error
 	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
+	PBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
 	PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
-	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord) error
+	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord, awardFor func(board []*database.PBRecord) *database.Award) (*database.AwardResult, error)
+	PaidForProof(ctx context.Context, guildID string, source database.PointSource, submissionID int64, members []database.ProofMember) ([]database.MemberAward, error)
 	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
 	RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
 	PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
@@ -82,14 +78,16 @@ type Service struct {
 	store      Store
 	proofStore proofstorage.Store
 	proofQueue ProofQueue
+	points     *competition.PointsService
 }
 
 // NewService returns a Service.
-func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue) *Service {
+func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue, points *competition.PointsService) *Service {
 	return &Service{
 		store:      store,
 		proofStore: proofStore,
 		proofQueue: proofQueue,
+		points:     points,
 	}
 }
 
@@ -110,17 +108,18 @@ type SubmissionInput struct {
 	CategorySlug  string
 	DiscordUserID string
 	DisplayName   string
-	// TeammateNames are the display names of the teammates on the PB, if any.
-	TeammateNames []string
+	Teammates     []database.ProofMember
 	TimeText      *string
 	ProofURL      string
 }
 
 // ModerationResult describes an approved submission.
 type ModerationResult struct {
-	Submission           *database.PBSubmission
-	Category             *database.PBCategory
-	ImprovedPersonalBest bool
+	Submission *database.PBSubmission
+	Category   *database.PBCategory
+	Place      int  // on the board right after the approval; 0 without one
+	Pays       bool // false if it was sent in before the points started
+	Award      *database.AwardResult
 }
 
 // ParseTimeStrict parses a time written as MM:SS.xx or H:MM:SS.xx. It
@@ -195,7 +194,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 		return nil, nil, fmt.Errorf("PB channels are not initialized yet")
 	}
 
-	leaderboardDisplayName := formatLeaderboardDisplayName(input.DisplayName, input.TeammateNames)
+	leaderboardDisplayName := formatLeaderboardDisplayName(input.DisplayName, input.Teammates)
 
 	now := clock.Now()
 	submission := &database.PBSubmission{
@@ -204,6 +203,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 		DiscordUserID:          input.DiscordUserID,
 		DisplayName:            input.DisplayName,
 		LeaderboardDisplayName: leaderboardDisplayName,
+		Teammates:              input.Teammates,
 		ProofURL:               input.ProofURL,
 		Status:                 database.PBSubmissionPending,
 		CreatedAt:              now,
@@ -235,7 +235,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 
 	// Copy the proof to durable storage now. Discord attachment links expire
 	// after about a day, and a review can take longer than that.
-	proofURL, err := s.proofStore.PersistFromURL(ctx, submission.ID, input.ProofURL)
+	proofURL, err := s.proofStore.PersistFromURL(ctx, proofName(submission.ID), input.ProofURL)
 	if err != nil {
 		s.abandonSubmission(ctx, submission.ID)
 		return nil, nil, fmt.Errorf("could not save your proof image, please try again (%w)", err)
@@ -264,32 +264,29 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 	return submission, category, nil
 }
 
-// PendingProofSubmissionForReaction returns the pending submission behind a
-// reaction, and false if the message is not in the guild's proof queue.
-func (s *Service) PendingProofSubmissionForReaction(ctx context.Context, guildID, channelID, proofMessageID string) (*database.PBSubmission, bool) {
-	guild, err := s.store.Guild(ctx, guildID)
-	if err != nil || guild.PBProofsChannelID == "" || guild.PBProofsChannelID != channelID {
-		return nil, false
-	}
-	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
+// SubmissionByProofMessage returns the submission that a proof queue message is
+// about, also if it is reviewed, with its category. It returns an error wrapping
+// database.ErrNotFound if the message is not about a PB.
+func (s *Service) SubmissionByProofMessage(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, *database.PBCategory, error) {
+	submission, err := s.store.PBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
-		return nil, false
+		return nil, nil, err
 	}
-	return submission, true
+	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load the category of submission %d: %v", submission.ID, err)
+	}
+	return submission, category, nil
 }
 
 // HandleApproval approves the pending submission behind proofMessageID and
-// makes it the user's PB. Approval and the record update happen in one
-// transaction: if the time no longer beats the current PB, nothing changes
-// and the submission stays pending so it can be rejected.
+// makes it the user's PB. Approval, the record update and the points for the
+// team happen in one transaction: if the time no longer beats the current PB,
+// nothing changes and the submission stays pending so it can be rejected.
 func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*ModerationResult, error) {
 	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err
-	}
-
-	if reviewerDiscordID == submission.DiscordUserID {
-		return nil, ErrSelfApproval
 	}
 
 	if submission.TimeText == nil || submission.TimeCentiseconds == nil {
@@ -304,6 +301,10 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 		return nil, fmt.Errorf("proof storage is not configured")
 	}
 
+	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
+	if err != nil {
+		return nil, fmt.Errorf("load pb category: %w", err)
+	}
 	existing, err := s.store.PBRecordByUserAndCategory(ctx, submission.GuildID, submission.CategorySlug, submission.DiscordUserID)
 	if err != nil && !errors.Is(err, database.ErrPBRecordNotFound) {
 		return nil, fmt.Errorf("load existing pb record: %w", err)
@@ -313,7 +314,7 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	if !s.proofStore.Owns(proofURL) {
 		// Submitted before proofs were copied at submit time: copy it now,
 		// and keep the copy even if this approval does not go through.
-		proofURL, err = s.proofStore.PersistFromURL(ctx, submission.ID, submission.ProofURL)
+		proofURL, err = s.proofStore.PersistFromURL(ctx, proofName(submission.ID), submission.ProofURL)
 		if err != nil {
 			return nil, err
 		}
@@ -335,7 +336,24 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 		UpdatedAt:         now,
 		CreatedAt:         now,
 	}
-	if err := s.store.ApprovePBSubmissionWithRecord(ctx, submission.ID, reviewerDiscordID, now, record); err != nil {
+	result := &ModerationResult{Submission: submission, Category: category}
+	result.Award, err = s.store.ApprovePBSubmissionWithRecord(ctx, submission.ID, reviewerDiscordID, now, record, func(board []*database.PBRecord) *database.Award {
+		result.Place = placeOf(board, submission.DiscordUserID)
+		result.Pays = s.points.PaysProofFrom(submission.CreatedAt)
+		points := competition.PBPoints(result.Place)
+		if !result.Pays || points == 0 {
+			return nil
+		}
+		return s.points.ProofAward(database.Award{
+			Source:       database.PointSourcePB,
+			SubmissionID: submission.ID,
+			CategorySlug: submission.CategorySlug,
+			Points:       points,
+			Members:      Members(submission),
+			Reason:       fmt.Sprintf("%s: place %d", submission.CategorySlug, result.Place),
+		})
+	})
+	if err != nil {
 		if errors.Is(err, database.ErrPBRecordNotImproved) {
 			return nil, fmt.Errorf("%w: submission is no longer improving; reject it", ErrSubmissionNotImproving)
 		}
@@ -343,23 +361,18 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	}
 
 	if existing != nil {
-		if err := s.proofStore.DeleteBySubmissionID(ctx, existing.ProofSubmissionID); err != nil {
+		if err := s.proofStore.Delete(ctx, proofName(existing.ProofSubmissionID)); err != nil {
 			log.Printf("failed to delete superseded pb proof for submission %d: %v", existing.ProofSubmissionID, err)
 		}
 	}
 
-	category, err := s.store.PBCategoryBySlug(ctx, submission.CategorySlug)
-	if err != nil {
-		return nil, fmt.Errorf("load pb category: %w", err)
-	}
-
 	submission.ProofURL = proofURL
+	return result, nil
+}
 
-	return &ModerationResult{
-		Submission:           submission,
-		Category:             category,
-		ImprovedPersonalBest: true,
-	}, nil
+// Paid returns what the members of an approved submission got for it.
+func (s *Service) Paid(ctx context.Context, submission *database.PBSubmission) ([]database.MemberAward, error) {
+	return s.store.PaidForProof(ctx, submission.GuildID, database.PointSourcePB, submission.ID, Members(submission))
 }
 
 func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, categorySlug, discordUserID string, timeCS int64, forApproval bool) error {
@@ -379,10 +392,18 @@ func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, cate
 	return nil
 }
 
+// proofName is the name of a submission's image in the proof store.
+func proofName(submissionID int64) string { return strconv.FormatInt(submissionID, 10) }
+
+// abandonTimeout is for closing a submission whose own time may be over.
+const abandonTimeout = 10 * time.Second
+
 // abandonSubmission closes a submission that could not be fully set up, so
 // it never lingers as pending, and removes any proof already uploaded for it.
 func (s *Service) abandonSubmission(ctx context.Context, submissionID int64) {
-	if err := s.store.RejectPBSubmission(ctx, submissionID, systemReviewerID, clock.Now()); err != nil {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonTimeout)
+	defer cancel()
+	if err := s.store.RejectPBSubmission(ctx, submissionID, database.SystemReviewerID, clock.Now()); err != nil {
 		log.Printf("failed to close abandoned pb submission %d: %v", submissionID, err)
 	}
 	s.rollbackUploadedProof(ctx, submissionID)
@@ -392,7 +413,7 @@ func (s *Service) rollbackUploadedProof(ctx context.Context, submissionID int64)
 	if s.proofStore == nil {
 		return
 	}
-	if err := s.proofStore.DeleteBySubmissionID(ctx, submissionID); err != nil {
+	if err := s.proofStore.Delete(ctx, proofName(submissionID)); err != nil {
 		log.Printf("failed to roll back uploaded pb proof for submission %d: %v", submissionID, err)
 	}
 }

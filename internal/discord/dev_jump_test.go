@@ -18,6 +18,9 @@ import (
 	"osrs-events/internal/devplayers"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/pb"
+	"osrs-events/internal/proofstorage"
+	"osrs-events/internal/splits"
 )
 
 type fakeMetrics struct{}
@@ -80,6 +83,9 @@ func (h *fakeHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.Playe
 	return stats, nil
 }
 
+// screenshot is the link of every attachment to a command.
+const screenshot = "https://cdn.example/shot.png"
+
 // devBot is the bot in dev mode with a real store and scheduler.
 type devBot struct {
 	*Bot
@@ -91,6 +97,7 @@ type devBot struct {
 
 	pointsStart time.Time
 	metrics     competition.OSRSConfigProvider // fakeMetrics if nil
+	proofStore  proofstorage.Store             // OriginalLinks if nil
 }
 
 // runDevBot runs test in a bubble where time passes instantly, from Wednesday
@@ -127,7 +134,12 @@ func (b *devBot) start(t *testing.T) {
 	b.build(t)
 	sched := b.Scheduler(b.store)
 	sched.Start(t.Context())
-	b.stop = sched.Stop
+	pbBoard, board := b.pbBoard, b.leaderboardService
+	b.stop = func() {
+		sched.Stop()
+		pbBoard.stop()
+		board.stop()
+	}
 }
 
 // build makes a bot whose scheduler does not run.
@@ -141,7 +153,7 @@ func (b *devBot) build(t *testing.T) {
 	if err != nil {
 		t.Fatalf("discordgo.New: %v", err)
 	}
-	session.Client = &http.Client{Transport: b.discord}
+	session.Client = &http.Client{Transport: b.discord, Timeout: 20 * time.Second} // as in discordgo.New
 	session.State.User = &discordgo.User{ID: "bot"}
 	if err := b.discord.connect(session.State); err != nil {
 		t.Fatalf("connect: %v", err)
@@ -149,6 +161,9 @@ func (b *devBot) build(t *testing.T) {
 
 	if b.metrics == nil {
 		b.metrics = fakeMetrics{}
+	}
+	if b.proofStore == nil {
+		b.proofStore = proofstorage.OriginalLinks{}
 	}
 	snapshots := competition.NewSnapshotService(b.store, hiscoresFor(true, b.hiscores, b.metrics))
 	points := competition.NewPointsService(b.store, b.pointsStart)
@@ -162,6 +177,10 @@ func (b *devBot) build(t *testing.T) {
 		running:            running,
 		stopRunning:        stopRunning,
 		pbBoard:            pbBoard,
+		pbService:          pb.NewService(b.store, b.proofStore, pbBoard, points),
+		splitService:       splits.NewService(b.store, b.proofStore, pbBoard, points),
+		reviewLocks:        newGuildLocks(),
+		turns:              newGuildLocks(),
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
@@ -197,8 +216,10 @@ func (b *devBot) command(user, name string, options ...*discordgo.ApplicationCom
 func (b *devBot) beginCommand(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) {
 	b.handlers[name].Handler(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
-		Member: &discordgo.Member{User: &discordgo.User{ID: user}},
-		Data:   discordgo.ApplicationCommandInteractionData{Name: name, Options: options},
+		Member: &discordgo.Member{User: b.discord.user(user)},
+		Data: discordgo.ApplicationCommandInteractionData{Name: name, Options: options, Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
+			Attachments: map[string]*discordgo.MessageAttachment{"shot": {URL: screenshot}, "picture": {URL: screenshot, ContentType: "image/png"}, "video": {URL: screenshot, ContentType: "video/mp4"}},
+		}},
 	}})
 }
 

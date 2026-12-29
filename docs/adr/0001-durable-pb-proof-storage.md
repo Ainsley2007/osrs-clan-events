@@ -12,7 +12,7 @@ Discord attachment URLs expire, breaking Proof links on Accepted PB leaderboard 
 
 ## Consequences
 
-- Object keys are flat `{submission_id}.{ext}`; Proof URLs use the bucket's R2.dev public base URL.
+- Object keys are flat `{submission_id}.{ext}`, and `split-{split_id}.{ext}` for the screenshot of a drop split; Proof URLs use the bucket's R2.dev public base URL.
 - `/submit-pb` must reject times equal to or slower than the submitter's current Accepted PB in that category.
 - Approval flow: download from Discord → upload to R2 → delete superseded object if applicable → commit Accepted PB with R2 Proof URL. Upload or download failure rolls back approval.
 - R2 credentials and the public base URL are runtime configuration on the NUC (alongside `.env`), not baked into the image.

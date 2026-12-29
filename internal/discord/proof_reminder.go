@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,13 @@ const proofReminderInterval = 24 * time.Hour
 
 type proofReminderStore interface {
 	PendingPBSubmissions(ctx context.Context, guildID string) ([]*database.PBSubmission, error)
+	PendingSplits(ctx context.Context, guildID string) ([]*database.Split, error)
+}
+
+// waitingProof is a PB or a drop split that no admin has reviewed.
+type waitingProof struct {
+	title, messageID string
+	sentAt           time.Time
 }
 
 // proofReminder reminds the admins of proofs that wait too long for review.
@@ -31,12 +39,12 @@ func (r *proofReminder) Remind(ctx context.Context, guildID string) {
 		if last, ok := reported[reminderProofQueue]; ok && now.Sub(last) < proofReminderInterval {
 			return
 		}
-		pending, err := r.store.PendingPBSubmissions(ctx, guildID)
+		pending, err := r.waiting(ctx, guildID)
 		if err != nil {
 			log.Printf("[Guild %s] Failed to load the waiting proofs: %v", guildID, err)
 			return
 		}
-		if len(pending) == 0 || now.Sub(pending[0].CreatedAt) <= proofReminderInterval {
+		if len(pending) == 0 || now.Sub(pending[0].sentAt) <= proofReminderInterval {
 			return
 		}
 		guild, err := r.problems.store.Guild(ctx, guildID)
@@ -50,7 +58,28 @@ func (r *proofReminder) Remind(ctx context.Context, guildID string) {
 	})
 }
 
-func proofReminderText(guild *database.Guild, pending []*database.PBSubmission) string {
+// waiting returns the proofs that wait, oldest first.
+func (r *proofReminder) waiting(ctx context.Context, guildID string) ([]waitingProof, error) {
+	submissions, err := r.store.PendingPBSubmissions(ctx, guildID)
+	if err != nil {
+		return nil, err
+	}
+	splits, err := r.store.PendingSplits(ctx, guildID)
+	if err != nil {
+		return nil, err
+	}
+	var waiting []waitingProof
+	for _, submission := range submissions {
+		waiting = append(waiting, waitingProof{submission.CategorySlug, *submission.ProofMessageID, submission.CreatedAt})
+	}
+	for _, split := range splits {
+		waiting = append(waiting, waitingProof{splitTitle(split), split.ProofMessageID, split.CreatedAt})
+	}
+	slices.SortStableFunc(waiting, func(a, b waitingProof) int { return a.sentAt.Compare(b.sentAt) })
+	return waiting, nil
+}
+
+func proofReminderText(guild *database.Guild, pending []waitingProof) string {
 	const maxLinks = 20
 	var text strings.Builder
 	if len(pending) == 1 {
@@ -58,9 +87,9 @@ func proofReminderText(guild *database.Guild, pending []*database.PBSubmission) 
 	} else {
 		fmt.Fprintf(&text, "📋 **%d proofs wait for review**\n", len(pending))
 	}
-	for _, submission := range pending[:min(len(pending), maxLinks)] {
-		fmt.Fprintf(&text, "- [%s](%s)\n", truncateRunes(submission.CategorySlug, 60),
-			discordMessageJumpURL(guild.GuildID, guild.PBProofsChannelID, *submission.ProofMessageID))
+	for _, proof := range pending[:min(len(pending), maxLinks)] {
+		fmt.Fprintf(&text, "- [%s](%s)\n", truncateRunes(proof.title, 70),
+			discordMessageJumpURL(guild.GuildID, guild.PBProofsChannelID, proof.messageID))
 	}
 	if more := len(pending) - maxLinks; more > 0 {
 		fmt.Fprintf(&text, "and %d more in <#%s>", more, guild.PBProofsChannelID)

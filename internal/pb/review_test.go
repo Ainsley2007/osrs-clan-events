@@ -2,7 +2,6 @@ package pb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -26,17 +25,11 @@ func pendingSubmission(proofURL string) *database.PBSubmission {
 	}
 }
 
-func TestHandleApproval_RefusesSelfApproval(t *testing.T) {
+func TestHandleApproval_AllowsTheSubmitter(t *testing.T) {
 	store := &approvalMockStore{pending: pendingSubmission(mockProofBaseURL + "42.png")}
-	proofStore := &mockProofStore{}
-	service := &Service{store: store, proofStore: proofStore}
-
-	_, err := service.HandleApproval(t.Context(), "g1", "msg-1", "user-1")
-	if !errors.Is(err, ErrSelfApproval) {
-		t.Fatalf("HandleApproval by the submitter: err = %v, want ErrSelfApproval", err)
-	}
-	if store.upsertCalled || store.approved {
-		t.Error("self-approval reached the database")
+	service := &Service{store: store, proofStore: &mockProofStore{}}
+	if _, err := service.HandleApproval(t.Context(), "g1", "msg-1", "user-1"); err != nil || !store.approved {
+		t.Errorf("HandleApproval by the submitter: approved = %v, %v", store.approved, err)
 	}
 }
 
@@ -92,7 +85,7 @@ func TestHandleApproval_LegacyDiscordProofIsSavedEvenIfApprovalFails(t *testing.
 
 	_, _ = service.HandleApproval(t.Context(), "g1", "msg-1", "mod-1")
 
-	if len(proofStore.persisted) != 1 || proofStore.persisted[0] != 42 {
+	if len(proofStore.persisted) != 1 || proofStore.persisted[0] != "42" {
 		t.Fatalf("legacy proof not copied: persisted=%v", proofStore.persisted)
 	}
 	if got := store.proofURLs[42]; !proofStore.Owns(got) {
@@ -114,7 +107,7 @@ func TestHandleRejection_DeletesStoredProof(t *testing.T) {
 	if !store.rejected {
 		t.Error("submission not rejected")
 	}
-	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != 42 {
+	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != "42" {
 		t.Errorf("deleted proofs = %v, want [42]", proofStore.deleted)
 	}
 }
@@ -155,7 +148,7 @@ func TestSubmitPB_AbandonsSubmissionWhenProofUploadFails(t *testing.T) {
 	if !IsUnavailableSubmissionProof(err) {
 		t.Fatalf("err = %v, want an unavailable-proof error", err)
 	}
-	if store.rejectedBy != systemReviewerID {
+	if store.rejectedBy != database.SystemReviewerID {
 		t.Errorf("half-created submission not closed (rejectedBy=%q), it would stay pending forever", store.rejectedBy)
 	}
 }

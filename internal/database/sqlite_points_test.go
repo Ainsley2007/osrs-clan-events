@@ -49,6 +49,7 @@ func TestPointSourcesUnchanged(t *testing.T) {
 		PointSourceBOTWMinimum: "botw_minimum", PointSourceBOTWTop3: "botw_top3",
 		PointSourceSOTWMinimum: "sotw_minimum", PointSourceSOTWTop3: "sotw_top3",
 		PointSourceQuarterTop3: "quarter_top3", PointSourceCorrection: "correction",
+		PointSourcePB: "pb", PointSourceSplit: "split",
 	} {
 		if string(got) != want {
 			t.Errorf("stored source is %q, want %q", got, want)

@@ -200,6 +200,10 @@ func (d *fakeDiscord) takeRoleChanges() []string {
 	return taken
 }
 
+func (d *fakeDiscord) user(id string) *discordgo.User {
+	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id), Bot: d.bots[id]}
+}
+
 func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) {
 	user := parts[0]
 	if d.gone[user] || strings.HasPrefix(user, "test:") {
@@ -207,7 +211,7 @@ func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) 
 		return http.StatusNotFound, unknownMember
 	}
 	if len(parts) == 1 {
-		return http.StatusOK, asJSON(map[string]any{"user": map[string]string{"id": user}, "roles": append([]string{}, d.members[user]...)})
+		return http.StatusOK, asJSON(map[string]any{"user": d.user(user), "roles": append([]string{}, d.members[user]...)})
 	}
 	role := d.role(parts[2])
 	if role == nil {

@@ -68,7 +68,7 @@ func (b *Bot) handleForceNext(s *discordgo.Session, i *discordgo.InteractionCrea
 	b.wg.Go(func() {
 		ctx, cancel := cmdContext()
 		defer cancel()
-		var lines []string
+		var lines, logged []string
 		for _, opt := range options {
 			eventType := forceNextEventType(opt.Name)
 			forced, err := b.voteService.ForceNext(ctx, i.GuildID, eventType, opt.StringValue())
@@ -78,10 +78,13 @@ func (b *Bot) handleForceNext(s *discordgo.Session, i *discordgo.InteractionCrea
 				continue
 			}
 			lines = append(lines, fmt.Sprintf("✅ Next %s: **%s**, starting <t:%d:F>", eventDisplayName(eventType), forced.MetricJSONID, forced.WeekStart.Unix()))
-			b.logAction(ctx, i.GuildID, fmt.Sprintf("👑 <@%s> forced the next %s: **%s**, starting <t:%d:F>.",
+			logged = append(logged, fmt.Sprintf("👑 <@%s> forced the next %s: **%s**, starting <t:%d:F>.",
 				actor.ID, eventDisplayName(eventType), forced.MetricJSONID, forced.WeekStart.Unix()))
 		}
 		editDeferredContent(s, i.Interaction, strings.Join(lines, "\n"))
+		for _, line := range logged {
+			b.logAction(ctx, i.GuildID, line)
+		}
 	})
 }
 

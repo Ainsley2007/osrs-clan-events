@@ -14,7 +14,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestRankPBLeaderboardPlaceRows_TiedFirstPlaceShowsFourPlayers(t *testing.T) {
+func TestRankBoard_TiedFirstPlaceShowsFourPlayers(t *testing.T) {
 	now := time.Now().UTC()
 	records := []*database.PBRecord{
 		{DisplayName: "Alice", TimeText: "01:00.00", TimeCentiseconds: 6000, UpdatedAt: now},
@@ -23,14 +23,14 @@ func TestRankPBLeaderboardPlaceRows_TiedFirstPlaceShowsFourPlayers(t *testing.T)
 		{DisplayName: "Diana", TimeText: "01:02.00", TimeCentiseconds: 6200, UpdatedAt: now.Add(3 * time.Minute)},
 	}
 
-	got := placeNames(rankPBLeaderboardPlaceRows(records))
+	got := placeNames(pb.RankBoard(records))
 	want := []string{"1 Alice", "1 Bob", "2 Charlie", "3 Diana"}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rankPBLeaderboardPlaceRows() mismatch (-want +got):\n%s", diff)
+		t.Errorf("pb.RankBoard() mismatch (-want +got):\n%s", diff)
 	}
 }
 
-func TestRankPBLeaderboardPlaceRows_AllTiedFirstShowsOnlyGold(t *testing.T) {
+func TestRankBoard_AllTiedFirstShowsOnlyGold(t *testing.T) {
 	now := time.Now().UTC()
 	records := []*database.PBRecord{
 		{DisplayName: "Alice", TimeCentiseconds: 6000, UpdatedAt: now},
@@ -38,10 +38,10 @@ func TestRankPBLeaderboardPlaceRows_AllTiedFirstShowsOnlyGold(t *testing.T) {
 		{DisplayName: "Charlie", TimeCentiseconds: 6000, UpdatedAt: now.Add(2 * time.Minute)},
 	}
 
-	got := placeNames(rankPBLeaderboardPlaceRows(records))
+	got := placeNames(pb.RankBoard(records))
 	want := []string{"1 Alice", "1 Bob", "1 Charlie"}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rankPBLeaderboardPlaceRows() mismatch (-want +got):\n%s", diff)
+		t.Errorf("pb.RankBoard() mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -181,10 +181,10 @@ func TestBuildLeaderboardEmbed_ShowsTopThreeFastest(t *testing.T) {
 }
 
 // placeNames renders ranked rows as "place name" for comparison.
-func placeNames(rows []pbLeaderboardRow) []string {
+func placeNames(rows []pb.PlacedRecord) []string {
 	var out []string
 	for _, r := range rows {
-		out = append(out, fmt.Sprintf("%d %s", r.place, r.record.DisplayName))
+		out = append(out, fmt.Sprintf("%d %s", r.Place, r.Record.DisplayName))
 	}
 	return out
 }

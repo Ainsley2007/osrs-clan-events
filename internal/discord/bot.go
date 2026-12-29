@@ -18,6 +18,7 @@ import (
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/scheduler"
+	"osrs-events/internal/splits"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -35,7 +36,10 @@ type Bot struct {
 	leaderboardService *eventBoard
 	pointsService      *competition.PointsService
 	pbService          *pb.Service
+	splitService       *splits.Service
 	pbBoard            *pbBoard
+	reviewLocks        *guildLocks // by message in the proof queue instead of by guild
+	turns              *guildLocks // by what insist sends
 	handlers           map[string]Command
 	api                api
 	problems           *problemLog
@@ -78,7 +82,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	guildService := competition.NewGuildService(store)
 	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
 	pbBoard := newPBBoard(store, api, problems)
-	pbService := pb.NewService(store, proofStore, pbBoard)
+	pbService := pb.NewService(store, proofStore, pbBoard, pointsService)
 	initializer := newGuildInitializer(api, store, leaderboardService, pbBoard, voteService, problems)
 
 	running, stopRunning := context.WithCancel(context.Background())
@@ -99,7 +103,10 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		leaderboardService: leaderboardService,
 		pointsService:      pointsService,
 		pbService:          pbService,
+		splitService:       splits.NewService(store, proofStore, pbBoard, pointsService),
 		pbBoard:            pbBoard,
+		reviewLocks:        newGuildLocks(),
+		turns:              newGuildLocks(),
 		notifier:           NewSessionNotifier(api),
 		devClock:           devClock,
 		initInProgress:     make(map[string]bool),
@@ -161,6 +168,7 @@ func (b *Bot) Stop() error {
 	err := b.session.Close()
 	b.wg.Wait()
 	b.pbBoard.stop()
+	b.leaderboardService.stop()
 	return err
 }
 

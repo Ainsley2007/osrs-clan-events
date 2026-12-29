@@ -269,6 +269,28 @@ func (a api) deleteMessage(ctx context.Context, channelID, messageID string) err
 	return a.call(ctx, http.MethodDelete, discordgo.EndpointChannelMessage(channelID, messageID), discordgo.EndpointChannelMessage(channelID, "")+"#delete", nil, nil)
 }
 
+// removeReaction takes the reaction of one user off a message.
+func (a api) removeReaction(ctx context.Context, channelID, messageID, emoji, userID string) error {
+	return a.call(ctx, http.MethodDelete, discordgo.EndpointMessageReaction(channelID, messageID, emoji, userID), discordgo.EndpointMessageReaction(channelID, "", "", ""), nil, nil)
+}
+
+// clearReactions takes all reactions off a message.
+func (a api) clearReactions(ctx context.Context, channelID, messageID string) error {
+	return a.call(ctx, http.MethodDelete, discordgo.EndpointMessageReactionsAll(channelID, messageID), discordgo.EndpointMessageReactionsAll(channelID, ""), nil, nil)
+}
+
+// sendWithNonce posts a message that pings nobody. If Discord already has a
+// message with the same nonce from the last minutes, it does not make another.
+func (a api) sendWithNonce(ctx context.Context, channelID, bucketID, nonce string, message *discordgo.MessageSend) error {
+	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+	body := struct {
+		*discordgo.MessageSend
+		Nonce        string `json:"nonce"`
+		EnforceNonce bool   `json:"enforce_nonce"`
+	}{message, nonce, true}
+	return a.callWithFiles(ctx, http.MethodPost, discordgo.EndpointChannelMessages(channelID), bucketID, body, message.Files, nil)
+}
+
 func (a api) endPoll(ctx context.Context, channelID, messageID string) error {
 	endpoint := discordgo.EndpointPollExpire(channelID, messageID)
 	return a.call(ctx, http.MethodPost, endpoint, endpoint, nil, nil)

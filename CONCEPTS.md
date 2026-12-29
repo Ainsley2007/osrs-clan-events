@@ -101,11 +101,11 @@ A separate PB Category for an alternate ruleset of the same activity (for exampl
 _Avoid_: Shared leaderboard lane, mode flag on one category
 
 **Proof Queue**:
-The moderation stream of Pending Submissions shown in the `#submissions` channel. An approved submission stays there as one line.
+The moderation stream of Pending Submissions and Drop Splits shown in the `#submissions` channel. An approved one stays there as one line.
 _Avoid_: Leaderboard feed, audit log
 
 **PB Moderation Reaction**:
-An admin ✅ or ❌ reaction on a Pending Submission proof post in the Proof Queue; reactions elsewhere are ignored.
+An admin ✅ or ❌ reaction on the post of a Pending Submission or a Drop Split in the Proof Queue; reactions elsewhere are ignored. Admins may review their own.
 _Avoid_: General emoji use, leaderboard reactions
 
 **Unavailable Submission Proof**:
@@ -183,8 +183,16 @@ Selection bias that lowers the chance a metric is picked again when it appears o
 _Avoid_: Ban list, guaranteed rotation, PB tie logic
 
 **Point Payout**:
-One stored amount of points for one member, with its source, reason and Quarter: a weekly minimum, a weekly top 3 place, a Quarter Bonus or an admin correction. A member's total and the Quarter leaderboard are sums of Point Payouts.
+One stored amount of points for one member, with its source, reason and Quarter: a weekly minimum, a weekly top 3 place, a PB, a Drop Split, a Quarter Bonus or an admin correction. A member's total and the Quarter leaderboard are sums of Point Payouts.
 _Avoid_: Points per KC, points per XP, score
+
+**Drop Split**:
+A drop whose value a member shared with 1 to 9 clan members, sent in with `/submit-split`. An approved one pays points to everyone who shared it and is signed up.
+_Avoid_: Loot, PB Submission, share
+
+**Proof Limit**:
+The most points that a member gets for PBs and Drop Splits together in one Quarter. Other Point Payouts do not count for it.
+_Avoid_: Cap on points, quota
 
 **Quarter**:
 The season of the points leaderboard, from the first Sunday of January, April, July or October 00:00 UTC to the next one. A week belongs to the Quarter in which it starts, even if it is paid later.

@@ -80,6 +80,9 @@ func (m *mockPBStore) CreatePBSubmission(context.Context, *database.PBSubmission
 func (m *mockPBStore) UpdatePBSubmissionProofMessageID(context.Context, int64, string, time.Time) error {
 	return fmt.Errorf("not implemented")
 }
+func (m *mockPBStore) PBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
+	return nil, fmt.Errorf("not implemented")
+}
 func (m *mockPBStore) PendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
 	return nil, fmt.Errorf("not implemented")
 }
@@ -92,8 +95,11 @@ func (m *mockPBStore) RejectPBSubmission(context.Context, int64, string, time.Ti
 func (m *mockPBStore) UpsertPBRecordIfBetter(context.Context, *database.PBRecord) (bool, error) {
 	return false, fmt.Errorf("not implemented")
 }
-func (m *mockPBStore) ApprovePBSubmissionWithRecord(context.Context, int64, string, time.Time, *database.PBRecord) error {
-	return fmt.Errorf("not implemented")
+func (m *mockPBStore) ApprovePBSubmissionWithRecord(context.Context, int64, string, time.Time, *database.PBRecord, func([]*database.PBRecord) *database.Award) (*database.AwardResult, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+func (m *mockPBStore) PaidForProof(context.Context, string, database.PointSource, int64, []database.ProofMember) ([]database.MemberAward, error) {
+	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockPBStore) UpdatePBSubmissionProofURL(context.Context, int64, string, time.Time) error {
 	return fmt.Errorf("not implemented")
@@ -118,62 +124,6 @@ func (m *mockPBStore) ListPBGroupBundleMessagesByGuild(context.Context, string) 
 }
 func (m *mockPBStore) DeletePBGroupBundleMessagesByGuild(context.Context, string) error {
 	return nil
-}
-
-type mockModerationGateStore struct {
-	mockPBStore
-	guild      *database.Guild
-	pending    *database.PBSubmission
-	pendingErr error
-}
-
-func (m *mockModerationGateStore) Guild(context.Context, string) (*database.Guild, error) {
-	return m.guild, nil
-}
-
-func (m *mockModerationGateStore) PendingPBSubmissionByProofMessageID(context.Context, string, string) (*database.PBSubmission, error) {
-	if m.pendingErr != nil {
-		return nil, m.pendingErr
-	}
-	if m.pending == nil {
-		return nil, fmt.Errorf("pb submission not found")
-	}
-	return m.pending, nil
-}
-
-func TestPendingProofSubmissionForReaction_RequiresProofQueueAndPendingRow(t *testing.T) {
-	pending := &database.PBSubmission{ID: 1, GuildID: "g1"}
-	proofsChannel := "proofs-ch"
-
-	t.Run("wrong_channel", func(t *testing.T) {
-		service := &Service{store: &mockModerationGateStore{
-			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
-			pending: pending,
-		}}
-		if _, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", "other-ch", "msg-1"); ok {
-			t.Error("PendingProofSubmissionForReaction(other channel) ok = true, want false")
-		}
-	})
-
-	t.Run("no_pending_submission", func(t *testing.T) {
-		service := &Service{store: &mockModerationGateStore{
-			guild: &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
-		}}
-		if _, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", proofsChannel, "msg-1"); ok {
-			t.Error("PendingProofSubmissionForReaction(no pending submission) ok = true, want false")
-		}
-	})
-
-	t.Run("proof_queue_pending_submission", func(t *testing.T) {
-		service := &Service{store: &mockModerationGateStore{
-			guild:   &database.Guild{GuildID: "g1", PBProofsChannelID: proofsChannel},
-			pending: pending,
-		}}
-		got, ok := service.PendingProofSubmissionForReaction(t.Context(), "g1", proofsChannel, "msg-1")
-		if !ok || got == nil || got.ID != 1 {
-			t.Errorf("PendingProofSubmissionForReaction() = %v, %v; want submission 1, true", got, ok)
-		}
-	})
 }
 
 type submitPBMockStore struct {
@@ -278,8 +228,8 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 type mockProofStore struct {
 	persistURL string
 	persistErr error
-	persisted  []int64
-	deleted    []int64
+	persisted  []string
+	deleted    []string
 }
 
 const mockProofBaseURL = "https://proof.example/"
@@ -288,19 +238,19 @@ func (m *mockProofStore) Owns(proofURL string) bool {
 	return strings.HasPrefix(proofURL, mockProofBaseURL)
 }
 
-func (m *mockProofStore) PersistFromURL(_ context.Context, submissionID int64, _ string) (string, error) {
-	m.persisted = append(m.persisted, submissionID)
+func (m *mockProofStore) PersistFromURL(_ context.Context, name, _ string) (string, error) {
+	m.persisted = append(m.persisted, name)
 	if m.persistErr != nil {
 		return "", m.persistErr
 	}
 	if m.persistURL != "" {
 		return m.persistURL, nil
 	}
-	return fmt.Sprintf("https://proof.example/%d.png", submissionID), nil
+	return mockProofBaseURL + name + ".png", nil
 }
 
-func (m *mockProofStore) DeleteBySubmissionID(_ context.Context, submissionID int64) error {
-	m.deleted = append(m.deleted, submissionID)
+func (m *mockProofStore) Delete(_ context.Context, name string) error {
+	m.deleted = append(m.deleted, name)
 	return nil
 }
 
@@ -316,14 +266,14 @@ type approvalMockStore struct {
 	rejected     bool
 }
 
-func (m *approvalMockStore) ApprovePBSubmissionWithRecord(_ context.Context, _ int64, _ string, _ time.Time, record *database.PBRecord) error {
+func (m *approvalMockStore) ApprovePBSubmissionWithRecord(_ context.Context, _ int64, _ string, _ time.Time, record *database.PBRecord, _ func([]*database.PBRecord) *database.Award) (*database.AwardResult, error) {
 	m.upsertCalled = true
 	m.upsertRecord = record
 	if m.approveErr != nil {
-		return m.approveErr
+		return nil, m.approveErr
 	}
 	m.approved = true
-	return nil
+	return &database.AwardResult{}, nil
 }
 
 func (m *approvalMockStore) UpdatePBSubmissionProofURL(_ context.Context, id int64, proofURL string, _ time.Time) error {
@@ -403,7 +353,7 @@ func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
 	if result.Submission.ProofURL != "https://proof.example/42.png" {
 		t.Errorf("HandleApproval().Submission.ProofURL = %q, want the durable URL %q", result.Submission.ProofURL, "https://proof.example/42.png")
 	}
-	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != 7 {
+	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != "7" {
 		t.Errorf("HandleApproval() deleted proofs %v, want [7] (the superseded record)", proofStore.deleted)
 	}
 }

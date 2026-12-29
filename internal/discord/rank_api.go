@@ -51,17 +51,9 @@ func (a api) changeMemberRole(ctx context.Context, method, guildID, userID, role
 	return a.call(ctx, method, discordgo.EndpointGuildMemberRole(guildID, userID, roleID), rankBucket(discordgo.EndpointGuildMemberRole(guildID, "", "")), nil, nil)
 }
 
-// sendOnce posts a message with files that pings nobody. If Discord already has a
-// message with the same nonce from the last minutes, it does not make another.
+// sendOnce is sendWithNonce for the ranks.
 func (a api) sendOnce(ctx context.Context, channelID, nonce string, message *discordgo.MessageSend) error {
-	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
-	body := struct {
-		*discordgo.MessageSend
-		Nonce        string `json:"nonce"`
-		EnforceNonce bool   `json:"enforce_nonce"`
-	}{message, nonce, true}
-	endpoint := discordgo.EndpointChannelMessages(channelID)
-	return a.callWithFiles(ctx, http.MethodPost, endpoint, rankBucket(endpoint), body, message.Files, nil)
+	return a.sendWithNonce(ctx, channelID, rankBucket(discordgo.EndpointChannelMessages(channelID)), nonce, message)
 }
 
 // rankMessagesAfter returns up to 100 messages that directly follow messageID.

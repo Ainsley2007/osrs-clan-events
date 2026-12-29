@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 
+	"osrs-events/internal/database"
+
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -40,7 +42,7 @@ func guildMemberDisplayName(member *discordgo.Member) string {
 	return "Unknown"
 }
 
-func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw string) ([]string, error) {
+func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw string) ([]database.ProofMember, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
@@ -55,7 +57,7 @@ func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw st
 	}
 
 	seen := map[string]struct{}{submitterID: {}}
-	names := make([]string, 0, len(ids))
+	teammates := make([]database.ProofMember, 0, len(ids))
 	for _, id := range ids {
 		if _, dup := seen[id]; dup {
 			return nil, fmt.Errorf("duplicate teammate mention")
@@ -66,7 +68,7 @@ func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw st
 		if err != nil {
 			return nil, fmt.Errorf("teammate <@%s> is not a member of this server", id)
 		}
-		names = append(names, guildMemberDisplayName(member))
+		teammates = append(teammates, database.ProofMember{DiscordUserID: id, DisplayName: guildMemberDisplayName(member)})
 	}
-	return names, nil
+	return teammates, nil
 }
