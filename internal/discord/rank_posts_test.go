@@ -222,6 +222,9 @@ func TestAddPointsShowsTheRankRightAway(t *testing.T) {
 				order = append(order, "answer")
 			case strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/"):
 				order = append(order, "post")
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/logs/messages"):
+				time.Sleep(time.Second)
+				order = append(order, "line")
 			case r.Method == http.MethodPut:
 				order = append(order, "role")
 			}
@@ -237,7 +240,7 @@ func TestAddPointsShowsTheRankRightAway(t *testing.T) {
 		waitSeconds()
 		b.wantRankPosts(t, userUp, userDown)
 		b.wantRoles(t, "user: Sapphire")
-		if want := []string{"answer", "post", "role", "answer", "post", "role"}; !slices.Equal(order, want) {
+		if want := []string{"answer", "line", "post", "role", "answer", "line", "post", "role"}; !slices.Equal(order, want) {
 			t.Errorf("order = %q, want %q", order, want)
 		}
 
@@ -245,6 +248,59 @@ func TestAddPointsShowsTheRankRightAway(t *testing.T) {
 		b.restart(t)
 		b.wantRankPosts(t, userUp, userDown)
 	})
+}
+
+// Neither slow boards nor a refused line about the points holds up the post.
+func TestAddPointsPostsTheRankDespiteOtherTrouble(t *testing.T) {
+	isLine := func(r *http.Request) bool {
+		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/logs/messages")
+	}
+	isBoard := func(r *http.Request) bool {
+		return r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/messages/")
+	}
+	for _, tt := range []struct {
+		name    string
+		trouble func(r *http.Request) bool
+		takes   time.Duration
+	}{
+		{"boards slow", isBoard, 8 * time.Second},
+		{"boards refused", isBoard, 0},
+		{"line refused", isLine, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runWithBoards(t, func(t *testing.T, b *devBot) {
+				b.mustInitialize(t)
+				b.command("owner", "start")
+				b.startOfMinute(t)
+				var posted time.Time
+				troubles := 0
+				b.discord.mu.Lock()
+				b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+					if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+						posted = time.Now()
+						return nil, nil
+					}
+					if !tt.trouble(r) {
+						return nil, nil
+					}
+					troubles++
+					time.Sleep(tt.takes)
+					return fakeReply(r, http.StatusForbidden, missingPermissions, nil), nil
+				}
+				b.discord.mu.Unlock()
+				began := time.Now()
+				b.addPoints("user", 13_000)
+				waitSeconds()
+				if troubles == 0 {
+					t.Fatal("no request had trouble, so this test shows nothing")
+				}
+				b.wantRankPosts(t, userUp)
+				if took := posted.Sub(began); took > 3*time.Second {
+					t.Errorf("the post came after %v", took)
+				}
+			})
+		})
+	}
 }
 
 func TestAddPointsWithoutAnotherRankAsksDiscordNothing(t *testing.T) {

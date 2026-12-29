@@ -74,14 +74,13 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s points to <@%s>.", formatPoints(int64(amount)), targetUserID))
+	logMsg := fmt.Sprintf("➕ <@%s> added %s points to <@%s>.", actor.ID, formatPoints(int64(amount)), targetUserID)
+	b.logAction(ctx, i.GuildID, logMsg)
 	if rankChanged {
-		b.ranks.publishSoon()
+		b.ranks.publishSoon() // after the line about the points, which is the reason for the post
 	}
 
 	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
-
-	logMsg := fmt.Sprintf("➕ <@%s> added %s points to <@%s>.", actor.ID, formatPoints(int64(amount)), targetUserID)
-	b.logAction(ctx, i.GuildID, logMsg)
 }
 
 func formatPoints(n int64) string {
