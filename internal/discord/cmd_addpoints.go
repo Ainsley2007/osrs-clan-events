@@ -63,7 +63,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 
 	ctx, cancel := cmdContext()
 	defer cancel()
-	err := b.pointsService.AddCorrection(ctx, i.GuildID, targetUserID, actor.ID, amount)
+	rankChanged, err := b.pointsService.AddCorrection(ctx, i.GuildID, targetUserID, actor.ID, amount)
 	if err != nil {
 		if errors.Is(err, competition.ErrParticipantNotFound) {
 			respondError(s, i.Interaction, errors.New("that user is not a participant in this server"))
@@ -74,6 +74,9 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s points to <@%s>.", formatPoints(int64(amount)), targetUserID))
+	if rankChanged {
+		b.ranks.publishSoon()
+	}
 
 	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
 

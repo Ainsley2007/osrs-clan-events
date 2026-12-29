@@ -85,8 +85,8 @@ func TestRankUpPost(t *testing.T) {
 		b.wantRankPosts(t, ruby, lower)
 
 		// Up and down again within a minute is not a change.
-		b.addPoints("user", 500_000)
-		b.addPoints("user", -500_000)
+		b.pay(t, "user", 500_000)
+		b.pay(t, "user", -500_000)
 		letSchedulerRun()
 		b.command("user", "exit")
 		letSchedulerRun()
@@ -187,6 +187,211 @@ func TestClickOnAPostThatTheBotDoesNotKnow(t *testing.T) {
 		time.Sleep(20 * time.Minute)
 		synctest.Wait()
 		b.wantRankPosts(t, emeraldPost("user", "Zezima"))
+	})
+}
+
+// startOfMinute waits until the round of this minute is over.
+func (b *devBot) startOfMinute(t *testing.T) {
+	t.Helper()
+	letSchedulerRun()
+	b.skipRanksLine(t)
+	b.discord.takeAdminLog()
+	b.discord.takeRoleChanges()
+}
+
+// waitSeconds is too short for the round of the next minute.
+func waitSeconds() {
+	time.Sleep(5 * time.Second)
+	synctest.Wait()
+}
+
+const (
+	userUp   = "⬆️ New rank: Emerald\n<@user> went from Sapphire to **Emerald**.\n**In the game:** give `Zezima` the rank Emerald."
+	userDown = "⬇️ Rank taken back: Sapphire\n<@user> went from Emerald back to **Sapphire**.\n**In the game:** give `Zezima` the rank Sapphire."
+)
+
+func TestAddPointsShowsTheRankRightAway(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.startOfMinute(t)
+		var order []string
+		b.discord.mu.Lock()
+		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+			switch {
+			case strings.Contains(r.URL.Path, "/interactions/"):
+				time.Sleep(time.Second) // Discord is slow with the answer
+				order = append(order, "answer")
+			case strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/"):
+				order = append(order, "post")
+			case r.Method == http.MethodPut:
+				order = append(order, "role")
+			}
+			return nil, nil
+		}
+		b.discord.mu.Unlock()
+
+		b.addPoints("user", 13_000)
+		waitSeconds()
+		b.wantRankPosts(t, userUp)
+		b.wantRoles(t, "user: Emerald")
+		b.addPoints("user", -13_000)
+		waitSeconds()
+		b.wantRankPosts(t, userUp, userDown)
+		b.wantRoles(t, "user: Sapphire")
+		if want := []string{"answer", "post", "role", "answer", "post", "role"}; !slices.Equal(order, want) {
+			t.Errorf("order = %q, want %q", order, want)
+		}
+
+		letSchedulerRun()
+		b.restart(t)
+		b.wantRankPosts(t, userUp, userDown)
+	})
+}
+
+func TestAddPointsWithoutAnotherRankAsksDiscordNothing(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.startOfMinute(t)
+		requests := 0
+		b.discord.mu.Lock()
+		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/guilds/g1") || strings.Contains(r.URL.Path, "/roles") || strings.Contains(r.URL.Path, "/members/") {
+				requests++
+			}
+			return nil, nil
+		}
+		b.discord.mu.Unlock()
+		b.addPoints("user", 100)
+		b.addPoints("user", -100)
+		letSchedulerRun()
+		b.wantRankPosts(t)
+		if requests != 2 { // each command looks up whether the user is an admin
+			t.Errorf("%d requests, want none for the ranks", requests-2)
+		}
+	})
+}
+
+func TestAddPointsTwiceInARow(t *testing.T) {
+	const emeraldToRuby = "⬆️ New rank: Ruby\n<@user> went from Emerald to **Ruby**.\n**In the game:** give `Zezima` the rank Ruby."
+	const sapphireToRuby = "⬆️ New rank: Ruby\n<@user> went from Sapphire to **Ruby**.\n**In the game:** give `Zezima` the rank Ruby."
+	for _, tt := range []struct {
+		name          string
+		first, second int
+		want          [][]string // one of these
+		role          string
+	}{
+		{"up and up", 13_000, 30_000, [][]string{{userUp, emeraldToRuby}, {sapphireToRuby}}, "Ruby"},
+		{"up and down", 13_000, -13_000, [][]string{{userUp, userDown}, nil}, "Sapphire"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runDevBot(t, func(t *testing.T, b *devBot) {
+				b.startOfMinute(t)
+				b.addPoints("user", tt.first)
+				b.addPoints("user", tt.second)
+				waitSeconds()
+				check := func(when string) {
+					t.Helper()
+					var got []string
+					for _, post := range b.discord.rankPosts(t) {
+						got = append(got, post.embeds[0].Title+"\n"+post.embeds[0].Description)
+					}
+					if !slices.ContainsFunc(tt.want, func(want []string) bool { return slices.Equal(got, want) }) {
+						t.Errorf("%s: posts = %q, want one of %q", when, got, tt.want)
+					}
+					b.wantRoles(t, "user: "+tt.role)
+				}
+				check("within seconds")
+				letSchedulerRun()
+				check("a minute later")
+			})
+		})
+	}
+}
+
+// slowRankPosts lets every rank-up post take some seconds. It returns how many
+// began, and the most that were on their way at the same time.
+func (b *devBot) slowRankPosts(takes time.Duration) (began, most *int) {
+	began, most = new(int), new(int)
+	busy := 0
+	b.discord.mu.Lock()
+	defer b.discord.mu.Unlock()
+	b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+		if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+			return nil, nil
+		}
+		*began++
+		busy++
+		defer func() { busy-- }()
+		*most = max(*most, busy)
+		select {
+		case <-time.After(takes):
+			return nil, nil
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+	}
+	return began, most
+}
+
+func TestAddPointsWhileARoundRuns(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.member(t, "other", 0)
+		b.startOfMinute(t)
+		began, most := b.slowRankPosts(6 * time.Second)
+		b.addPoints("other", 13_000)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if *began != 1 {
+			t.Fatalf("%d posts began, want the round of the first command to run", *began)
+		}
+		b.addPoints("user", 13_000)
+		time.Sleep(15 * time.Second) // the rest of both rounds
+		synctest.Wait()
+		b.wantRankPosts(t, emeraldPost("other", "Acc other"), userUp)
+		b.wantRoles(t, "other: Emerald", "user: Emerald")
+		letSchedulerRun()
+		b.wantRankPosts(t, emeraldPost("other", "Acc other"), userUp)
+		if *most != 1 {
+			t.Errorf("%d posts at the same time, want one round at a time", *most)
+		}
+	})
+}
+
+// The change comes while the bot sends the post about the one before.
+func TestAddPointsWhileThatMemberIsPosted(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.startOfMinute(t)
+		b.slowRankPosts(4 * time.Second)
+		b.addPoints("user", 13_000)
+		time.Sleep(time.Second)
+		b.addPoints("user", -13_000)
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		b.wantRankPosts(t, userUp, userDown)
+		b.wantRoles(t, "user: Sapphire")
+	})
+}
+
+func TestStopDuringTheRoundOfAddPoints(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.startOfMinute(t)
+		began, _ := b.slowRankPosts(8 * time.Second)
+		b.addPoints("user", 13_000)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if *began != 1 {
+			t.Fatalf("%d posts began, want 1", *began)
+		}
+		stopping := time.Now()
+		b.stop()
+		if took := time.Since(stopping); took > time.Second {
+			t.Errorf("the bot took %v to stop", took)
+		}
+		b.discord.mu.Lock()
+		b.discord.intercept = nil
+		b.discord.mu.Unlock()
+		b.start(t)
+		letSchedulerRun()
+		b.wantRankPosts(t, userUp)
+		b.wantRoles(t, "user: Emerald")
 	})
 }
 

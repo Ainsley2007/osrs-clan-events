@@ -35,6 +35,7 @@ type rankKeeper struct {
 	store    rankStore
 	api      api
 	problems *problemLog
+	due      chan struct{} // see Due
 
 	mu    sync.Mutex
 	tasks map[string]*rankTasks // by guild
@@ -66,7 +67,7 @@ type rankStore interface {
 }
 
 func newRankKeeper(store rankStore, api api, problems *problemLog) *rankKeeper {
-	return &rankKeeper{store: store, api: api, problems: problems, tasks: make(map[string]*rankTasks)}
+	return &rankKeeper{store: store, api: api, problems: problems, due: make(chan struct{}, 1), tasks: make(map[string]*rankTasks)}
 }
 
 // Settle gives every member the rank of their points, without asking Discord.
@@ -83,6 +84,17 @@ func (k *rankKeeper) CheckAll(guildID string) {
 // checkMember makes the next Publish compare the roles of one member with Discord.
 func (k *rankKeeper) checkMember(guildID, userID string) {
 	k.change(guildID, func(tasks *rankTasks) { tasks.members[userID] = true })
+}
+
+// Due receives when the next Publish must not wait for the next minute.
+func (k *rankKeeper) Due() <-chan struct{} { return k.due }
+
+// publishSoon asks for a Publish right now, or right after the one that runs.
+func (k *rankKeeper) publishSoon() {
+	select {
+	case k.due <- struct{}{}:
+	default: // the next one has not begun yet
+	}
 }
 
 func (k *rankKeeper) change(guildID string, change func(tasks *rankTasks)) {

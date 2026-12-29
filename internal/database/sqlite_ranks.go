@@ -59,29 +59,37 @@ func (s *SQLiteStore) settleRanks(ctx context.Context, rankOf func(points int) i
 	return tx.Commit()
 }
 
-// SaveCorrection stores the correction of an admin. If it takes so many points
-// that they are for a lower rank, the member gets that rank.
-func (s *SQLiteStore) SaveCorrection(ctx context.Context, p *PointPayout, rankOf func(points int) int) error {
+// SaveCorrection stores the correction of an admin, and gives the member the
+// rank of their new total. That is only a lower one if the correction takes so
+// many points that they are for a lower rank.
+func (s *SQLiteStore) SaveCorrection(ctx context.Context, p *PointPayout, rankOf func(points int) int) (rankChanged bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	if err := insertPointPayout(ctx, tx, p); err != nil {
-		return err
+		return false, err
 	}
 	var total int
 	if err := tx.QueryRowContext(ctx, `SELECT SUM(amount) FROM point_payouts WHERE guild_id = ? AND discord_user_id = ?`,
 		p.GuildID, p.DiscordUserID).Scan(&total); err != nil {
-		return err
+		return false, err
 	}
-	if rank := rankOf(total); rank < rankOf(total-p.Amount) {
-		if _, err := tx.ExecContext(ctx, `UPDATE member_ranks SET rank = ?1 WHERE guild_id = ?2 AND discord_user_id = ?3 AND rank > ?1`,
-			rank, p.GuildID, p.DiscordUserID); err != nil {
-			return fmt.Errorf("lower the rank of %s: %w", p.DiscordUserID, err)
-		}
+	rank := rankOf(total)
+	mayLower := rank < rankOf(total-p.Amount)
+	res, err := tx.ExecContext(ctx, `
+		UPDATE member_ranks SET rank = ?1
+		WHERE guild_id = ?2 AND discord_user_id = ?3 AND (rank < ?1 OR rank > ?1 AND ?4)`,
+		rank, p.GuildID, p.DiscordUserID, mayLower)
+	if err != nil {
+		return false, fmt.Errorf("change the rank of %s: %w", p.DiscordUserID, err)
 	}
-	return tx.Commit()
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return changed > 0, tx.Commit()
 }
 
 const memberRankQuery = `

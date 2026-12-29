@@ -68,6 +68,8 @@ type Ranks interface {
 	Settle(ctx context.Context) error
 	// CheckAll makes the next Publish compare all members of a guild with Discord.
 	CheckAll(guildID string)
+	// Due receives when a rank changed that Publish must show right away.
+	Due() <-chan struct{}
 	// Publish shows the ranks on Discord. It can take minutes.
 	Publish(ctx context.Context)
 }

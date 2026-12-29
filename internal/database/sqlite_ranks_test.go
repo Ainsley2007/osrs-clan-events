@@ -23,10 +23,14 @@ func TestRanksNeverDropExceptByACorrection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	correct := func(amount, pointsPerRank int) {
+	correct := func(amount, pointsPerRank int, wantChanged bool) {
 		t.Helper()
-		if err := store.SaveCorrection(ctx, &PointPayout{GuildID: "g1", DiscordUserID: "u1", Source: PointSourceCorrection, Amount: amount}, rankPer(pointsPerRank)); err != nil {
+		changed, err := store.SaveCorrection(ctx, &PointPayout{GuildID: "g1", DiscordUserID: "u1", Source: PointSourceCorrection, Amount: amount}, rankPer(pointsPerRank))
+		if err != nil {
 			t.Fatal(err)
+		}
+		if changed != wantChanged {
+			t.Errorf("SaveCorrection(%d) = %v, want %v", amount, changed, wantChanged)
 		}
 	}
 	want := func(what string, pointsPerRank, rank, told int) {
@@ -48,13 +52,13 @@ func TestRanksNeverDropExceptByACorrection(t *testing.T) {
 	pay(100)
 	want("rank-up", 100, 4, 3)
 	want("ranks twice as expensive", 200, 4, 3)
-	correct(-10, 200)
+	correct(-10, 200, false)
 	want("correction that crosses no border", 200, 4, 3)
-	correct(-200, 200) // 140 points
+	correct(-200, 200, true) // 140 points
 	want("correction over a border", 200, 1, 3)
-	correct(-1000, 200)
+	correct(-1000, 200, false)
 	want("below zero", 200, 1, 3)
-	correct(2000, 200) // 1140 points
+	correct(2000, 200, true) // 1140 points
 	want("back up", 200, 6, 3)
 
 	if err := store.DeleteParticipant(ctx, "u1", "g1"); err != nil {
