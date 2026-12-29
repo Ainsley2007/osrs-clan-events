@@ -40,6 +40,10 @@ func (m *mockHourlyStore) AllActiveEvents(context.Context) ([]*database.Event, e
 func (m *mockHourlyStore) Guild(context.Context, string) (*database.Guild, error) {
 	return nil, nil
 }
+func (m *mockHourlyStore) ListGuildIDs(context.Context) ([]string, error) { return nil, nil }
+func (m *mockHourlyStore) AllEventsByGuildAndType(context.Context, string, database.EventType) ([]*database.Event, error) {
+	return nil, nil
+}
 func (m *mockHourlyStore) DeactivateEvent(context.Context, int64) error {
 	return nil
 }
@@ -103,9 +107,9 @@ func (m *mockHourlyStore) UnresolvedMissingAccountNotificationsByGuild(_ context
 	return unresolved, nil
 }
 
-func TestProcessMissingAccountNotifications_SendsDMOnlyOncePerUnresolvedState(t *testing.T) {
+func TestMissingAccounts_SendsDMOnlyOncePerUnresolvedState(t *testing.T) {
 	store := newMockHourlyStore()
-	s := &Scheduler{store: store, notifier: noopNotifier{}}
+	s := &Scheduler{store: store, notifier: noopDiscord{}}
 	now := time.Now().UTC()
 	result := &competition.UpdateSnapshotsForEventsResult{
 		FailedUpdates: []competition.FailedAccountUpdate{
@@ -119,27 +123,29 @@ func TestProcessMissingAccountNotifications_SendsDMOnlyOncePerUnresolvedState(t 
 		},
 	}
 
-	s.processMissingAccountNotifications(t.Context(), now, result)
-	s.processMissingAccountNotifications(t.Context(), now.Add(time.Hour), result)
+	s.recordMissingAccounts(t.Context(), now, result)
+	s.sendMissingAccountDMs(t.Context())
+	s.recordMissingAccounts(t.Context(), now.Add(time.Hour), result)
+	s.sendMissingAccountDMs(t.Context())
 
 	if store.markDMSentCount != 1 {
-		t.Errorf("processMissingAccountNotifications() twice marked a DM sent %d times, want 1", store.markDMSentCount)
+		t.Errorf("two updates marked a DM sent %d times, want 1", store.markDMSentCount)
 	}
 }
 
 // dmNotifier is a Notifier whose DMs fail with err and are counted.
 type dmNotifier struct {
-	noopNotifier
+	noopDiscord
 	err   error
 	calls int
 }
 
-func (n *dmNotifier) SendAccountNotFoundDM(string, string, string) error {
+func (n *dmNotifier) SendAccountNotFoundDM(context.Context, string, string, string) error {
 	n.calls++
 	return n.err
 }
 
-func TestProcessMissingAccountNotifications_DMFailures(t *testing.T) {
+func TestMissingAccounts_DMFailures(t *testing.T) {
 	tests := []struct {
 		name      string
 		err       error
@@ -161,8 +167,10 @@ func TestProcessMissingAccountNotifications_DMFailures(t *testing.T) {
 				}},
 			}
 
-			s.processMissingAccountNotifications(t.Context(), now, result)
-			s.processMissingAccountNotifications(t.Context(), now.Add(time.Hour), result)
+			s.recordMissingAccounts(t.Context(), now, result)
+			s.sendMissingAccountDMs(t.Context())
+			s.recordMissingAccounts(t.Context(), now.Add(time.Hour), result)
+			s.sendMissingAccountDMs(t.Context())
 
 			if notifier.calls != tt.wantCalls {
 				t.Errorf("SendAccountNotFoundDM called %d times over two runs, want %d", notifier.calls, tt.wantCalls)
@@ -171,12 +179,12 @@ func TestProcessMissingAccountNotifications_DMFailures(t *testing.T) {
 	}
 }
 
-func TestProcessMissingAccountNotifications_ResolvesAfterSuccessfulFetch(t *testing.T) {
+func TestMissingAccounts_ResolvesAfterSuccessfulFetch(t *testing.T) {
 	store := newMockHourlyStore()
-	s := &Scheduler{store: store, notifier: noopNotifier{}}
+	s := &Scheduler{store: store, notifier: noopDiscord{}}
 	now := time.Now().UTC()
 
-	s.processMissingAccountNotifications(t.Context(), now, &competition.UpdateSnapshotsForEventsResult{
+	s.recordMissingAccounts(t.Context(), now, &competition.UpdateSnapshotsForEventsResult{
 		FailedUpdates: []competition.FailedAccountUpdate{
 			{
 				AccountID:     2,
@@ -188,7 +196,7 @@ func TestProcessMissingAccountNotifications_ResolvesAfterSuccessfulFetch(t *test
 		},
 	})
 
-	s.processMissingAccountNotifications(t.Context(), now.Add(time.Hour), &competition.UpdateSnapshotsForEventsResult{
+	s.recordMissingAccounts(t.Context(), now.Add(time.Hour), &competition.UpdateSnapshotsForEventsResult{
 		SuccessfulPairs: []competition.SuccessfulAccountUpdate{
 			{AccountID: 2, GuildID: "g1"},
 		},

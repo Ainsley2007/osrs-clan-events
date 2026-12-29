@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,25 +14,27 @@ import (
 // fakePolls is a Discord where polls are final as soon as votes has their
 // counts, keyed by message ID.
 type fakePolls struct {
-	posted    []string // questions
-	ended     int
-	votes     map[string][]int
-	adminLogs []string
+	posted  []string // questions
+	ended   int
+	votes   map[string][]int
+	removed []string // message IDs
 }
 
 func (f *fakePolls) PostPoll(_ context.Context, _, question string, _ []string, _ int) (string, error) {
 	f.posted = append(f.posted, question)
 	return fmt.Sprintf("poll%d", len(f.posted)), nil
 }
-func (f *fakePolls) FindPoll(context.Context, string, string) (string, error) { return "", nil }
+func (f *fakePolls) FindPoll(context.Context, string, string, []string) (string, error) {
+	return "", nil
+}
 func (f *fakePolls) Poll(_ context.Context, _, messageID string) (*competition.PollState, error) {
 	votes, ok := f.votes[messageID]
 	return &competition.PollState{Final: ok, Votes: votes}, nil
 }
 func (f *fakePolls) EndPoll(context.Context, string, string) error { f.ended++; return nil }
-func (f *fakePolls) SendAdminLog(_ context.Context, _, message string) error {
-	f.adminLogs = append(f.adminLogs, message)
-	return nil
+func (f *fakePolls) RemovePoll(_ context.Context, _, messageID string) (bool, error) {
+	f.removed = append(f.removed, messageID)
+	return true, nil
 }
 
 // lastSunday returns the most recent Sunday 00:00 UTC.
@@ -44,7 +47,7 @@ func lastSunday() time.Time {
 func newVoteE2E(t *testing.T, start, openedAt time.Time) *e2e {
 	t.Helper()
 	e, acc := newE2E(t, fakeHiscores{"Active": 170}, "Active")
-	if err := e.store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", BOTWChannelID: "botw"}); err != nil {
+	if err := e.store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", EventsChannelID: "events"}); err != nil {
 		t.Fatalf("SaveGuild: %v", err)
 	}
 	old := e.createEvent(t, start, lastSunday())
@@ -87,6 +90,7 @@ func TestRolloverUsesPollResultOnce(t *testing.T) {
 	if scores["vorkath"] != 4 { // 3 votes + 1 member over the minimum
 		t.Errorf("Vorkath score = %d, want 4", scores["vorkath"])
 	}
+	e.s.publishChanges(t.Context())
 	if n := len(e.discord.rolloverLogs); n != 1 {
 		t.Errorf("rollover logs = %d, want 1", n)
 	}
@@ -104,6 +108,7 @@ func TestRolloverWithUnreadablePollDrawsAtRandom(t *testing.T) {
 	if e.polls.ended == 0 {
 		t.Error("the poll was not ended at its closing time")
 	}
+	e.s.publishChanges(t.Context())
 	if got, want := e.discord.rolloverLogs[0].next[0].PickNote, "the poll results were not available in time"; got != want {
 		t.Errorf("admin note = %q, want %q", got, want)
 	}
@@ -156,11 +161,42 @@ func (c fakeClock) NewTicker(time.Duration) Ticker { return c }
 func (c fakeClock) C() <-chan time.Time            { return c.ticks }
 func (c fakeClock) Stop()                          {}
 
+func TestUsedPollIsRemovedAfterTheWeekChange(t *testing.T) {
+	sunday := lastSunday()
+	e := newVoteE2E(t, sunday.AddDate(0, 0, -7), sunday.Add(-48*time.Hour))
+	e.polls.votes["poll1"] = []int{3, 1}
+
+	e.votes.ClosePolls(t.Context(), sunday, 0)
+	e.votes.RemoveUsedPolls(t.Context(), sunday)
+	if len(e.polls.removed) != 0 {
+		t.Fatalf("removed %q before the week change used the result", e.polls.removed)
+	}
+	e.s.processEventCompletions(t.Context())
+	e.s.processPolls(t.Context())
+	e.s.processPolls(t.Context())
+	if len(e.polls.removed) != 1 || e.polls.removed[0] != "poll1" {
+		t.Errorf("removed %q, want poll1 once", e.polls.removed)
+	}
+	if got := e.activeBOTW(t).PickedBy; got != database.PickedByRepeat {
+		t.Errorf("picked by %q, want repeat", got)
+	}
+	polls, err := e.store.MetricPolls(t.Context(), "g1", database.EventTypeBOTW)
+	if err != nil {
+		t.Fatalf("MetricPolls: %v", err)
+	}
+	if used := polls[len(polls)-1]; used.RepeatVotes != 3 || used.MysteryVotes != 1 {
+		t.Errorf("stored votes = %+v, want 3 and 1", used)
+	}
+}
+
 type recordingVotes struct{ calls []string }
 
 func (v *recordingVotes) OpenPolls(context.Context, time.Time) { v.calls = append(v.calls, "open") }
 func (v *recordingVotes) ClosePolls(context.Context, time.Time, time.Duration) {
 	v.calls = append(v.calls, "close")
+}
+func (v *recordingVotes) RemoveUsedPolls(context.Context, time.Time) {
+	v.calls = append(v.calls, "remove")
 }
 
 func TestCompletionTickClosesAndOpensPolls(t *testing.T) {
@@ -180,7 +216,7 @@ func TestCompletionTickClosesAndOpensPolls(t *testing.T) {
 	cancel()
 	<-done
 
-	if len(votes.calls) < 2 || votes.calls[0] != "close" || votes.calls[1] != "open" {
-		t.Errorf("poll calls = %q, want close and open on the first tick", votes.calls)
+	if len(votes.calls) < 3 || !slices.Equal(votes.calls[:3], []string{"close", "open", "remove"}) {
+		t.Errorf("poll calls = %q, want close, open and remove on the first tick", votes.calls)
 	}
 }
