@@ -28,6 +28,9 @@ var (
 	quarterTop3 = [3]int{30000, 20000, 10000}
 )
 
+// QuarterPrizes returns the points for the top 3 of a quarter.
+func QuarterPrizes() [3]int { return quarterTop3 }
+
 // quarterMinWeeks is how many weeks a member must have joined for a quarter bonus.
 const quarterMinWeeks = 4
 
@@ -51,6 +54,8 @@ type PointsStore interface {
 	SettleQuarter(ctx context.Context, guildID, quarter string, bonuses []*database.PointPayout, settledAt time.Time) (bool, error)
 	UnsettledQuarters(ctx context.Context) ([]database.GuildQuarter, error)
 	QuarterScores(ctx context.Context, guildID, quarter string) ([]database.QuarterScore, error)
+	QuarterBonuses(ctx context.Context, guildID, quarter string) ([]database.QuarterScore, error)
+	PaidMembers(ctx context.Context, guildID string, source database.PointSource, onceKey string) (int, error)
 }
 
 // PointsService pays points when a week or a quarter ends.
@@ -69,9 +74,9 @@ func NewPointsService(store PointsStore, start time.Time) *PointsService {
 // is not decided yet.
 func (s *PointsService) Start() time.Time { return s.start }
 
-// Started reports whether the first week that pays has started.
-func (s *PointsService) Started() bool {
-	return !s.start.IsZero() && !clock.Now().Before(s.start)
+// Pays reports whether the points have started in the given week.
+func (s *PointsService) Pays(week Week) bool {
+	return !s.start.IsZero() && !week.Start.Before(s.start)
 }
 
 // WeekStatus tells whether an event pays points.
@@ -84,7 +89,17 @@ const (
 	WeekAlreadyPaid            // an earlier event of this type paid this week
 )
 
-// WeekStanding is a member who reached the minimum of an event.
+// WeekResult is how the members do in an event.
+type WeekResult struct {
+	Status        WeekStatus
+	Minimum       int64 // kills or XP
+	MinimumPoints int   // for reaching the minimum; 0 if the event does not pay
+	Reached       []WeekStanding
+	OnTheWay      []WeekStanding // gained something but not the minimum, closest first
+}
+
+// WeekStanding is a member who gained something in an event. Members below the
+// minimum have no place.
 type WeekStanding struct {
 	DiscordUserID string
 	Accounts      []AccountGain
@@ -102,41 +117,51 @@ type AccountGain struct {
 	Gain int64
 }
 
-// WeekStandings returns who reached the event's minimum, highest gain first.
-func (s *PointsService) WeekStandings(ctx context.Context, event *database.Event) ([]WeekStanding, WeekStatus, error) {
+// WeekResult returns how the members do in an event, highest gain first.
+func (s *PointsService) WeekResult(ctx context.Context, event *database.Event) (WeekResult, error) {
 	prize, ok := weekPrizes[event.Type]
 	if !ok {
-		return nil, 0, fmt.Errorf("invalid event type: %s", event.Type)
+		return WeekResult{}, fmt.Errorf("invalid event type: %s", event.Type)
 	}
-	status := WeekPays
-	week := weekStartOf(event.StartTime)
-	if s.start.IsZero() || week.Before(s.start) {
-		status = WeekBeforeStart
+	result := WeekResult{Status: WeekPays, Minimum: minimumOf(event)}
+	week := WeekOf(event.StartTime)
+	if !s.Pays(week) {
+		result.Status = WeekBeforeStart
 	} else {
-		paid, err := s.store.HasPointPayout(ctx, event.GuildID, prize.minimumSource, weekKey(week))
+		paid, err := s.store.HasPointPayout(ctx, event.GuildID, prize.minimumSource, weekKey(week.Start))
 		if err != nil {
-			return nil, 0, fmt.Errorf("check earlier payouts: %w", err)
+			return WeekResult{}, fmt.Errorf("check earlier payouts: %w", err)
 		}
 		if paid {
-			status = WeekAlreadyPaid
+			result.Status = WeekAlreadyPaid
 		}
 	}
 
 	snapshots, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
 	if err != nil {
-		return nil, 0, fmt.Errorf("get snapshots with accounts: %w", err)
+		return WeekResult{}, fmt.Errorf("get snapshots with accounts: %w", err)
 	}
-	standings := rankWeek(event, snapshots)
-	if status == WeekPays {
-		for i := range standings {
-			standings[i].minimum = prize.minimum
-			standings[i].top3 = top3Points(prize.top3, standings[i].Place)
+	result.Reached, result.OnTheWay = rankWeek(result.Minimum, snapshots)
+	if result.Status == WeekPays {
+		result.MinimumPoints = prize.minimum
+		for i := range result.Reached {
+			result.Reached[i].minimum = prize.minimum
+			result.Reached[i].top3 = top3Points(prize.top3, result.Reached[i].Place)
 		}
 	}
-	return standings, status, nil
+	return result, nil
 }
 
-func rankWeek(event *database.Event, snapshots []*database.SnapshotWithAccount) []WeekStanding {
+func minimumOf(event *database.Event) int64 {
+	if event.Type == database.EventTypeBOTW {
+		return int64(event.ThresholdKC)
+	}
+	return int64(event.XPThreshold)
+}
+
+// rankWeek splits the members who gained something into those who reached the
+// minimum and those who did not.
+func rankWeek(minimum int64, snapshots []*database.SnapshotWithAccount) (reached, onTheWay []WeekStanding) {
 	members := make(map[string]*WeekStanding)
 	for _, swa := range snapshots {
 		id := swa.Account.DiscordUserID
@@ -148,26 +173,27 @@ func rankWeek(event *database.Event, snapshots []*database.SnapshotWithAccount) 
 		members[id].Gain += gain
 	}
 
-	minimum := int64(event.XPThreshold)
-	if event.Type == database.EventTypeBOTW {
-		minimum = int64(event.ThresholdKC)
-	}
 	var standings []WeekStanding
 	for _, member := range members {
-		if member.Gain > 0 && member.Gain >= minimum {
+		if member.Gain > 0 {
 			standings = append(standings, *member)
 		}
 	}
 	slices.SortFunc(standings, func(a, b WeekStanding) int {
 		return cmp.Or(cmp.Compare(b.Gain, a.Gain), cmp.Compare(a.DiscordUserID, b.DiscordUserID))
 	})
-	for i := range standings {
-		standings[i].Place = i + 1
-		if i > 0 && standings[i].Gain == standings[i-1].Gain {
-			standings[i].Place = standings[i-1].Place
+	below := slices.IndexFunc(standings, func(m WeekStanding) bool { return m.Gain < minimum })
+	if below < 0 {
+		below = len(standings)
+	}
+	reached, onTheWay = standings[:below], standings[below:]
+	for i := range reached {
+		reached[i].Place = i + 1
+		if i > 0 && reached[i].Gain == reached[i-1].Gain {
+			reached[i].Place = reached[i-1].Place
 		}
 	}
-	return standings
+	return reached, onTheWay
 }
 
 func top3Points(top3 [3]int, place int) int {
@@ -207,25 +233,25 @@ func (p WeekPayout) String() string {
 // PayWeek pays the points of an event that ends. Calling it again for the same
 // week and event type pays nothing.
 func (s *PointsService) PayWeek(ctx context.Context, event *database.Event) (WeekPayout, error) {
-	standings, status, err := s.WeekStandings(ctx, event)
+	standings, err := s.WeekResult(ctx, event)
 	if err != nil {
 		return WeekPayout{}, err
 	}
-	result := WeekPayout{Status: status, Start: s.start}
-	if status != WeekPays {
+	result := WeekPayout{Status: standings.Status, Start: s.start}
+	if result.Status != WeekPays {
 		return result, nil
 	}
 	prize := weekPrizes[event.Type]
-	week := weekStartOf(event.StartTime)
+	weekStart := weekStartOf(event.StartTime)
 	var payouts []*database.PointPayout
-	for _, member := range standings {
+	for _, member := range standings.Reached {
 		payout := database.PointPayout{
 			GuildID:       event.GuildID,
 			DiscordUserID: member.DiscordUserID,
 			Source:        prize.minimumSource,
 			Amount:        member.minimum,
-			Quarter:       QuarterOf(week).String(),
-			OnceKey:       weekKey(week),
+			Quarter:       QuarterOf(weekStart).String(),
+			OnceKey:       weekKey(weekStart),
 			Reason:        event.MetricJSONID + ": reached the minimum",
 			PaidAt:        clock.Now(),
 		}
@@ -237,17 +263,27 @@ func (s *PointsService) PayWeek(ctx context.Context, event *database.Event) (Wee
 			payouts = append(payouts, &top3)
 		}
 	}
-	saved, err := s.store.SavePointPayoutsOnce(ctx, event.GuildID, prize.minimumSource, weekKey(week), payouts)
+	saved, err := s.store.SavePointPayoutsOnce(ctx, event.GuildID, prize.minimumSource, weekKey(weekStart), payouts)
 	if err != nil {
 		return WeekPayout{}, fmt.Errorf("save payouts: %w", err)
 	}
 	if saved {
-		result.Members = len(standings)
+		result.Members = len(standings.Reached)
 	} else {
 		result.Status = WeekAlreadyPaid
 	}
-	log.Printf("[Guild %s] %s week of %s: %s", event.GuildID, event.Type, weekKey(week), result)
+	log.Printf("[Guild %s] %s week of %s: %s", event.GuildID, event.Type, weekKey(weekStart), result)
 	return result, nil
+}
+
+// PaidWeek returns the payout of an event that PayWeek handled before.
+func (s *PointsService) PaidWeek(ctx context.Context, event *database.Event) (WeekPayout, error) {
+	week := WeekOf(event.StartTime)
+	if !s.Pays(week) {
+		return WeekPayout{Status: WeekBeforeStart, Start: s.start}, nil
+	}
+	members, err := s.store.PaidMembers(ctx, event.GuildID, weekPrizes[event.Type].minimumSource, weekKey(week.Start))
+	return WeekPayout{Members: members, Start: s.start}, err
 }
 
 // SettleQuarters pays the bonuses of every quarter that is over and has no
@@ -332,15 +368,25 @@ type QuarterStanding struct {
 	Place         int
 }
 
-// CurrentQuarter returns the leaderboard of the running quarter.
-func (s *PointsService) CurrentQuarter(ctx context.Context, guildID string) (Quarter, []QuarterStanding, error) {
-	quarter := QuarterOf(clock.Now())
+// QuarterStandings returns the leaderboard of a quarter: everyone with points.
+func (s *PointsService) QuarterStandings(ctx context.Context, guildID string, quarter Quarter) ([]QuarterStanding, error) {
 	scores, err := s.store.QuarterScores(ctx, guildID, quarter.String())
 	if err != nil {
-		return quarter, nil, fmt.Errorf("load scores: %w", err)
+		return nil, fmt.Errorf("load scores: %w", err)
 	}
-	scores = slices.DeleteFunc(scores, func(score database.QuarterScore) bool { return score.Points == 0 })
-	return quarter, rankQuarter(scores), nil
+	// An admin correction can bring a score below zero.
+	scores = slices.DeleteFunc(scores, func(score database.QuarterScore) bool { return score.Points <= 0 })
+	return rankQuarter(scores), nil
+}
+
+// QuarterWinners returns the members who got a bonus for a quarter; nobody as
+// long as the bonuses are not paid. Their points are the bonus.
+func (s *PointsService) QuarterWinners(ctx context.Context, guildID string, quarter Quarter) ([]QuarterStanding, error) {
+	bonuses, err := s.store.QuarterBonuses(ctx, guildID, quarter.String())
+	if err != nil {
+		return nil, fmt.Errorf("load bonuses: %w", err)
+	}
+	return rankQuarter(bonuses), nil
 }
 
 // rankQuarter gives places to scores, which are sorted from high to low.

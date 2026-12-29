@@ -1,11 +1,9 @@
 package competition
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log"
-	"os"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -31,15 +29,16 @@ type postedPoll struct {
 
 // fakeBoard is a Discord with polls. Message IDs are the questions.
 type fakeBoard struct {
-	posted    []postedPoll
-	postErr   func(question string) error
-	lostReply bool // the next post succeeds but reports an error
-	states    map[string]*PollState
-	stateErr  error
-	reads     int
-	onEnd     func(messageID string)
-	adminLogs []string
-	logErr    error
+	posted       []postedPoll
+	postErr      func(question string) error
+	lostReply    bool // the next post succeeds but reports an error
+	states       map[string]*PollState
+	stateErr     error
+	reads        int
+	onEnd        func(messageID string)
+	removed      []string // message IDs
+	removeErr    error
+	resultPosted bool // Discord posted the results
 }
 
 func (b *fakeBoard) PostPoll(_ context.Context, channelID, question string, answers []string, hours int) (string, error) {
@@ -56,8 +55,8 @@ func (b *fakeBoard) PostPoll(_ context.Context, channelID, question string, answ
 	return question, nil
 }
 
-func (b *fakeBoard) FindPoll(_ context.Context, _, question string) (string, error) {
-	if slices.ContainsFunc(b.posted, func(p postedPoll) bool { return p.question == question }) {
+func (b *fakeBoard) FindPoll(_ context.Context, _, question string, known []string) (string, error) {
+	if !slices.Contains(known, question) && slices.ContainsFunc(b.posted, func(p postedPoll) bool { return p.question == question }) {
 		return question, nil
 	}
 	return "", nil
@@ -81,13 +80,35 @@ func (b *fakeBoard) EndPoll(_ context.Context, _, messageID string) error {
 	return nil
 }
 
-func (b *fakeBoard) SendAdminLog(_ context.Context, channelID, message string) error {
-	if b.logErr != nil {
-		return b.logErr
+func (b *fakeBoard) RemovePoll(_ context.Context, _, messageID string) (bool, error) {
+	if b.removeErr != nil {
+		return false, b.removeErr
 	}
-	b.adminLogs = append(b.adminLogs, channelID+": "+message)
-	return nil
+	b.removed = append(b.removed, messageID)
+	return b.resultPosted, nil
 }
+
+// fakeProblems records what the admins read, once per problem.
+type fakeProblems struct {
+	open     map[string]bool
+	messages []string
+}
+
+func (p *fakeProblems) Report(_ context.Context, _, problem, message string) {
+	if !p.open[problem] {
+		p.open[problem] = true
+		p.messages = append(p.messages, message)
+	}
+}
+
+func (p *fakeProblems) Solve(_ context.Context, _, problem, message string) {
+	if p.open[problem] {
+		delete(p.open, problem)
+		p.messages = append(p.messages, message)
+	}
+}
+
+func (p *fakeProblems) ReportMissingAccounts(context.Context, string, []string) {}
 
 func votePool(bosses ...string) *fakeOSRSConfigProvider {
 	config := &firebase.OSRSConfig{Skills: []firebase.SkillConfig{{Name: "Attack"}, {Name: "Mining"}, {Name: "Fishing"}}}
@@ -98,11 +119,12 @@ func votePool(bosses ...string) *fakeOSRSConfigProvider {
 }
 
 type voteEnv struct {
-	store  *database.SQLiteStore
-	board  *fakeBoard
-	config *fakeOSRSConfigProvider
-	votes  *VoteService
-	events *EventService
+	store    *database.SQLiteStore
+	board    *fakeBoard
+	problems *fakeProblems
+	config   *fakeOSRSConfigProvider
+	votes    *VoteService
+	events   *EventService
 }
 
 // newVoteEnv sets up guild g1 with this week's boss Vorkath and skill Attack,
@@ -110,10 +132,10 @@ type voteEnv struct {
 func newVoteEnv(t *testing.T) *voteEnv {
 	t.Helper()
 	store := newSQLiteStore(t)
-	if err := store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", BOTWChannelID: "botw"}); err != nil {
+	if err := store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", EventsChannelID: "events"}); err != nil {
 		t.Fatalf("SaveGuild: %v", err)
 	}
-	env := &voteEnv{store: store, board: &fakeBoard{states: map[string]*PollState{}}, config: votePool("Vorkath", "Zulrah", "Hydra", "Kraken")}
+	env := &voteEnv{store: store, board: &fakeBoard{states: map[string]*PollState{}}, problems: &fakeProblems{open: map[string]bool{}}, config: votePool("Vorkath", "Zulrah", "Hydra", "Kraken")}
 	env.restart()
 	env.addEvent(t, database.EventTypeBOTW, "Vorkath", sunday.AddDate(0, 0, -7), true)
 	env.addEvent(t, database.EventTypeSOTW, "Attack", sunday.AddDate(0, 0, -7), true)
@@ -122,7 +144,7 @@ func newVoteEnv(t *testing.T) *voteEnv {
 
 // restart replaces the services, dropping everything kept in memory.
 func (e *voteEnv) restart() {
-	e.votes = NewVoteService(e.store, e.config, e.board)
+	e.votes = NewVoteService(e.store, e.config, e.board, e.problems)
 	e.votes.retryInterval = time.Millisecond
 	e.events = NewEventService(e.store, nil, e.config)
 }
@@ -194,8 +216,8 @@ func TestOpenPollsOnFriday(t *testing.T) {
 	e.votes.OpenPolls(ctx, friday)
 
 	want := []postedPoll{
-		{"botw", "Next Boss of the Week, from Sunday 4 January 2026?", []string{"Crowd favourite: Zulrah", "Run it back: Vorkath", "Mystery pick"}, 48},
-		{"botw", "Next Skill of the Week, from Sunday 4 January 2026?", []string{"Run it back: Attack", "Mystery pick"}, 48}, // no skill history
+		{"events", "Which boss for week 1?", []string{"Crowd favourite: Zulrah", "Run it back: Vorkath", "Mystery pick"}, 48},
+		{"events", "Which skill for week 1?", []string{"Run it back: Attack", "Mystery pick"}, 48}, // no skill history
 	}
 	if diff := cmp.Diff(want, e.board.posted, cmp.AllowUnexported(postedPoll{})); diff != "" {
 		t.Errorf("posted polls mismatch (-want +got):\n%s", diff)
@@ -284,7 +306,7 @@ func TestOpenPollsAdoptsPollWhoseReplyWasLost(t *testing.T) {
 func TestOpenPollsFailureIsReportedOnceAndLeavesOtherPollAlone(t *testing.T) {
 	e := newVoteEnv(t)
 	e.board.postErr = func(question string) error {
-		if strings.Contains(question, "Boss") {
+		if strings.Contains(question, "boss") {
 			return errors.New("Missing Permissions")
 		}
 		return nil
@@ -292,53 +314,19 @@ func TestOpenPollsFailureIsReportedOnceAndLeavesOtherPollAlone(t *testing.T) {
 	e.votes.OpenPolls(t.Context(), friday)
 	e.votes.OpenPolls(t.Context(), friday.Add(time.Minute))
 
-	if len(e.board.posted) != 1 || !strings.Contains(e.board.posted[0].question, "Skill") {
+	if len(e.board.posted) != 1 || !strings.Contains(e.board.posted[0].question, "skill") {
 		t.Errorf("posted = %+v, want only the skill poll", e.board.posted)
 	}
-	if len(e.board.adminLogs) != 1 || !strings.Contains(e.board.adminLogs[0], "logs: ⚠️ The BOTW poll could not be posted: Missing Permissions") {
-		t.Fatalf("admin logs = %q, want one about the BOTW poll", e.board.adminLogs)
+	if len(e.problems.messages) != 1 || !strings.Contains(e.problems.messages[0], "⚠️ The BOTW poll could not be posted: Missing Permissions") {
+		t.Fatalf("admin logs = %q, want one about the BOTW poll", e.problems.messages)
 	}
-	if mystery := e.poll(t, database.EventTypeBOTW).MysteryMetric; strings.Contains(e.board.adminLogs[0], mystery) {
-		t.Errorf("admin log reveals the Mystery pick: %q", e.board.adminLogs[0])
+	if mystery := e.poll(t, database.EventTypeBOTW).MysteryMetric; strings.Contains(e.problems.messages[0], mystery) {
+		t.Errorf("admin log reveals the Mystery pick: %q", e.problems.messages[0])
 	}
 
 	e.votes.ClosePolls(t.Context(), sunday, 0)
 	if got := e.prepare(t, database.EventTypeBOTW); got.Event.PickedBy != database.PickedByRandom || got.PickNote != "no poll was posted" {
 		t.Errorf("rollover = picked by %q, note %q, want random, no poll was posted", got.Event.PickedBy, got.PickNote)
-	}
-}
-
-func TestOpenPollsFailureIsReportedAgainIfTheReportWasLost(t *testing.T) {
-	e := newVoteEnv(t)
-	e.board.postErr = func(string) error { return errors.New("down") }
-	e.board.logErr = errors.New("down")
-	e.votes.OpenPolls(t.Context(), friday)
-	e.board.logErr = nil
-	e.votes.OpenPolls(t.Context(), friday.Add(time.Minute))
-	e.votes.OpenPolls(t.Context(), friday.Add(2*time.Minute))
-	if len(e.board.adminLogs) != 2 {
-		t.Errorf("admin logs = %q, want one per poll", e.board.adminLogs)
-	}
-}
-
-func TestOpenPollsLogsEachNewReasonOnce(t *testing.T) {
-	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	e := newVoteEnv(t)
-	reasons := []string{"timeout", "Missing Permissions", "Missing Permissions", "Missing Permissions"}
-	for i, reason := range reasons {
-		e.board.postErr = func(string) error { return errors.New(reason) }
-		e.votes.OpenPolls(t.Context(), friday.Add(time.Duration(i)*time.Minute))
-	}
-
-	for _, reason := range []string{"timeout", "Missing Permissions"} {
-		if got := strings.Count(logs.String(), reason); got != 2 {
-			t.Errorf("%q was logged %d times, want 2 (once per poll); log:\n%s", reason, got, logs.String())
-		}
-	}
-	if got := len(e.board.adminLogs); got != 2 {
-		t.Errorf("admin messages = %d (%q), want 2 (one per poll)", got, e.board.adminLogs)
 	}
 }
 
@@ -370,8 +358,8 @@ func TestOpenPollsRecoversAfterFailure(t *testing.T) {
 	e.board.postErr = nil
 	e.votes.OpenPolls(t.Context(), friday.Add(time.Minute))
 
-	if len(e.board.posted) != 2 || len(e.board.adminLogs) != 4 {
-		t.Errorf("posted %d polls with admin logs %q, want 2 polls, 2 failures and 2 recoveries", len(e.board.posted), e.board.adminLogs)
+	if len(e.board.posted) != 2 || len(e.problems.messages) != 4 {
+		t.Errorf("posted %d polls with admin logs %q, want 2 polls, 2 failures and 2 recoveries", len(e.board.posted), e.problems.messages)
 	}
 }
 
@@ -395,8 +383,8 @@ func TestOpenPollsRecoveryIsReportedAfterRestartedWeek(t *testing.T) {
 	e.board.postErr = nil
 	e.votes.OpenPolls(ctx, friday.Add(3*time.Minute))
 
-	if want := "logs: ✅ The BOTW poll is posted now."; !slices.Contains(e.board.adminLogs, want) {
-		t.Errorf("admin logs = %q, want them to contain %q", e.board.adminLogs, want)
+	if want := "✅ The BOTW poll is posted now."; !slices.Contains(e.problems.messages, want) {
+		t.Errorf("admin logs = %q, want them to contain %q", e.problems.messages, want)
 	}
 }
 
@@ -658,5 +646,186 @@ func TestForceNext(t *testing.T) {
 	}
 	if next.Event.PickedBy != database.PickedByRandom {
 		t.Errorf("the week after was picked by %q, want random", next.Event.PickedBy)
+	}
+}
+
+func (e *voteEnv) removeUsedPolls(t *testing.T, now time.Time) []string {
+	t.Helper()
+	e.board.removed = nil
+	e.votes.RemoveUsedPolls(t.Context(), now)
+	return e.board.removed
+}
+
+// changeWeek ends the running events and starts the next ones on sunday.
+func (e *voteEnv) changeWeek(t *testing.T) {
+	t.Helper()
+	for eventType, metric := range map[database.EventType]string{database.EventTypeBOTW: "Hydra", database.EventTypeSOTW: "Mining"} {
+		event, err := e.store.ActiveEvent(t.Context(), "g1", eventType)
+		if err != nil {
+			t.Fatalf("ActiveEvent: %v", err)
+		}
+		if err := e.store.DeactivateEvent(t.Context(), event.ID); err != nil {
+			t.Fatalf("DeactivateEvent: %v", err)
+		}
+		e.addEvent(t, eventType, metric, sunday, true)
+	}
+}
+
+func (e *voteEnv) closedPolls(t *testing.T) {
+	t.Helper()
+	e.votes.OpenPolls(t.Context(), friday)
+	for _, p := range e.board.posted {
+		e.board.states[p.question] = &PollState{Final: true, Votes: []int{1, 0}}
+	}
+	e.votes.ClosePolls(t.Context(), sunday, 0)
+}
+
+func TestPollsStayUntilTheWeekChangeIsDone(t *testing.T) {
+	e := newVoteEnv(t)
+	unused := func() int {
+		t.Helper()
+		channels, err := e.votes.UnusedPollChannels(t.Context(), "g1")
+		if err != nil {
+			t.Fatalf("UnusedPollChannels: %v", err)
+		}
+		return len(channels)
+	}
+	e.votes.OpenPolls(t.Context(), friday)
+	if unused() != 2 {
+		t.Error("open polls do not count as unused")
+	}
+	e.closedPolls(t)
+	if removed := e.removeUsedPolls(t, sunday); len(removed) != 0 || unused() != 2 {
+		t.Errorf("removed %q before the week change, want nothing", removed)
+	}
+	e.changeWeek(t)
+	if unused() != 0 {
+		t.Error("used polls still count as unused")
+	}
+	e.board.resultPosted = true
+	if removed := e.removeUsedPolls(t, sunday); len(removed) != 2 {
+		t.Errorf("removed %q, want both polls", removed)
+	}
+	if removed := e.removeUsedPolls(t, sunday); len(removed) != 0 {
+		t.Errorf("removed %q again", removed)
+	}
+	if p := e.poll(t, database.EventTypeBOTW); p.RepeatVotes != 1 || p.Status != database.MetricPollClosed {
+		t.Errorf("poll = %+v, want its vote kept", p)
+	}
+}
+
+// Discord posts the result message on its own time.
+func TestRemovePollsWaitsForTheResultMessage(t *testing.T) {
+	e := newVoteEnv(t)
+	e.closedPolls(t)
+	e.changeWeek(t)
+	for _, tt := range []struct {
+		after  time.Duration
+		posted bool
+		want   int
+	}{{0, false, 2}, {time.Minute, true, 2}, {2 * time.Minute, true, 0}} {
+		e.board.resultPosted = tt.posted
+		if removed := e.removeUsedPolls(t, sunday.Add(tt.after)); len(removed) != tt.want {
+			t.Errorf("after %v: tried to remove %q, want %d", tt.after, removed, tt.want)
+		}
+	}
+}
+
+func TestRemovePollsGivesUpOnTheResultMessage(t *testing.T) {
+	e := newVoteEnv(t)
+	e.closedPolls(t)
+	e.changeWeek(t)
+	for _, want := range []int{2, 0} {
+		if removed := e.removeUsedPolls(t, sunday.Add(pollResultMessageWait)); len(removed) != want {
+			t.Errorf("tried to remove %q, want %d", removed, want)
+		}
+	}
+}
+
+func TestRefusedPollRemovalIsReportedOnce(t *testing.T) {
+	e := newVoteEnv(t)
+	e.closedPolls(t)
+	e.changeWeek(t)
+	e.board.removeErr = errors.New("timeout")
+	e.removeUsedPolls(t, sunday)
+	if len(e.problems.messages) != 0 {
+		t.Errorf("admins read %q about a problem that may pass", e.problems.messages)
+	}
+	e.board.removeErr = fmt.Errorf("%w: Missing Permissions", ErrPollRemovalRefused)
+	e.removeUsedPolls(t, sunday)
+	e.removeUsedPolls(t, sunday)
+	if len(e.problems.messages) != 2 || !strings.Contains(e.problems.messages[0], "The old BOTW poll or the message about its result could not be deleted: refused by Discord: Missing Permissions") {
+		t.Errorf("admins read %q, want one message per poll", e.problems.messages)
+	}
+}
+
+func TestLatePollResultIsReportedAndSolved(t *testing.T) {
+	e := newVoteEnv(t)
+	e.votes.OpenPolls(t.Context(), friday)
+	e.board.stateErr = errors.New("no answer from Discord")
+	e.votes.ClosePolls(t.Context(), sunday.Add(time.Minute), 0)
+	e.votes.ClosePolls(t.Context(), sunday.Add(pollResultLate), time.Millisecond) // during a week change
+	if len(e.problems.messages) != 0 {
+		t.Errorf("admins read %q too early", e.problems.messages)
+	}
+	e.votes.ClosePolls(t.Context(), sunday.Add(pollResultLate), 0)
+	if len(e.problems.messages) != 2 || !strings.Contains(e.problems.messages[0], "The result of the BOTW poll could not be read: no answer from Discord") {
+		t.Fatalf("admins read %q, want one message per poll", e.problems.messages)
+	}
+	e.board.stateErr = nil
+	e.closedPolls(t)
+	e.changeWeek(t)
+	e.removeUsedPolls(t, sunday.Add(time.Hour))
+	if len(e.problems.messages) != 4 || !strings.HasPrefix(e.problems.messages[2], "✅") {
+		t.Errorf("admins read %q, want both solved", e.problems.messages)
+	}
+}
+
+// The question comes back in the next quarter; the old poll must not count.
+func TestPollWithTheQuestionOfAnEarlierQuarter(t *testing.T) {
+	e := newVoteEnv(t)
+	question := pollQuestion(database.EventTypeBOTW, sunday)
+	e.board.posted = []postedPoll{{question: question}}
+	old := &database.MetricPoll{GuildID: "g1", Type: database.EventTypeBOTW, ClosesAt: sunday.AddDate(0, 0, -7*13), MessageID: question, Status: database.MetricPollClosed}
+	if err := e.store.CreateMetricPoll(t.Context(), old); err != nil {
+		t.Fatalf("CreateMetricPoll: %v", err)
+	}
+	if err := e.store.UpdateMetricPoll(t.Context(), old); err != nil {
+		t.Fatalf("UpdateMetricPoll: %v", err)
+	}
+	e.board.postErr = func(string) error { return errors.New("down") }
+	e.votes.OpenPolls(t.Context(), friday)
+	e.board.postErr = nil
+	e.votes.OpenPolls(t.Context(), friday)
+	if len(e.board.posted) != 3 {
+		t.Errorf("posted %+v, want two new polls next to the old one", e.board.posted)
+	}
+}
+
+// A poll that was prepared for the old channel is posted in the events channel.
+func TestDraftPollMovesToTheEventsChannel(t *testing.T) {
+	e := newVoteEnv(t)
+	draft := &database.MetricPoll{GuildID: "g1", Type: database.EventTypeBOTW, ClosesAt: sunday, ChannelID: "botw-weekly", Status: database.MetricPollDraft, RepeatMetric: "Vorkath", MysteryMetric: "Hydra"}
+	if err := e.store.CreateMetricPoll(t.Context(), draft); err != nil {
+		t.Fatalf("CreateMetricPoll: %v", err)
+	}
+	e.votes.OpenPolls(t.Context(), friday)
+	if got := e.poll(t, database.EventTypeBOTW); got.ChannelID != "events" || e.board.posted[0].channel != "events" {
+		t.Errorf("poll = %+v, posted %+v, want it in events", got, e.board.posted)
+	}
+}
+
+func TestPollQuestionNamesTheWeekOfTheQuarter(t *testing.T) {
+	for _, tt := range []struct {
+		weekStart time.Time
+		want      string
+	}{
+		{time.Date(2027, 2, 14, 0, 0, 0, 0, time.UTC), "Which boss for week 7?"},
+		{Quarter{2027, 2}.Start(), "Which boss for week 1?"},
+		{Quarter{2027, 2}.Start().AddDate(0, 0, -7), "Which boss for week 13?"},
+	} {
+		if got := pollQuestion(database.EventTypeBOTW, tt.weekStart); got != tt.want {
+			t.Errorf("pollQuestion(%v) = %q, want %q", tt.weekStart, got, tt.want)
+		}
 	}
 }

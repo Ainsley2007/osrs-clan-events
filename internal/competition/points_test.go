@@ -401,9 +401,13 @@ func TestQuarterBonus(t *testing.T) {
 			"d quarter_top3 20000 2027-Q1 2027-Q1 | Quarter 1: place 2",
 			"e quarter_top3 30000 2027-Q1 2027-Q1 | Quarter 1: place 1",
 		)
-		quarter, standings, err := p.points.CurrentQuarter(p.Context(), "g1")
-		if err != nil || quarter != (Quarter{2027, 2}) || len(standings) != 0 {
-			p.Errorf("CurrentQuarter() = %v, %v, %v, want an empty second quarter", quarter, standings, err)
+		standings, err := p.points.QuarterStandings(p.Context(), "g1", Quarter{2027, 2})
+		if err != nil || len(standings) != 0 {
+			p.Errorf("QuarterStandings() = %v, %v, want an empty second quarter", standings, err)
+		}
+		winners, err := p.points.QuarterWinners(p.Context(), "g1", Quarter{2027, 1})
+		if want := []QuarterStanding{{"e", 30000, 1}, {"c", 20000, 2}, {"d", 20000, 2}}; err != nil || !cmp.Equal(winners, want) {
+			p.Errorf("QuarterWinners() = %v, %v, want %v", winners, err, want)
 		}
 		p.wantTotals(map[string]int{"e": 3*7000 + 2000 + 3500 + 30000})
 	})
@@ -482,8 +486,8 @@ func TestAddCorrection(t *testing.T) {
 		p.correct("a", -200)
 		p.wantRows("amount < 0", "a correction -200 2027-Q2 - | correction by admin admin")
 		p.wantTotals(map[string]int{"a": 800})
-		if _, standings, err := p.points.CurrentQuarter(p.Context(), "g1"); err != nil || !cmp.Equal(standings, []QuarterStanding{{"a", 800, 1}}) {
-			p.Errorf("CurrentQuarter() = %v, %v, want a with 800", standings, err)
+		if standings, err := p.points.QuarterStandings(p.Context(), "g1", Quarter{2027, 2}); err != nil || !cmp.Equal(standings, []QuarterStanding{{"a", 800, 1}}) {
+			p.Errorf("QuarterStandings() = %v, %v, want a with 800", standings, err)
 		}
 		if err := p.points.AddCorrection(p.Context(), "g1", "nobody", "admin", 1); !errors.Is(err, ErrParticipantNotFound) {
 			p.Errorf("AddCorrection(nobody) = %v, want ErrParticipantNotFound", err)

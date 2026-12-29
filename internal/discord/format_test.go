@@ -32,30 +32,8 @@ func TestFormatNumber(t *testing.T) {
 	}
 }
 
-func TestFormatTimeUntil(t *testing.T) {
-	now := time.Now().UTC()
-	// The extra 30s keeps the expected minute stable while the test runs.
-	tests := []struct {
-		end  time.Time
-		want string
-	}{
-		{now.Add(-time.Minute), "Ended"},
-		{now.Add(2*24*time.Hour + 3*time.Hour + 4*time.Minute + 30*time.Second), "2d 3h 4m left"},
-		{now.Add(24*time.Hour + 5*time.Minute + 30*time.Second), "1d 0h 5m left"},
-		{now.Add(3*time.Hour + 30*time.Second), "3h 0m left"},
-		{now.Add(42*time.Minute + 30*time.Second), "42m left"},
-	}
-	for _, tt := range tests {
-		if got := formatTimeUntil(tt.end); got != tt.want {
-			t.Errorf("formatTimeUntil(now%+v) = %q, want %q", tt.end.Sub(now).Round(time.Minute), got, tt.want)
-		}
-	}
-}
-
-func TestCategoryAndEventDisplayNames(t *testing.T) {
+func TestEventDisplayName(t *testing.T) {
 	tests := []struct{ got, want string }{
-		{categoryDisplayName(database.EventTypeBOTW, ""), "╔═══BOTW═══╗"},
-		{categoryDisplayName(database.EventTypeSOTW, "Mining"), "╔═══SOTW - Mining═══╗"},
 		{eventDisplayName(database.EventTypeBOTW), "Boss of the Week"},
 		{eventDisplayName(database.EventTypeSOTW), "Skill of the Week"},
 	}

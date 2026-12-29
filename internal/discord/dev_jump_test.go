@@ -2,9 +2,6 @@ package discord
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -22,119 +19,6 @@ import (
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 )
-
-// pollDiscord is a Discord server that runs polls in real time: a poll ends
-// when its duration is over or when the bot ends it, and its results are final
-// a few seconds later.
-type pollDiscord struct {
-	mu       sync.Mutex
-	polls    []*fakePoll
-	replies  []string                           // what the admin sees
-	embeds   map[string]*discordgo.MessageEmbed // by path, of edited messages
-	dms      int                                // direct message channels opened
-	adminLog []string                           // embeds in the log channel
-
-	setup  *fakeServer                                   // if set, answers for channels and messages the bot makes
-	rename func(r *http.Request) (*http.Response, error) // if set, answers renames
-}
-
-type fakePoll struct {
-	question string
-	answers  []string
-	votes    map[string]int // by the start of the answer
-	endsAt   time.Time
-	ended    bool // by the bot
-}
-
-const resultsDelay = 5 * time.Second
-
-func (d *pollDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, err
-	}
-	path := strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion)
-	if d.rename != nil && r.Method == http.MethodPatch && strings.HasPrefix(path, "/channels/category-") && !strings.Contains(path, "/messages/") {
-		return d.rename(r)
-	}
-	if d.setup != nil {
-		status, reply := d.setup.answer(r.Method, path, body)
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	reply := d.answer(r.Method, path, body)
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
-}
-
-func (d *pollDiscord) answer(method, path string, body []byte) string {
-	var sent struct {
-		Content string
-		Poll    *discordgo.Poll
-		Embeds  []*discordgo.MessageEmbed
-		Data    struct{ Content string }
-	}
-	_ = json.Unmarshal(body, &sent)
-	var id int
-	switch {
-	case path == "/guilds/g1":
-		return `{"id":"g1","owner_id":"owner"}`
-	case strings.HasPrefix(path, "/guilds/g1/members/"):
-		return `{"user":{"id":"user"},"roles":[]}`
-	case strings.HasPrefix(path, "/interactions/"):
-		d.replies = append(d.replies, sent.Data.Content)
-	case strings.HasPrefix(path, "/webhooks/"):
-		d.replies = append(d.replies, sent.Content)
-	case path == "/users/@me/channels":
-		d.dms++
-	case strings.HasPrefix(path, "/users/"):
-		return fmt.Sprintf(`{"id":%q}`, strings.TrimPrefix(path, "/users/"))
-	case method == "PATCH" && len(sent.Embeds) > 0:
-		if d.embeds == nil {
-			d.embeds = map[string]*discordgo.MessageEmbed{}
-		}
-		d.embeds[path] = sent.Embeds[0]
-	case method == "POST" && path == "/channels/logs/messages":
-		for _, embed := range sent.Embeds {
-			d.adminLog = append(d.adminLog, embed.Title+" "+embed.Description)
-		}
-	case method == "POST" && path == "/channels/botw/messages" && sent.Poll != nil:
-		poll := &fakePoll{question: sent.Poll.Question.Text, endsAt: time.Now().Add(time.Duration(sent.Poll.Duration) * time.Hour)}
-		for _, answer := range sent.Poll.Answers {
-			poll.answers = append(poll.answers, answer.Media.Text)
-		}
-		d.polls = append(d.polls, poll)
-		return fmt.Sprintf(`{"id":"%d"}`, len(d.polls)-1)
-	case method == "GET" && path == "/channels/botw/messages":
-		return `[]`
-	case scan(path, "/channels/botw/polls/%d/expire", &id):
-		if d.polls[id].endsAt.After(time.Now()) {
-			d.polls[id].endsAt, d.polls[id].ended = time.Now(), true
-		}
-	case scan(path, "/channels/botw/messages/%d", &id):
-		return d.polls[id].message()
-	}
-	return `{}`
-}
-
-func scan(path, format string, id *int) bool {
-	n, err := fmt.Sscanf(path, format, id)
-	return n == 1 && err == nil
-}
-
-func (p *fakePoll) message() string {
-	poll := discordgo.Poll{Expiry: &p.endsAt, Results: &discordgo.PollResults{Finalized: !time.Now().Before(p.endsAt.Add(resultsDelay))}}
-	for i, text := range p.answers {
-		poll.Answers = append(poll.Answers, discordgo.PollAnswer{AnswerID: i + 1, Media: &discordgo.PollMedia{Text: text}})
-		for start, n := range p.votes {
-			if strings.HasPrefix(text, start) {
-				poll.Results.AnswerCounts = append(poll.Results.AnswerCounts, &discordgo.PollAnswerCount{ID: i + 1, Count: n})
-			}
-		}
-	}
-	message, _ := json.Marshal(map[string]any{"id": "m", "poll": poll})
-	return string(message)
-}
 
 type fakeMetrics struct{}
 
@@ -200,7 +84,7 @@ func (h *fakeHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.Playe
 type devBot struct {
 	*Bot
 	store    *database.SQLiteStore
-	discord  *pollDiscord
+	discord  *fakeDiscord
 	hiscores *fakeHiscores
 	clock    string // file with the saved jump
 	stop     func()
@@ -221,7 +105,7 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 			t.Fatalf("NewSQLiteStore: %v", err)
 		}
 		t.Cleanup(func() { store.Close() })
-		if err := store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", BOTWChannelID: "botw"}); err != nil {
+		if err := store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", IntervalDay: "Sunday", IntervalTime: "22:00"}); err != nil {
 			t.Fatalf("SaveGuild: %v", err)
 		}
 		if err := store.EnsureParticipant(t.Context(), "user", "g1"); err != nil {
@@ -230,7 +114,7 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 		if err := store.SaveAccount(t.Context(), &database.Account{RSN: "Zezima", DiscordUserID: "user", IsActive: true}); err != nil {
 			t.Fatalf("SaveAccount: %v", err)
 		}
-		b := &devBot{store: store, discord: &pollDiscord{}, hiscores: &fakeHiscores{}, clock: filepath.Join(dir, "dev-clock.txt")}
+		b := &devBot{store: store, discord: newFakeDiscord(), hiscores: &fakeHiscores{}, clock: filepath.Join(dir, "dev-clock.txt")}
 		b.start(t)
 		defer func() { b.stop() }()
 		test(t, b)
@@ -239,6 +123,15 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 
 // start makes a new bot on the same store and Discord, as after a restart.
 func (b *devBot) start(t *testing.T) {
+	t.Helper()
+	b.build(t)
+	sched := b.Scheduler(b.store)
+	sched.Start(t.Context())
+	b.stop = sched.Stop
+}
+
+// build makes a bot whose scheduler does not run.
+func (b *devBot) build(t *testing.T) {
 	t.Helper()
 	jumper := clock.NewJumper(b.clock)
 	if err := jumper.Restore(); err != nil {
@@ -250,35 +143,43 @@ func (b *devBot) start(t *testing.T) {
 	}
 	session.Client = &http.Client{Transport: b.discord}
 	session.State.User = &discordgo.User{ID: "bot"}
+	if err := b.discord.connect(session.State); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
 
 	if b.metrics == nil {
 		b.metrics = fakeMetrics{}
 	}
 	snapshots := competition.NewSnapshotService(b.store, hiscoresFor(true, b.hiscores, b.metrics))
 	points := competition.NewPointsService(b.store, b.pointsStart)
-	board := newEventBoard(b.store, points, session)
+	api := api{session: session}
+	problems := newProblemLog(b.store, api)
+	board := newEventBoard(b.store, points, api, problems)
+	votes := competition.NewVoteService(b.store, b.metrics, &voteBoard{api: api}, problems)
+	pbBoard := newPBBoard(b.store, api, problems)
 	running, stopRunning := context.WithCancel(context.Background())
 	b.Bot = &Bot{
 		running:            running,
 		stopRunning:        stopRunning,
-		pbBoard:            newPBBoard(b.store, session),
+		pbBoard:            pbBoard,
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
 		eventService:       competition.NewEventService(b.store, snapshots, b.metrics),
-		voteService:        competition.NewVoteService(b.store, b.metrics, &voteBoard{session}),
+		voteService:        votes,
 		snapshotService:    snapshots,
 		pointsService:      points,
 		leaderboardService: board,
-		initializerService: newGuildInitializer(session, b.store, board, newPBBoard(b.store, session)),
-		notifier:           NewSessionNotifier(session),
+		initializer:        newGuildInitializer(api, b.store, board, pbBoard, votes, problems),
+		api:                api,
+		problems:           problems,
+		proofReminder:      &proofReminder{store: b.store, problems: problems},
+		notifier:           NewSessionNotifier(api),
 		initInProgress:     make(map[string]bool),
 	}
 	b.devPlayers = devplayers.NewService(competition.NewAccountService(b.store, snapshots, board), b.store)
 	b.setupCommands()
-	sched := b.Scheduler(b.store)
-	sched.Start(t.Context())
-	b.stop = sched.Stop
+	b.stop = func() {}
 }
 
 // command runs a slash command to the end and returns the last reply.
@@ -390,7 +291,7 @@ func TestDevJumpFromFridayToFridayEndsTheWeekFirst(t *testing.T) {
 		if n := len(b.discord.polls); n != 4 {
 			t.Fatalf("%d polls after the second Friday, want 4", n)
 		}
-		wantContains(t, "last poll", b.discord.polls[3].question, "10 January 2027")
+		wantContains(t, "last poll", b.discord.polls[3].question, "Which skill for week 2?")
 		if b.discord.polls[3].ended {
 			t.Error("the new poll is closed already")
 		}

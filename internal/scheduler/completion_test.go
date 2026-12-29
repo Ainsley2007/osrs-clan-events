@@ -37,6 +37,10 @@ func (m *mockCompletionStore) Guild(ctx context.Context, guildID string) (*datab
 	}
 	return &database.Guild{GuildID: guildID}, nil
 }
+func (m *mockCompletionStore) ListGuildIDs(context.Context) ([]string, error) { return nil, nil }
+func (m *mockCompletionStore) AllEventsByGuildAndType(context.Context, string, database.EventType) ([]*database.Event, error) {
+	return nil, nil
+}
 func (m *mockCompletionStore) DeactivateEvent(_ context.Context, id int64) error {
 	m.deactivateCount++
 	m.deactivatedIDs = append(m.deactivatedIDs, id)
@@ -80,6 +84,9 @@ func (m *mockCompletionSnapshots) PayWeek(context.Context, *database.Event) (com
 	m.calcCount++
 	return competition.WeekPayout{Members: 7}, nil
 }
+func (m *mockCompletionSnapshots) PaidWeek(context.Context, *database.Event) (competition.WeekPayout, error) {
+	return competition.WeekPayout{}, nil
+}
 func (m *mockCompletionSnapshots) ValidateRolloverCommitReadiness(context.Context, []*database.Event, string) error {
 	return nil
 }
@@ -116,22 +123,18 @@ type noopVotes struct{}
 
 func (noopVotes) OpenPolls(context.Context, time.Time)                 {}
 func (noopVotes) ClosePolls(context.Context, time.Time, time.Duration) {}
+func (noopVotes) RemoveUsedPolls(context.Context, time.Time)           {}
 
-// mockCompletionLeaderboards is a no-op.
-type mockCompletionLeaderboards struct{}
+// noopDiscord is the Discord side of the scheduler, without Discord.
+type noopDiscord struct{}
 
-func (m *mockCompletionLeaderboards) UpdateWeeklyLeaderboard(context.Context, string, database.EventType) error {
-	return nil
-}
-func (m *mockCompletionLeaderboards) UpdateQuarterLeaderboard(context.Context, string) error {
-	return nil
-}
-
-// mockCompletionCategoryRenamer is a no-op.
-type mockCompletionCategoryRenamer struct{}
-
-func (m *mockCompletionCategoryRenamer) RenameCategoryForEvent(context.Context, *database.Guild, database.EventType, *database.Event) error {
-	return nil
+func (noopDiscord) Publish(context.Context, string, bool) error                         { return nil }
+func (noopDiscord) Remind(context.Context, string)                                      {}
+func (noopDiscord) Report(context.Context, string, string, string)                      {}
+func (noopDiscord) Solve(context.Context, string, string, string)                       {}
+func (noopDiscord) ReportMissingAccounts(context.Context, string, []string)             {}
+func (noopDiscord) SendAccountNotFoundDM(context.Context, string, string, string) error { return nil }
+func (noopDiscord) SendRolloverCompleteLog(context.Context, string, []RolloverEvent, []RolloverEvent, []string) {
 }
 
 func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshots) *Scheduler {
@@ -140,15 +143,17 @@ func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSna
 
 func completionSchedulerWithEvents(store *mockCompletionStore, snapshot *mockCompletionSnapshots, es Events) *Scheduler {
 	return &Scheduler{
-		store:           store,
-		events:          es,
-		snapshots:       snapshot,
-		points:          snapshot,
-		votes:           noopVotes{},
-		leaderboards:    &mockCompletionLeaderboards{},
-		categoryRenamer: &mockCompletionCategoryRenamer{},
-		notifier:        noopNotifier{},
-		clock:           realClock{},
+		store:     store,
+		events:    es,
+		snapshots: snapshot,
+		points:    snapshot,
+		votes:     noopVotes{},
+		publisher: noopDiscord{},
+		proofs:    noopDiscord{},
+		problems:  noopDiscord{},
+		notifier:  noopDiscord{},
+		clock:     realClock{},
+		toPublish: make(map[string]*guildChange),
 	}
 }
 

@@ -9,13 +9,13 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - **BOTW** tracks boss kill count for a randomly selected boss each week.
 - **SOTW** tracks XP gained in a randomly selected skill each week.
 - Competitions run from Sunday 00:00 UTC to the next Sunday 00:00 UTC. A week started with `/start` ends at the next Sunday 00:00 UTC, so it can be shorter. BOTW and SOTW for a guild share the same start and end time.
-- **Weekly vote** — two Discord polls in `botw-weekly`, one for the next boss and one for the next skill, open from Friday to Sunday 00:00 UTC:
+- **Weekly vote** — two Discord polls in `#events`, one for the next boss and one for the next skill, open from Friday to Sunday 00:00 UTC. The bot removes them when the new week starts; the votes stay stored:
   - **Crowd favourite**: the highest score, which is votes in past polls plus members who reached the minimum in past weeks. Never this week's boss or skill.
   - **Run it back**: this week's boss or skill again.
   - **Mystery pick**: a random one, revealed when the week starts. It also wins a tie or a poll without votes.
 - **Metric selection** uses the pick an admin made with `/force-next`, else the poll result, else a random draw from Firebase Remote Config. Draws down-weight recently used bosses/skills so the pool rotates naturally.
-- The bot needs the **Send Polls** and **Read Message History** permissions in `botw-weekly`. Without a poll result the next week starts with a random draw, and the log channel says so.
-- **Leaderboards** are posted as embeds in dedicated channels for each week, and for the quarter in `botw-overall`.
+- Without a poll result the next week starts with a random draw, and the log channel says so.
+- **Weekly post** — one message a week in `#events` with three cards: the boss, the skill and the leaderboard of the quarter. It is updated every hour. When the week ends it shrinks to a small card with the winners, and the new week gets a new message.
 - **Points** are paid when a week ends, to every member who reached the minimum of the boss or skill. The gains of all accounts of a member count together. A shared place pays everyone on it, and the next place is skipped.
 
   | Source | Points |
@@ -32,8 +32,8 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - Players submit proofs with `/submit-pb` (screenshot + declared time).
 - Only **improving** submissions are accepted (faster than the player's current record, or no record yet).
-- Submissions land in the **proof queue** (`pb-proofs` channel) for moderator review.
-- Admins approve with ✅ or reject with ❌ on the proof post.
+- Submissions land in the **proof queue** (`#submissions` channel) for moderator review.
+- Admins approve with ✅ or reject with ❌ on the proof post. An approved proof shrinks to one line with a link to the screenshot; a rejected one is removed.
 - Approved proofs are stored in **Cloudflare R2** with a durable public URL on the leaderboard.
 - Optional **teammates** (up to 4) can be tagged on group PBs.
 - Leaderboards are grouped by activity (e.g. minigames, raids) with quick-link navigation at the bottom of the channel.
@@ -45,26 +45,30 @@ On a schedule the bot:
 - **Rollover** — completes expired weeks, pays points, and starts the next BOTW/SOTW together (Sunday 00:00 UTC).
 - **Quarter bonus** — pays the top 3 after the last week of a quarter is paid.
 - **Weekly polls** — posts the polls on Friday, ends them on Sunday 00:00 UTC and reads the final votes.
-- **Hourly snapshots** — refreshes hiscore data for active competitions and updates leaderboards.
+- **Hourly snapshots** — refreshes hiscore data for active competitions and updates the weekly post.
 - **Pending starts** — creates initial snapshots when a competition's start time arrives.
+- **Admin messages** — tells the log channel about problems in red, once per problem and once when it is solved, and reminds admins once a day of proofs that wait longer than 24 hours.
 - **Missing accounts** — DMs players whose RSN is not on the hiscores and logs unresolved cases at rollover.
 
-When the bot joins a server it **auto-creates** categories, channels, and leaderboard messages. When removed from a server it **purges** that guild's data.
+When the bot joins a server it **auto-creates** its category, channels, and leaderboard messages. When removed from a server it **purges** that guild's data.
 
 ## Discord channels
 
-The bot creates and maintains these channels (names are fixed; categories show the current metric when a week is active):
+The bot creates and maintains one category, **Clan Events**, with these channels. Members can read them but not type.
 
 | Channel | Purpose |
 |---------|---------|
-| `botw-weekly` | Current week BOTW standings |
-| `botw-overall` | Top 10 of the quarter, BOTW and SOTW together |
-| `sotw-weekly` | Current week SOTW standings |
-| `sotw-overall` | A pointer to the leaderboard in `botw-overall` |
-| `pb-leaderboard` | PB category boards and quick links |
-| `pb-proofs` | Moderation queue for pending submissions |
+| `#events` | The weekly post, and the two polls from Friday to Sunday |
+| `#submissions` | Proof queue: PB proofs that wait for review, and one line per approved proof |
+| `#pb-leaderboard` | PB category boards and quick links |
 
-Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and a PB category (renamed to include the metric when active).
+The channel for admin messages is the one that admins choose with `/setup-logging-channel`. The bot never moves, renames or deletes it.
+
+A channel or message that was deleted by hand is made again. If Discord gives another error, the bot leaves it and tries again later.
+
+The bot needs these permissions: Manage Channels, Add Reactions, View Channels, Send Messages, Manage Messages (to remove the messages Discord posts about poll results), Embed Links, Attach Files, Read Message History, Manage Roles and Send Polls.
+
+**Updating from a version with BOTW and SOTW channels:** `#pb-leaderboard` moves into the new category, and `pb-proofs` moves too and becomes `#submissions`; both keep their messages. Once the new channels and the weekly post are there, the bot deletes `botw-weekly`, `botw-overall`, `sotw-weekly` and `sotw-overall`, and then the old categories if they are empty. A channel with a poll that is still needed stays until the new week starts.
 
 ## Commands
 
@@ -86,13 +90,13 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 | `/start` | Start BOTW and SOTW for the current week. If one of them runs already, it starts the other until the same Sunday. Takes about a second per account. If the hiscores fail, nothing starts and you can try again. |
 | `/force-next` `boss?` `skill?` | Choose next week's boss and/or skill. Beats the poll. |
 | `/addpoints` `user` `amount` | Add points to the total and the current quarter (negative to subtract). |
-| `/setup-logging-channel` `channel` | Channel for competition and rollover logs. |
+| `/setup-logging-channel` `channel` | Channel for admin messages: problems, reminders and rollover logs. The bot posts a test message first; if that fails, the old channel stays. |
 
 Admin-only commands also accept an optional `user` argument on `/add`, `/remove`, `/rename`, `/exit`, and `/tracked` to act on behalf of another member.
 
 In [dev mode](#configuration) there are two more admin commands: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC, and `/dev-players` `action` adds or removes 12 test players. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
 
-PB moderation uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `pb-proofs` and only by server administrators.
+PB moderation uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `#submissions` and only by server administrators.
 
 ## Configuration
 

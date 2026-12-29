@@ -85,6 +85,9 @@ func TestJumpsAddUpAndSurviveARestart(t *testing.T) {
 		jump(t, restarted, time.Sunday)
 		wantNow(t, "2027-01-03 00:00:00")
 
+		if got, want := ToReal(Now().Add(time.Hour)), time.Now().Add(time.Hour); !got.Equal(want) {
+			t.Errorf("ToReal(in an hour) = %v, want %v", got, want)
+		}
 		if got, want := FromReal(time.Now().Add(time.Hour)), Now().Add(time.Hour); !got.Equal(want) {
 			t.Errorf("FromReal(in an hour) = %v, want %v", got, want)
 		}

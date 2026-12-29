@@ -22,12 +22,18 @@ func (s *Scheduler) runHourlyUpdates(ctx context.Context) {
 	for {
 		select {
 		case <-ticker.C():
-			s.updateActiveSnapshots(ctx)
+			s.updateAll(ctx)
 		case <-ctx.Done():
 			log.Println("Hourly updater stopped")
 			return
 		}
 	}
+}
+
+// updateAll refreshes the running events and what Discord shows of them.
+func (s *Scheduler) updateAll(ctx context.Context) {
+	s.updateActiveSnapshots(ctx)
+	s.publishAll(ctx)
 }
 
 // updateActiveSnapshots refreshes current values for all active events. It
@@ -92,15 +98,14 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	}
 
 	now := clock.Now()
-	s.processMissingAccountNotifications(ctx, now, result)
+	s.recordMissingAccounts(ctx, now, result)
 	s.deactivateLongMissingAccounts(ctx, guildsMap, now)
+	s.sendMissingAccountDMs(ctx)
 
+	decisions := competition.ClassifyFailuresByGuild(result)
 	for guildID := range guildsMap {
-		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
-			log.Printf("[Guild %s] Failed to update BOTW weekly leaderboard: %v", guildID, err)
-		}
-		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
-			log.Printf("[Guild %s] Failed to update SOTW weekly leaderboard: %v", guildID, err)
+		if decisions[guildID] == competition.FetchUsable {
+			s.problems.ReportMissingAccounts(ctx, guildID, s.unresolvedMissingAccountRSNs(ctx, guildID))
 		}
 	}
 }
@@ -175,7 +180,32 @@ func logParkedAccounts(guildID string, parked []competition.ParkedAccount) {
 	log.Printf("[Guild %s] %d accounts parked (not on hiscores for 2+ days, rechecked daily): %s", guildID, len(rsns), strings.Join(rsns, ", "))
 }
 
-func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now time.Time, result *competition.UpdateSnapshotsForEventsResult) {
+// publishAll updates what every guild shows on Discord. A guild without a
+// running week also has channels and waiting proofs.
+func (s *Scheduler) publishAll(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	guildIDs, err := s.store.ListGuildIDs(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("Error listing guilds to publish: %v", err)
+		}
+		return
+	}
+	for _, guildID := range guildIDs {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.publisher.Publish(ctx, guildID, false); err != nil {
+			log.Printf("[Guild %s] Failed to publish: %v", guildID, err)
+		}
+		s.proofs.Remind(ctx, guildID)
+	}
+}
+
+// recordMissingAccounts stores which accounts were not found on the hiscores,
+// and which are found again.
+func (s *Scheduler) recordMissingAccounts(ctx context.Context, now time.Time, result *competition.UpdateSnapshotsForEventsResult) {
 	s.missingAccountMu.Lock()
 	defer s.missingAccountMu.Unlock()
 	for _, failed := range result.FailedUpdates {
@@ -200,32 +230,41 @@ func (s *Scheduler) processMissingAccountNotifications(ctx context.Context, now 
 		}
 	}
 
-	pendingDMs, err := s.store.PendingMissingAccountNotifications(ctx)
-	if err != nil {
-		log.Printf("Failed to load pending missing account DMs: %v", err)
-	} else {
-		for _, pending := range pendingDMs {
-			if err := s.notifier.SendAccountNotFoundDM(pending.DiscordUserID, pending.GuildID, pending.RSN); err != nil {
-				if !errors.Is(err, ErrDMUnreachable) {
-					log.Printf("Failed to send missing account DM for account %d (%s): %v", pending.AccountID, pending.RSN, err)
-					continue
-				}
-				// Retrying every hour can't help; the weekly admin summary
-				// still lists the account.
-				log.Printf("Cannot DM user %s about account %d (%s): %v; not retrying", pending.DiscordUserID, pending.AccountID, pending.RSN, err)
-			}
-			if err := s.store.MarkMissingAccountNotificationDMSent(ctx, pending.ID, now); err != nil {
-				log.Printf("Failed to mark missing account DM as sent for notification %d: %v", pending.ID, err)
-			}
-		}
-	}
-
 	for _, success := range result.SuccessfulPairs {
 		if success.AccountID == 0 || success.GuildID == "" {
 			continue
 		}
 		if err := s.store.ResolveMissingAccountNotification(ctx, success.AccountID, success.GuildID, now); err != nil {
 			log.Printf("Failed to resolve missing account notification for account %d guild %s: %v", success.AccountID, success.GuildID, err)
+		}
+	}
+}
+
+// sendMissingAccountDMs tells the owners of missing accounts, once per account.
+func (s *Scheduler) sendMissingAccountDMs(ctx context.Context) {
+	s.missingAccountMu.Lock()
+	defer s.missingAccountMu.Unlock()
+	pendingDMs, err := s.store.PendingMissingAccountNotifications(ctx)
+	if err != nil {
+		log.Printf("Failed to load pending missing account DMs: %v", err)
+		return
+	}
+	for _, pending := range pendingDMs {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.notifier.SendAccountNotFoundDM(ctx, pending.DiscordUserID, pending.GuildID, pending.RSN); err != nil {
+			if !errors.Is(err, ErrDMUnreachable) {
+				log.Printf("Failed to send missing account DM for account %d (%s): %v", pending.AccountID, pending.RSN, err)
+				continue
+			}
+			// Retrying every hour can't help; the weekly admin summary
+			// still lists the account.
+			log.Printf("Cannot DM user %s about account %d (%s): %v; not retrying", pending.DiscordUserID, pending.AccountID, pending.RSN, err)
+		}
+		// A sent DM must not be sent again, also when ctx is done by now.
+		if err := s.store.MarkMissingAccountNotificationDMSent(context.WithoutCancel(ctx), pending.ID, clock.Now()); err != nil {
+			log.Printf("Failed to mark missing account DM as sent for notification %d: %v", pending.ID, err)
 		}
 	}
 }

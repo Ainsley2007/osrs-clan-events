@@ -2,7 +2,9 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +19,8 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 	ticker := s.clock.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
+	s.publishChanges(ctx) // of a week change at the start
+
 	for {
 		select {
 		case <-ticker.C():
@@ -24,6 +28,7 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 			s.processEventCompletions(ctx)
 			s.settleQuarters(ctx)
 			s.processPendingEventStarts(ctx)
+			s.publishChanges(ctx)
 			s.processPolls(ctx)
 			s.refreshAfterJump(ctx, ahead)
 		case <-ctx.Done():
@@ -40,7 +45,7 @@ func (s *Scheduler) refreshAfterJump(ctx context.Context, ahead time.Duration) {
 		return
 	}
 	s.clockAhead = ahead
-	s.updateActiveSnapshots(ctx)
+	s.updateAll(ctx)
 }
 
 // settleQuarters pays the bonuses of quarters whose last week is paid.
@@ -55,15 +60,13 @@ func (s *Scheduler) settleQuarters(ctx context.Context) {
 		log.Printf("Failed to settle quarters: %v", err)
 	}
 	for _, guildID := range guildIDs {
-		if err := s.leaderboards.UpdateQuarterLeaderboard(work, guildID); err != nil {
-			log.Printf("[Guild %s] Failed to update the quarter leaderboard: %v", guildID, err)
-		}
+		s.changeOf(guildID)
 	}
 }
 
-// processPolls posts the weekly polls when they are due, and reads closed polls
-// that no rollover is waiting for. Posting is not interrupted by shutdown, so
-// the bot knows which message it posted.
+// processPolls posts the weekly polls when they are due, reads closed polls that
+// no rollover is waiting for, and removes used polls. Posting is not interrupted
+// by shutdown, so the bot knows which message it posted.
 func (s *Scheduler) processPolls(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
@@ -73,6 +76,7 @@ func (s *Scheduler) processPolls(ctx context.Context) {
 	now := clock.Now()
 	s.votes.ClosePolls(work, now, 0)
 	s.votes.OpenPolls(work, now)
+	s.votes.RemoveUsedPolls(work, now)
 }
 
 // processPendingEventStarts creates initial snapshots for events whose start
@@ -116,10 +120,7 @@ func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
 				continue
 			}
 
-			// Update weekly leaderboard after creating snapshots
-			if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
-				log.Printf("Failed to update weekly leaderboard after snapshot creation: %v", err)
-			}
+			s.changeOf(event.GuildID)
 		}
 	}
 }
@@ -202,9 +203,7 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 				continue
 			}
 
-			if err := s.leaderboards.UpdateQuarterLeaderboard(ctx, oldEvent.GuildID); err != nil {
-				log.Printf("  WARNING: Failed to update the quarter leaderboard: %v", err)
-			}
+			s.changeOf(oldEvent.GuildID)
 
 			// Deactivate the event
 			if err := s.store.DeactivateEvent(ctx, oldEvent.ID); err != nil {
@@ -247,6 +246,9 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		}
 		if err != nil {
 			log.Printf("Failed to batch update final snapshots before completion: %v - skipping rollover", err)
+			for guildID := range groupEventsByGuild(events) {
+				s.changeOf(guildID).problem = competition.FetchProblem(ctx, guildID, nil, err).Error()
+			}
 			return
 		}
 	}
@@ -257,7 +259,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 	}
 
 	if snapshotResult != nil {
-		s.processMissingAccountNotifications(ctx, clock.Now(), snapshotResult)
+		s.recordMissingAccounts(ctx, clock.Now(), snapshotResult)
 	}
 
 	decisions := competition.ClassifyFailuresByGuild(snapshotResult)
@@ -266,9 +268,11 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		switch decisions[guildID] {
 		case competition.FetchFailed:
 			log.Printf("[Guild %s] Deferring rollover: transient snapshot failures (429/5xx)", guildID)
+			s.changeOf(guildID).problem = competition.FetchProblem(ctx, guildID, snapshotResult, nil).Error()
 			continue
 		case competition.FetchTooFewFound:
 			log.Printf("[Guild %s] Deferring rollover: too few successful hiscores fetches (likely API issue)", guildID)
+			s.changeOf(guildID).problem = competition.ErrTooFewFound.Error()
 			continue
 		}
 		if shutdown.Err() != nil {
@@ -289,16 +293,14 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 	}
 	log.Printf("[Guild %s] Starting rollover (%d events: %s)", guildID, len(events), strings.Join(eventTypes, ", "))
 
-	guild, err := s.store.Guild(ctx, guildID)
-	if err != nil {
-		log.Printf("[Guild %s] Failed to load guild for rollover: %v", guildID, err)
-	}
-
+	change := s.changeOf(guildID)
+	change.weekChanged = true
 	prepared := make([]*competition.PreparedRolloverEvent, len(events))
 	for i, event := range events {
 		p, err := s.events.PrepareRolloverEvent(ctx, event.GuildID, event.Type, event.EndTime)
 		if err != nil {
 			log.Printf("[Guild %s] CRITICAL: rollover preparation failed for %s: %v — deferring entire guild", guildID, event.Type, err)
+			change.problem = fmt.Sprintf("the next %s could not be picked: %v", eventName(event.Type), err)
 			return
 		}
 		prepared[i] = p
@@ -306,6 +308,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 
 	if err := s.snapshots.ValidateRolloverCommitReadiness(ctx, events, guildID); err != nil {
 		log.Printf("[Guild %s] CRITICAL: rollover commit readiness check failed: %v — deferring entire guild", guildID, err)
+		change.problem = err.Error()
 		return
 	}
 
@@ -314,16 +317,19 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 		payout, err := s.points.PayWeek(ctx, event)
 		if err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to award points for event %d (%s): %v — aborting rollover", guildID, event.ID, event.Type, err)
+			change.problem = fmt.Sprintf("the points of the %s could not be paid: %v", eventName(event.Type), err)
 			return
 		}
 
 		if err := s.store.DeactivateEvent(ctx, event.ID); err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to deactivate event %d (%s): %v — aborting rollover", guildID, event.ID, event.Type, err)
+			change.problem = fmt.Sprintf("the %s could not be closed: %v", eventName(event.Type), err)
 			return
 		}
 
 		if err := s.events.CommitRolloverEvent(ctx, prepared[i], fetchedStats); err != nil {
 			log.Printf("[Guild %s] CRITICAL: failed to commit new %s event: %v — aborting rollover", guildID, event.Type, err)
+			change.notStarted = append(change.notStarted, notStarted{event.Type, err})
 			return
 		}
 
@@ -340,39 +346,50 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 			PickedBy:   prepared[i].Event.PickedBy,
 			PickNote:   prepared[i].PickNote,
 		})
-
-		if err := s.leaderboards.UpdateWeeklyLeaderboard(ctx, event.GuildID, event.Type); err != nil {
-			log.Printf("[Guild %s] Failed to update weekly leaderboard for %s: %v", guildID, event.Type, err)
-		}
-		if err := s.leaderboards.UpdateQuarterLeaderboard(ctx, event.GuildID); err != nil {
-			log.Printf("[Guild %s] Failed to update the quarter leaderboard: %v", guildID, err)
-		}
-		if guild != nil {
-			if err := s.categoryRenamer.RenameCategoryForEvent(ctx, guild, event.Type, prepared[i].Event); err != nil {
-				log.Printf("[Guild %s] Failed to rename category for %s: %v", guildID, event.Type, err)
-			}
-		}
-	}
-
-	if len(completedEvents) != len(events) {
-		log.Printf("[Guild %s] CRITICAL: rollover finished with %d/%d events committed — skipping Rollover Log", guildID, len(completedEvents), len(events))
-		return
 	}
 
 	log.Printf("[Guild %s] Rollover commit complete (%d events)", guildID, len(completedEvents))
 
-	if guild == nil || guild.LogChannelID == "" {
-		log.Printf("[Guild %s] Rollover complete but no log channel configured — skipping Rollover Log", guildID)
-		return
+	if len(events) == 1 {
+		completed, started := s.otherHalf(ctx, events[0])
+		completedEvents = append(completedEvents, completed...)
+		newEvents = append(newEvents, started...)
+		byType := func(a, b RolloverEvent) int { return strings.Compare(string(a.EventType), string(b.EventType)) }
+		slices.SortStableFunc(completedEvents, byType)
+		slices.SortStableFunc(newEvents, byType)
 	}
+	change.problem = ""
+	change.reports = append(change.reports, rolloverReport{completedEvents, newEvents, s.unresolvedMissingAccountRSNs(ctx, guildID)})
+}
 
-	unresolvedRSNs := s.unresolvedMissingAccountRSNs(ctx, guildID)
-	s.notifier.SendRolloverCompleteLog(guild.LogChannelID, completedEvents, newEvents, unresolvedRSNs)
-	if len(unresolvedRSNs) > 0 {
-		log.Printf("[Guild %s] Rollover Log sent (%d unresolved missing account(s))", guildID, len(unresolvedRSNs))
-	} else {
-		log.Printf("[Guild %s] Rollover Log sent", guildID)
+// otherHalf returns what the Rollover Log says about the Boss if event is the
+// Skill, and the other way round, if an earlier week change broke off after it.
+func (s *Scheduler) otherHalf(ctx context.Context, event *database.Event) (completed, started []RolloverEvent) {
+	otherType := database.EventTypeBOTW
+	if event.Type == otherType {
+		otherType = database.EventTypeSOTW
 	}
+	events, err := s.store.AllEventsByGuildAndType(ctx, event.GuildID, otherType)
+	if err != nil {
+		log.Printf("[Guild %s] Failed to load the %s events for the Rollover Log: %v", event.GuildID, otherType, err)
+		return nil, nil
+	}
+	for _, other := range events {
+		switch {
+		case !other.IsActive && other.EndTime.Equal(event.EndTime):
+			payout, err := s.points.PaidWeek(ctx, other)
+			if err != nil {
+				log.Printf("[Guild %s] Failed to load the payout of event %d: %v", event.GuildID, other.ID, err)
+			}
+			completed = append(completed, RolloverEvent{EventType: otherType, MetricName: other.MetricJSONID, WeekNumber: other.WeekNumber, Payout: payout})
+		case other.StartTime.Equal(event.EndTime):
+			started = append(started, RolloverEvent{EventType: otherType, MetricName: other.MetricJSONID, WeekNumber: other.WeekNumber, PickedBy: other.PickedBy})
+		}
+	}
+	if len(completed) == 0 {
+		return nil, nil
+	}
+	return completed, started
 }
 
 func (s *Scheduler) unresolvedMissingAccountRSNs(ctx context.Context, guildID string) []string {

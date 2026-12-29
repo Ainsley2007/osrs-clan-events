@@ -6,56 +6,70 @@ import (
 	"fmt"
 )
 
-// SaveGuild inserts or updates a guild's configuration.
-func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
-	query := `INSERT INTO guilds (
-		guild_id, log_channel_id, botw_category_id, botw_channel_id, botw_overall_channel_id,
-		botw_msg_id, botw_overall_msg_id, sotw_category_id, sotw_channel_id, sotw_overall_channel_id,
-		sotw_msg_id, sotw_overall_msg_id, pb_category_id, pb_leaderboard_channel_id, pb_proofs_channel_id,
-		interval_day, interval_time
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(guild_id) DO UPDATE SET
-		log_channel_id = excluded.log_channel_id,
-		botw_category_id = excluded.botw_category_id,
-		botw_channel_id = excluded.botw_channel_id,
-		botw_overall_channel_id = excluded.botw_overall_channel_id,
-		botw_msg_id = excluded.botw_msg_id,
-		botw_overall_msg_id = excluded.botw_overall_msg_id,
-		sotw_category_id = excluded.sotw_category_id,
-		sotw_channel_id = excluded.sotw_channel_id,
-		sotw_overall_channel_id = excluded.sotw_overall_channel_id,
-		sotw_msg_id = excluded.sotw_msg_id,
-		sotw_overall_msg_id = excluded.sotw_overall_msg_id,
-		pb_category_id = excluded.pb_category_id,
-		pb_leaderboard_channel_id = excluded.pb_leaderboard_channel_id,
-		pb_proofs_channel_id = excluded.pb_proofs_channel_id,
-		interval_day = excluded.interval_day,
-		interval_time = excluded.interval_time;`
+// CreateGuild adds a guild without any channels. It does nothing if the guild
+// exists.
+func (s *SQLiteStore) CreateGuild(ctx context.Context, guildID string) error {
+	// An older version of the bot cannot read NULL in these columns.
+	_, err := s.db.ExecContext(ctx, `INSERT INTO guilds (
+			guild_id, log_channel_id, botw_category_id, botw_channel_id, botw_overall_channel_id, botw_msg_id, botw_overall_msg_id,
+			sotw_category_id, sotw_channel_id, sotw_overall_channel_id, sotw_msg_id, sotw_overall_msg_id,
+			pb_category_id, pb_leaderboard_channel_id, pb_proofs_channel_id, interval_day, interval_time
+		) VALUES (?, '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Sunday', '22:00')
+		ON CONFLICT DO NOTHING`, guildID)
+	return err
+}
 
-	_, err := s.db.ExecContext(ctx, query,
-		g.GuildID, g.LogChannelID, g.BOTWCategoryID, g.BOTWChannelID, g.BOTWOverallChannelID,
-		g.BOTWMsgID, g.BOTWOverallMsgID, g.SOTWCategoryID, g.SOTWChannelID, g.SOTWOverallChannelID,
-		g.SOTWMsgID, g.SOTWOverallMsgID, g.PBCategoryID, g.PBLeaderboardChannelID, g.PBProofsChannelID,
-		g.IntervalDay, g.IntervalTime,
-	)
+// SaveGuild inserts a guild, or updates everything except its log channel:
+// admins can choose that while the bot works with an older copy. Use
+// SetLogChannel to change it.
+func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO guilds (guild_id, log_channel_id, botw_msg_id, botw_overall_msg_id, sotw_msg_id, sotw_overall_msg_id)
+		VALUES (?, ?, '', '', '', '') ON CONFLICT DO NOTHING`, g.GuildID, g.LogChannelID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE guilds SET
+			events_category_id = ?, events_channel_id = ?,
+			botw_category_id = ?, botw_channel_id = ?, botw_overall_channel_id = ?,
+			sotw_category_id = ?, sotw_channel_id = ?, sotw_overall_channel_id = ?,
+			pb_category_id = ?, pb_leaderboard_channel_id = ?, pb_proofs_channel_id = ?,
+			interval_day = ?, interval_time = ?
+		WHERE guild_id = ?`,
+		g.EventsCategoryID, g.EventsChannelID,
+		g.BOTWCategoryID, g.BOTWChannelID, g.BOTWOverallChannelID,
+		g.SOTWCategoryID, g.SOTWChannelID, g.SOTWOverallChannelID,
+		g.PBCategoryID, g.PBLeaderboardChannelID, g.PBProofsChannelID,
+		g.IntervalDay, g.IntervalTime, g.GuildID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetLogChannel changes the channel for admin messages of an existing guild.
+func (s *SQLiteStore) SetLogChannel(ctx context.Context, guildID, channelID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE guilds SET log_channel_id = ? WHERE guild_id = ?`, channelID, guildID)
 	return err
 }
 
 // Guild returns a guild's configuration.
 func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error) {
-	query := `SELECT guild_id, log_channel_id, botw_category_id, botw_channel_id, botw_overall_channel_id,
-		botw_msg_id, botw_overall_msg_id, sotw_category_id, sotw_channel_id, sotw_overall_channel_id,
-		sotw_msg_id, sotw_overall_msg_id, COALESCE(pb_category_id, '') as pb_category_id,
-		COALESCE(pb_leaderboard_channel_id, '') as pb_leaderboard_channel_id,
-		COALESCE(pb_proofs_channel_id, '') as pb_proofs_channel_id,
+	query := `SELECT guild_id, log_channel_id, events_category_id, events_channel_id,
+		botw_category_id, botw_channel_id, botw_overall_channel_id,
+		sotw_category_id, sotw_channel_id, sotw_overall_channel_id,
+		COALESCE(pb_category_id, ''), COALESCE(pb_leaderboard_channel_id, ''), COALESCE(pb_proofs_channel_id, ''),
 		interval_day, interval_time
 		FROM guilds WHERE guild_id = ?`
 
 	var g Guild
 	err := s.db.QueryRowContext(ctx, query, guildID).Scan(
-		&g.GuildID, &g.LogChannelID, &g.BOTWCategoryID, &g.BOTWChannelID, &g.BOTWOverallChannelID,
-		&g.BOTWMsgID, &g.BOTWOverallMsgID, &g.SOTWCategoryID, &g.SOTWChannelID, &g.SOTWOverallChannelID,
-		&g.SOTWMsgID, &g.SOTWOverallMsgID, &g.PBCategoryID, &g.PBLeaderboardChannelID, &g.PBProofsChannelID,
+		&g.GuildID, &g.LogChannelID, &g.EventsCategoryID, &g.EventsChannelID,
+		&g.BOTWCategoryID, &g.BOTWChannelID, &g.BOTWOverallChannelID,
+		&g.SOTWCategoryID, &g.SOTWChannelID, &g.SOTWOverallChannelID,
+		&g.PBCategoryID, &g.PBLeaderboardChannelID, &g.PBProofsChannelID,
 		&g.IntervalDay, &g.IntervalTime,
 	)
 	if err == sql.ErrNoRows {
@@ -87,6 +101,8 @@ func deleteGuildData(ctx context.Context, tx *sql.Tx, guildID string) error {
 		`DELETE FROM forced_metrics WHERE guild_id = ?`,
 		`DELETE FROM point_payouts WHERE guild_id = ?`,
 		`DELETE FROM settled_quarters WHERE guild_id = ?`,
+		`DELETE FROM weekly_posts WHERE guild_id = ?`,
+		`DELETE FROM admin_problems WHERE guild_id = ?`,
 		`DELETE FROM missing_account_notifications WHERE guild_id = ?`,
 		`DELETE FROM missing_account_weekly_summaries WHERE guild_id = ?`,
 		`DELETE FROM pb_records WHERE guild_id = ?`,

@@ -152,6 +152,27 @@ func (s *SQLiteStore) PendingPBSubmissionByProofMessageID(ctx context.Context, g
 	return s.getPBSubmissionWithArgs(ctx, query, guildID, proofMessageID, PBSubmissionPending)
 }
 
+// PendingPBSubmissions returns a guild's submissions that wait for review in the
+// proof queue, oldest first.
+func (s *SQLiteStore) PendingPBSubmissions(ctx context.Context, guildID string) ([]*PBSubmission, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, category_slug, display_name, proof_message_id, created_at FROM pb_submissions
+		WHERE guild_id = ? AND status = ? AND proof_message_id IS NOT NULL ORDER BY created_at, id`, guildID, PBSubmissionPending)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var submissions []*PBSubmission
+	for rows.Next() {
+		p := PBSubmission{GuildID: guildID, Status: PBSubmissionPending}
+		if err := rows.Scan(&p.ID, &p.CategorySlug, &p.DisplayName, &p.ProofMessageID, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+		submissions = append(submissions, &p)
+	}
+	return submissions, rows.Err()
+}
+
 // RejectPBSubmission marks a pending submission rejected. It returns
 // ErrPBSubmissionNotPending if the submission was already reviewed.
 func (s *SQLiteStore) RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error {

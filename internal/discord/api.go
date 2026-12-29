@@ -1,0 +1,275 @@
+package discord
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+const (
+	apiTimeout = 10 * time.Second
+	// apiMaxWait is how long a request waits for a rate limit. Short limits,
+	// such as 5 messages in 5 seconds, pass; a request over a longer one, such
+	// as 2 renames in 10 minutes, fails at once.
+	apiMaxWait = 5 * time.Second
+)
+
+// api calls Discord for work that must not wait on it. The methods of
+// discordgo.Session sleep through every rate limit and retry, whatever their
+// context says; these give up after apiTimeout and never retry, because a
+// request that failed may still have reached Discord.
+type api struct {
+	session *discordgo.Session
+}
+
+// apiError tells in plain words why a request failed.
+type apiError struct{ err error }
+
+func (e *apiError) Unwrap() error { return e.err }
+
+func (e *apiError) Error() string {
+	var restErr *discordgo.RESTError
+	var limitErr *discordgo.RateLimitError
+	var netErr net.Error
+	var urlErr *url.Error
+	switch {
+	case errors.As(e.err, &restErr) && restErr.Message != nil && restErr.Message.Message != "":
+		return restErr.Message.Message
+	case errors.As(e.err, &restErr) && restErr.Response != nil:
+		return "Discord answered " + restErr.Response.Status
+	case errors.As(e.err, &limitErr):
+		return "Discord asks the bot to slow down"
+	case errors.Is(e.err, context.DeadlineExceeded), errors.As(e.err, &netErr), errors.As(e.err, &urlErr):
+		return "no answer from Discord" // the original text has the web address
+	}
+	return e.err.Error()
+}
+
+// isRefused reports whether Discord understood the request and said no, so
+// that trying it again soon cannot help.
+func isRefused(err error) bool {
+	var restErr *discordgo.RESTError
+	return errors.As(err, &restErr) && restErr.Response != nil && restErr.Response.StatusCode >= 400 && restErr.Response.StatusCode < 500
+}
+
+// isGoneErr reports whether Discord says the message or the channel does not exist.
+func isGoneErr(err error) bool {
+	var restErr *discordgo.RESTError
+	if !errors.As(err, &restErr) || restErr.Message == nil {
+		return false
+	}
+	return restErr.Message.Code == discordgo.ErrCodeUnknownMessage || restErr.Message.Code == discordgo.ErrCodeUnknownChannel
+}
+
+// call sends one request. Requests with the same bucketID share a rate limit.
+func (a api) call(ctx context.Context, method, endpoint, bucketID string, body, result any) error {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	if err := a.do(ctx, method, endpoint, bucketID, body, result); err != nil {
+		return &apiError{err}
+	}
+	return nil
+}
+
+func (a api) do(ctx context.Context, method, endpoint, bucketID string, body, result any) error {
+	var data []byte
+	if body != nil {
+		var err error
+		if data, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
+	limiter := a.session.Ratelimiter
+	bucket := limiter.GetBucket(bucketID)
+	for !bucket.TryLock() {
+		if err := sleep(ctx, 20*time.Millisecond); err != nil {
+			return err
+		}
+	}
+	if wait := limiter.GetWaitTime(bucket, 1); wait > apiMaxWait {
+		bucket.Unlock()
+		return fmt.Errorf("discord allows this again in %s", wait.Round(time.Second))
+	} else if wait > 0 {
+		if err := sleep(ctx, wait); err != nil {
+			bucket.Unlock()
+			return err
+		}
+	}
+	bucket.Remaining--
+	response, err := a.session.RequestWithLockedBucket(method, endpoint, "application/json", data, bucket, 0,
+		discordgo.WithContext(ctx), discordgo.WithRestRetries(0), discordgo.WithRetryOnRatelimit(false))
+	if err != nil || result == nil {
+		return err
+	}
+	return json.Unmarshal(response, result)
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a api) guild(ctx context.Context, guildID string) (*discordgo.Guild, error) {
+	var guild discordgo.Guild
+	endpoint := discordgo.EndpointGuild(guildID)
+	return &guild, a.call(ctx, http.MethodGet, endpoint, endpoint, nil, &guild)
+}
+
+func (a api) guildChannels(ctx context.Context, guildID string) ([]*discordgo.Channel, error) {
+	var channels []*discordgo.Channel
+	endpoint := discordgo.EndpointGuildChannels(guildID)
+	err := a.call(ctx, http.MethodGet, endpoint, endpoint, nil, &channels)
+	return channels, err
+}
+
+func (a api) createChannel(ctx context.Context, guildID string, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+	var channel discordgo.Channel
+	endpoint := discordgo.EndpointGuildChannels(guildID)
+	return &channel, a.call(ctx, http.MethodPost, endpoint, endpoint, data, &channel)
+}
+
+type channelPosition struct {
+	ID       string `json:"id"`
+	Position int    `json:"position"`
+}
+
+func (a api) orderChannels(ctx context.Context, guildID string, positions []channelPosition) error {
+	endpoint := discordgo.EndpointGuildChannels(guildID)
+	return a.call(ctx, http.MethodPatch, endpoint, endpoint, positions, nil)
+}
+
+func (a api) channel(ctx context.Context, channelID string) (*discordgo.Channel, error) {
+	var channel discordgo.Channel
+	endpoint := discordgo.EndpointChannel(channelID)
+	return &channel, a.call(ctx, http.MethodGet, endpoint, endpoint, nil, &channel)
+}
+
+func (a api) moveChannel(ctx context.Context, channelID, parentID string) (*discordgo.Channel, error) {
+	var channel discordgo.Channel
+	endpoint := discordgo.EndpointChannel(channelID)
+	return &channel, a.call(ctx, http.MethodPatch, endpoint, endpoint, discordgo.ChannelEdit{ParentID: parentID}, &channel)
+}
+
+// renameChannel has a rate limit of its own, so that running into it does not
+// hold up other requests for the channel.
+func (a api) renameChannel(ctx context.Context, channelID, name string) error {
+	endpoint := discordgo.EndpointChannel(channelID)
+	return a.call(ctx, http.MethodPatch, endpoint, endpoint+"#rename", discordgo.ChannelEdit{Name: name}, nil)
+}
+
+func (a api) deleteChannel(ctx context.Context, channelID string) error {
+	endpoint := discordgo.EndpointChannel(channelID)
+	return a.call(ctx, http.MethodDelete, endpoint, endpoint, nil, nil)
+}
+
+// send posts a message that pings nobody.
+func (a api) send(ctx context.Context, channelID string, message *discordgo.MessageSend) (*discordgo.Message, error) {
+	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+	var sent discordgo.Message
+	endpoint := discordgo.EndpointChannelMessages(channelID)
+	return &sent, a.call(ctx, http.MethodPost, endpoint, endpoint, message, &sent)
+}
+
+func (a api) sendEmbed(ctx context.Context, channelID string, embed *discordgo.MessageEmbed) error {
+	_, err := a.send(ctx, channelID, &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{embed}})
+	return err
+}
+
+// edit replaces the text and the embeds of a message, and pings nobody.
+func (a api) edit(ctx context.Context, channelID, messageID, content string, embeds []*discordgo.MessageEmbed) error {
+	if embeds == nil {
+		embeds = []*discordgo.MessageEmbed{}
+	}
+	return a.call(ctx, http.MethodPatch, discordgo.EndpointChannelMessage(channelID, messageID), discordgo.EndpointChannelMessage(channelID, ""), &discordgo.MessageEdit{
+		Content:         &content,
+		Embeds:          &embeds,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	}, nil)
+}
+
+func (a api) message(ctx context.Context, channelID, messageID string) (*discordgo.Message, error) {
+	var message discordgo.Message
+	return &message, a.call(ctx, http.MethodGet, discordgo.EndpointChannelMessage(channelID, messageID), discordgo.EndpointChannelMessage(channelID, ""), nil, &message)
+}
+
+// latestMessages returns up to 100 messages, newest first.
+func (a api) latestMessages(ctx context.Context, channelID string) ([]*discordgo.Message, error) {
+	return a.messages(ctx, channelID, url.Values{})
+}
+
+// messagesAfter returns up to 100 messages that directly follow messageID.
+func (a api) messagesAfter(ctx context.Context, channelID, messageID string) ([]*discordgo.Message, error) {
+	return a.messages(ctx, channelID, url.Values{"after": {messageID}})
+}
+
+func (a api) messages(ctx context.Context, channelID string, query url.Values) ([]*discordgo.Message, error) {
+	query.Set("limit", strconv.Itoa(100))
+	var messages []*discordgo.Message
+	endpoint := discordgo.EndpointChannelMessages(channelID)
+	err := a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), endpoint, nil, &messages)
+	return messages, err
+}
+
+func (a api) deleteMessage(ctx context.Context, channelID, messageID string) error {
+	return a.call(ctx, http.MethodDelete, discordgo.EndpointChannelMessage(channelID, messageID), discordgo.EndpointChannelMessage(channelID, "")+"#delete", nil, nil)
+}
+
+func (a api) endPoll(ctx context.Context, channelID, messageID string) error {
+	endpoint := discordgo.EndpointPollExpire(channelID, messageID)
+	return a.call(ctx, http.MethodPost, endpoint, endpoint, nil, nil)
+}
+
+func (a api) directMessage(ctx context.Context, userID string, embed *discordgo.MessageEmbed) error {
+	var channel discordgo.Channel
+	endpoint := discordgo.EndpointUserChannels("@me")
+	body := map[string]string{"recipient_id": userID}
+	if err := a.call(ctx, http.MethodPost, endpoint, endpoint, body, &channel); err != nil {
+		return err
+	}
+	return a.sendEmbed(ctx, channel.ID, embed)
+}
+
+// isOwn reports whether the bot wrote the message.
+func (a api) isOwn(message *discordgo.Message) bool {
+	return message.Author != nil && a.session.State.User != nil && message.Author.ID == a.session.State.User.ID
+}
+
+// guildLocks holds a lock per guild.
+type guildLocks struct {
+	mu    sync.Mutex
+	locks map[string]chan struct{}
+}
+
+func newGuildLocks() *guildLocks {
+	return &guildLocks{locks: make(map[string]chan struct{})}
+}
+
+// lock waits for the guild's lock until ctx is done.
+func (l *guildLocks) lock(ctx context.Context, guildID string) (unlock func(), err error) {
+	l.mu.Lock()
+	guildLock := l.locks[guildID]
+	if guildLock == nil {
+		guildLock = make(chan struct{}, 1)
+		l.locks[guildID] = guildLock
+	}
+	l.mu.Unlock()
+	select {
+	case guildLock <- struct{}{}:
+		return func() { <-guildLock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}

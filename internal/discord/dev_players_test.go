@@ -30,10 +30,6 @@ func (realMinimums) FetchOSRSConfig(context.Context) (*firebase.OSRSConfig, erro
 func runWithBoards(t *testing.T, test func(t *testing.T, b *devBot)) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.stop()
-		if err := b.store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", BOTWChannelID: "botw", BOTWMsgID: "90",
-			SOTWChannelID: "sotw", SOTWMsgID: "91", BOTWOverallChannelID: "overall", BOTWOverallMsgID: "92", SOTWOverallChannelID: "old", SOTWOverallMsgID: "93"}); err != nil {
-			t.Fatalf("SaveGuild: %v", err)
-		}
 		b.pointsStart = time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC)
 		b.metrics = realMinimums{}
 		b.start(t)
@@ -46,21 +42,25 @@ func (b *devBot) players(user, action string) string {
 		Name: "action", Type: discordgo.ApplicationCommandOptionString, Value: action})
 }
 
-// board returns the lines of a board that name a member.
-func (b *devBot) board(t *testing.T, path, title string) []string {
+// card returns the card of the weekly post whose title starts with prefix.
+func (b *devBot) card(t *testing.T, prefix string) *discordgo.MessageEmbed {
 	t.Helper()
-	b.discord.mu.Lock()
-	defer b.discord.mu.Unlock()
-	embed := b.discord.embeds["/channels/"+path]
-	if embed == nil {
-		t.Fatalf("no board at %s", path)
+	post := b.discord.weeklyPost(t)
+	for _, card := range post.embeds {
+		if strings.HasPrefix(card.Title, prefix) {
+			return card
+		}
 	}
-	if embed.Title != title {
-		t.Errorf("title = %q, want %q", embed.Title, title)
-	}
+	t.Fatalf("the weekly post has no card %q: %+v", prefix, post)
+	return nil
+}
+
+// board returns the lines of a card that give points to a member.
+func (b *devBot) board(t *testing.T, title string) []string {
+	t.Helper()
 	var lines []string
-	for line := range strings.Lines(embed.Description) {
-		if line = strings.TrimSpace(line); strings.Contains(line, "points: `") {
+	for line := range strings.Lines(b.card(t, title).Description) {
+		if line = strings.TrimSpace(line); strings.HasSuffix(line, " points") {
 			lines = append(lines, line)
 		}
 	}
@@ -68,8 +68,8 @@ func (b *devBot) board(t *testing.T, path, title string) []string {
 }
 
 const (
-	bossTitle  = "🎯 Boss of the Week - Weekly Leaderboard"
-	skillTitle = "📚 Skill of the Week - Weekly Leaderboard"
+	bossTitle  = "🎯 Boss of the Week: "
+	skillTitle = "📚 Skill of the Week: "
 )
 
 func TestTestPlayersPlayAWholeRound(t *testing.T) {
@@ -85,13 +85,12 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		want := []string{
-			"🥇 Ada - points: `8,000`", "🥈 Bram - points: `7,000`", "🥈 Cleo - points: `7,000`",
-			"**4.** Dirk - points: `5,000`", "**5.** Eva - points: `5,000`",
+			"🥇 **Ada** · 286 kills · +8,000 points", "🥈 **Bram** · 229 kills · +7,000 points", "🥈 **Cleo** · 229 kills · +7,000 points",
+			"4️⃣ **Dirk** · 171 kills · +5,000 points", "5️⃣ **Eva** · 114 kills · +5,000 points",
 		}
-		if diff := cmp.Diff(want, b.board(t, "botw/messages/90", bossTitle)); diff != "" {
+		if diff := cmp.Diff(want, b.board(t, bossTitle)); diff != "" {
 			t.Errorf("Boss board on Friday (-want +got):\n%s", diff)
 		}
-		wantContains(t, "Boss board on Friday", b.discord.embeds["/channels/botw/messages/90"].Description, "• *test:Ada: 286 KC*")
 
 		// The week started in the old quarter, so the new one starts empty.
 		b.jump("owner", "sunday")
@@ -99,7 +98,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		wantPointsLog(t, b, "Weekly Rollover Complete", "  - Points: 7 members got points", "  - Points: 8 members got points")
 		wantPoints(t, b, "2026-Q4", map[string]int{"Ada": 8000 + 3000, "Bram": 7000 + 3500, "Cleo": 7000 + 2500, "Dirk": 5000 + 2500,
 			"Eva": 7000, "Finn": 7000, "Gwen": 7000, "Kim": 2000})
-		if got := b.board(t, "overall/messages/92", "🎯 Quarter 1"); len(got) != 0 {
+		if got := b.board(t, "🏆 Most points in Quarter 1"); len(got) != 0 {
 			t.Errorf("new quarter board = %q, want nobody", got)
 		}
 
@@ -119,15 +118,13 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 			"Kim":  2000, // only skills
 		}) // Iris is just under the minimum, Luuk does nothing
 		want = []string{
-			"🥇 Ada - points: `11,000`", "🥈 Bram - points: `10,500`", "🥉 Cleo - points: `9,500`", "**4.** Dirk - points: `7,500`",
-			"**5.** Eva - points: `7,000`", "**5.** Finn - points: `7,000`", "**5.** Gwen - points: `7,000`", "**5.** Hugo - points: `7,000`", "**5.** Jaap - points: `7,000`",
-			"**10.** Kim - points: `2,000`",
+			"🥇 **Ada** · 11,000 points", "🥈 **Bram** · 10,500 points", "🥉 **Cleo** · 9,500 points", "4️⃣ **Dirk** · 7,500 points",
+			"5️⃣ **Eva** · 7,000 points", "5️⃣ **Finn** · 7,000 points", "5️⃣ **Gwen** · 7,000 points", "5️⃣ **Hugo** · 7,000 points", "5️⃣ **Jaap** · 7,000 points",
+			"🔟 **Kim** · 2,000 points",
 		}
-		if diff := cmp.Diff(want, b.board(t, "overall/messages/92", "🎯 Quarter 1")); diff != "" {
+		if diff := cmp.Diff(want, b.board(t, "🏆 Most points in Quarter 1")); diff != "" {
 			t.Errorf("quarter board (-want +got):\n%s", diff)
 		}
-		wantContains(t, "Skill overall message", b.discord.embeds["/channels/old/messages/93"].Description, "<#overall>")
-
 		if diff := cmp.Diff(map[string]bool{"Zezima": true}, b.hiscores.asked); diff != "" {
 			t.Errorf("asked the real hiscores about (-want +got):\n%s", diff)
 		}
@@ -138,7 +135,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		// Removed in the middle of a week.
 		b.jump("owner", "friday")
 		letSchedulerRun()
-		if got := b.board(t, "sotw/messages/91", skillTitle); len(got) != 10 {
+		if got := b.board(t, skillTitle); len(got) != 10 {
 			t.Errorf("Skill board before removing = %q, want 10 members", got)
 		}
 		wantContains(t, "reply", b.players("owner", "remove"), "Removed 12 test players")
@@ -271,9 +268,9 @@ func wantNoTestPlayers(t *testing.T, b *devBot) {
 	if left := names(`SELECT start_time FROM metric_weeks WHERE members_reached != 0`); len(left) > 0 {
 		t.Errorf("weeks that still count test players: %q", left)
 	}
-	for path, embed := range b.discord.embeds {
-		if strings.Contains(embed.Description, "Ada") {
-			t.Errorf("board %s still shows test players: %s", path, embed.Description)
+	for _, message := range b.discord.messages(t, eventsName) {
+		if len(message.embeds) > 1 && strings.Contains(render(message), "Ada") { // a finished card keeps its names
+			t.Errorf("the weekly post still shows test players:\n%s", render(message))
 		}
 	}
 }
@@ -312,7 +309,9 @@ func TestAQuarterEndsWithItsBonus(t *testing.T) {
 			"Ada": 13*11000 + 30000, "Bram": 13*10500 + 20000, "Cleo": 13*9500 + 10000, "Dirk": 13 * 7500,
 			"Eva": 91000, "Finn": 91000, "Gwen": 91000, "Hugo": 91000, "Jaap": 91000, "Kim": 13 * 2000,
 		})
-		if got := b.board(t, "overall/messages/92", "🎯 Quarter 2"); len(got) != 0 {
+		wantContains(t, "first post of the quarter", b.discord.weeklyPost(t).content, "# Quarter 2, week 1 of 13\n",
+			"🏆 Quarter 1: 🥇 **Ada** · 🥈 **Bram** · 🥉 **Cleo**")
+		if got := b.board(t, "🏆 Most points in Quarter 2"); len(got) != 0 {
 			t.Errorf("new quarter board = %q, want nobody", got)
 		}
 	})

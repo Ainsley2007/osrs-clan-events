@@ -101,7 +101,7 @@ A separate PB Category for an alternate ruleset of the same activity (for exampl
 _Avoid_: Shared leaderboard lane, mode flag on one category
 
 **Proof Queue**:
-The moderation stream of Pending Submissions shown in the `pb-proofs` channel.
+The moderation stream of Pending Submissions shown in the `#submissions` channel. An approved submission stays there as one line.
 _Avoid_: Leaderboard feed, audit log
 
 **PB Moderation Reaction**:
@@ -141,6 +141,18 @@ _Avoid_: PB Category, activity slug
 **Metric Pool**:
 The configured set of bosses or skills eligible to be chosen as the Competition Metric for a new week.
 _Avoid_: Leaderboard group, command choices
+
+**Weekly Post**:
+The one message per week in the `#events` channel with the live standings of BOTW, SOTW and the Quarter. When the week ends it shrinks to the Finished Card, and the next week gets a new message.
+_Avoid_: Dashboard, weekly board, leaderboard message
+
+**Finished Card**:
+What a Weekly Post shows after its week: the winners per medal and how many members reached a goal.
+_Avoid_: Archive, summary post
+
+**Warm-up Week**:
+A week before the points start. It has a Weekly Post but pays nothing and has no Quarter leaderboard.
+_Avoid_: Test week, trial
 
 **Weekly Poll**:
 The Discord poll in which the clan votes for the next Competition Metric, one for BOTW and one for SOTW, open from Friday to Sunday 00:00 UTC. Its options are Crowd Favourite, Run It Back and Mystery Pick.
@@ -220,7 +232,7 @@ _Avoid_: Removed account, deleted account
 
 ## Example Dialogue
 
-Dev: "A user posted a run in `pb-proofs`; is that already their PB?"  
+Dev: "A user posted a run in `#submissions`; is that already their PB?"  
 Domain expert: "No, that is a **Pending Submission** in the **Proof Queue**. It becomes an **Accepted PB** only after moderator approval."  
 Dev: "So the public board updates from the accepted value, not from every submission?"  
 Domain expert: "Exactly. The **Group Bundle Message** reflects **Accepted PB** times per **PB Category** within its **Leaderboard Group**."

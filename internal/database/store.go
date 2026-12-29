@@ -91,21 +91,21 @@ const (
 	PBSubmissionRejected PBSubmissionStatus = "rejected"
 )
 
-// Guild holds a Discord server's bot configuration: the channels, categories and
-// messages the bot manages, and the weekly rollover schedule.
+// Guild holds a Discord server's bot configuration: the channels and categories
+// the bot manages, and the weekly rollover schedule. The BOTW and SOTW channels
+// and the three old categories are from before the Clan Events category; the bot
+// removes them and empties their fields.
 type Guild struct {
 	GuildID                string
 	LogChannelID           string
+	EventsCategoryID       string
+	EventsChannelID        string
 	BOTWCategoryID         string
 	BOTWChannelID          string
 	BOTWOverallChannelID   string
-	BOTWMsgID              string
-	BOTWOverallMsgID       string
 	SOTWCategoryID         string
 	SOTWChannelID          string
 	SOTWOverallChannelID   string
-	SOTWMsgID              string
-	SOTWOverallMsgID       string
 	PBCategoryID           string
 	PBLeaderboardChannelID string
 	PBProofsChannelID      string
@@ -166,6 +166,17 @@ type MetricPoll struct {
 	FavouriteVotes  int
 	RepeatVotes     int
 	MysteryVotes    int
+	MessageRemoved  bool // also if the bot gave up on removing it
+}
+
+// WeeklyPost is the message in the events channel about one week. It is
+// Finished once it shows the end result.
+type WeeklyPost struct {
+	GuildID   string
+	WeekStart time.Time // Sunday 00:00 UTC
+	ChannelID string
+	MessageID string
+	Finished  bool
 }
 
 // ForcedMetric is an admin's pick for the week that starts at WeekStart.

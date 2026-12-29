@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"errors"
 
 	"osrs-events/internal/competition"
@@ -24,11 +25,6 @@ var ErrDMUnreachable = errors.New("user can't receive DMs from the bot")
 
 // Notifier sends user-facing Discord messages triggered by background jobs.
 type Notifier interface {
-	SendRolloverCompleteLog(channelID string, completed, new []RolloverEvent, unresolvedRSNs []string)
-	SendAccountNotFoundDM(discordUserID, guildID, rsn string) error
+	SendRolloverCompleteLog(ctx context.Context, channelID string, completed, new []RolloverEvent, unresolvedRSNs []string)
+	SendAccountNotFoundDM(ctx context.Context, discordUserID, guildID, rsn string) error
 }
-
-type noopNotifier struct{}
-
-func (noopNotifier) SendRolloverCompleteLog(string, []RolloverEvent, []RolloverEvent, []string) {}
-func (noopNotifier) SendAccountNotFoundDM(string, string, string) error                         { return nil }

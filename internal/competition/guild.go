@@ -46,27 +46,18 @@ func (s *GuildService) EnsureGuild(ctx context.Context, guildID string) (*databa
 		return guild, nil
 	}
 	if !errors.Is(err, database.ErrNotFound) {
-		// Saving a fresh guild here would wipe its channel settings.
 		return nil, fmt.Errorf("load guild %s: %w", guildID, err)
 	}
-	guild = &database.Guild{
-		GuildID:      guildID,
-		IntervalDay:  "Sunday",
-		IntervalTime: "22:00",
-	}
-	if err := s.store.SaveGuild(ctx, guild); err != nil {
+	if err := s.store.CreateGuild(ctx, guildID); err != nil {
 		return nil, fmt.Errorf("create guild: %w", err)
 	}
-	return guild, nil
+	return s.store.Guild(ctx, guildID)
 }
 
 // UpdateLogChannel sets the channel the bot posts logs to.
 func (s *GuildService) UpdateLogChannel(ctx context.Context, guildID, channelID string) error {
-	guild, err := s.EnsureGuild(ctx, guildID)
-	if err != nil {
+	if _, err := s.EnsureGuild(ctx, guildID); err != nil {
 		return err
 	}
-
-	guild.LogChannelID = channelID
-	return s.store.SaveGuild(ctx, guild)
+	return s.store.SetLogChannel(ctx, guildID, channelID)
 }

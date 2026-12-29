@@ -132,6 +132,35 @@ func (s *SQLiteStore) QuarterScores(ctx context.Context, guildID, quarter string
 	return scores, rows.Err()
 }
 
+// PaidMembers returns how many members source paid for onceKey.
+func (s *SQLiteStore) PaidMembers(ctx context.Context, guildID string, source PointSource, onceKey string) (int, error) {
+	var members int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT discord_user_id) FROM point_payouts WHERE guild_id = ? AND source = ? AND once_key = ?`,
+		guildID, source, onceKey).Scan(&members)
+	return members, err
+}
+
+// QuarterBonuses returns who got a bonus for a quarter, highest first.
+func (s *SQLiteStore) QuarterBonuses(ctx context.Context, guildID, quarter string) ([]QuarterScore, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT discord_user_id, amount FROM point_payouts
+		WHERE guild_id = ? AND quarter = ? AND source = ? ORDER BY amount DESC, discord_user_id`,
+		guildID, quarter, PointSourceQuarterTop3)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var bonuses []QuarterScore
+	for rows.Next() {
+		var bonus QuarterScore
+		if err := rows.Scan(&bonus.DiscordUserID, &bonus.Points); err != nil {
+			return nil, err
+		}
+		bonuses = append(bonuses, bonus)
+	}
+	return bonuses, rows.Err()
+}
+
 // TotalPoints returns a member's points over all quarters.
 func (s *SQLiteStore) TotalPoints(ctx context.Context, guildID, discordUserID string) (int, error) {
 	var total int

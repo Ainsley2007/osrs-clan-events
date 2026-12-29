@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"osrs-events/internal/clock"
+	"osrs-events/internal/competition"
 )
 
 // Scheduler runs background jobs until Stop is called or the context passed
@@ -25,41 +26,41 @@ type Scheduler struct {
 	snapshots        Snapshots
 	points           Points
 	votes            Votes
-	leaderboards     LeaderboardUpdater
-	categoryRenamer  CategoryRenamer
+	publisher        Publisher
+	proofs           ProofReminder
+	problems         competition.ProblemLog
 	notifier         Notifier
 	clock            Clock
 	missingAccountMu sync.Mutex
-	pollResultWait   time.Duration // how long a rollover waits for final poll results
-	clockAhead       time.Duration // clock.Ahead when the running events were last refreshed for it
+	pollResultWait   time.Duration           // how long a rollover waits for final poll results
+	clockAhead       time.Duration           // clock.Ahead when the running events were last refreshed for it
+	toPublish        map[string]*guildChange // by guild; only used by the week change, never at the same time
 
 	cancel   context.CancelFunc // cancels the context derived in Start
 	wg       sync.WaitGroup     // tracks goroutines started by Start
 	stopOnce sync.Once
 }
 
-// New returns a Scheduler that uses the real clock. A nil notifier disables
-// notifications.
-func New(store Store, events Events, snapshots Snapshots, points Points, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier) *Scheduler {
-	return NewWithClock(store, events, snapshots, points, votes, leaderboards, categoryRenamer, notifier, realClock{})
+// New returns a Scheduler that uses the real clock.
+func New(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, problems competition.ProblemLog, notifier Notifier) *Scheduler {
+	return NewWithClock(store, events, snapshots, points, votes, publisher, proofs, problems, notifier, realClock{})
 }
 
 // NewWithClock is like New but takes the clock to use, for tests.
-func NewWithClock(store Store, events Events, snapshots Snapshots, points Points, votes Votes, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier, clock Clock) *Scheduler {
-	if notifier == nil {
-		notifier = noopNotifier{}
-	}
+func NewWithClock(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, problems competition.ProblemLog, notifier Notifier, clock Clock) *Scheduler {
 	return &Scheduler{
-		store:           store,
-		events:          events,
-		snapshots:       snapshots,
-		points:          points,
-		votes:           votes,
-		leaderboards:    leaderboards,
-		categoryRenamer: categoryRenamer,
-		notifier:        notifier,
-		clock:           clock,
-		pollResultWait:  30 * time.Second,
+		store:          store,
+		events:         events,
+		snapshots:      snapshots,
+		points:         points,
+		votes:          votes,
+		publisher:      publisher,
+		proofs:         proofs,
+		problems:       problems,
+		toPublish:      make(map[string]*guildChange),
+		notifier:       notifier,
+		clock:          clock,
+		pollResultWait: 30 * time.Second,
 	}
 }
 
@@ -85,7 +86,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 	// Take initial snapshot update for all active events asynchronously (don't block startup)
 	s.wg.Go(func() {
 		log.Println("Taking initial snapshot update for active events...")
-		s.updateActiveSnapshots(ctx)
+		s.updateAll(ctx)
 	})
 	s.wg.Go(func() { s.runCompletionCheck(ctx) })
 	s.wg.Go(func() { s.runHourlyUpdates(ctx) })

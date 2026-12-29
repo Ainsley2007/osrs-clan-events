@@ -16,6 +16,8 @@ type Store interface {
 	SnapshotsByEvent(ctx context.Context, eventID int64) ([]*database.Snapshot, error)
 	AllActiveEvents(ctx context.Context) ([]*database.Event, error)
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	ListGuildIDs(ctx context.Context) ([]string, error)
+	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	DeactivateEvent(ctx context.Context, eventID int64) error
 	UpsertMissingAccountNotificationFailure(ctx context.Context, notification *database.MissingAccountNotification) error
 	PendingMissingAccountNotifications(ctx context.Context) ([]*database.MissingAccountNotification, error)
@@ -41,6 +43,7 @@ type Snapshots interface {
 // Points is the part of competition.PointsService the scheduler uses.
 type Points interface {
 	PayWeek(ctx context.Context, event *database.Event) (competition.WeekPayout, error)
+	PaidWeek(ctx context.Context, event *database.Event) (competition.WeekPayout, error)
 	SettleQuarters(ctx context.Context) (guildIDs []string, err error)
 }
 
@@ -48,17 +51,19 @@ type Points interface {
 type Votes interface {
 	OpenPolls(ctx context.Context, now time.Time)
 	ClosePolls(ctx context.Context, now time.Time, wait time.Duration)
+	RemoveUsedPolls(ctx context.Context, now time.Time)
 }
 
-// LeaderboardUpdater redraws the weekly BOTW and SOTW leaderboards and the one
-// of the quarter; package discord implements it.
-type LeaderboardUpdater interface {
-	UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error
-	UpdateQuarterLeaderboard(ctx context.Context, guildID string) error
-}
-
-// CategoryRenamer renames a guild's event categories; package discord
+// Publisher shows a guild's competitions on Discord; package discord
 // implements it.
-type CategoryRenamer interface {
-	RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error
+type Publisher interface {
+	// Publish makes channels that are missing and updates the weekly post. An
+	// error means that it is worth trying again soon.
+	Publish(ctx context.Context, guildID string, startOrWeekChange bool) error
+}
+
+// ProofReminder reminds admins of proofs that wait for review; package discord
+// implements it.
+type ProofReminder interface {
+	Remind(ctx context.Context, guildID string)
 }
