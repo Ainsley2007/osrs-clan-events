@@ -240,18 +240,20 @@ func TestGuildService(t *testing.T) {
 	}
 }
 
-// brokenGuildStore fails every Guild lookup and records saves.
+// brokenGuildStore fails every Guild lookup and counts writes.
 type brokenGuildStore struct {
 	GuildStore
-	saved []*database.Guild
+	writes int
 }
 
 func (b *brokenGuildStore) Guild(context.Context, string) (*database.Guild, error) {
 	return nil, errors.New("database is locked")
 }
 
-func (b *brokenGuildStore) SaveGuild(_ context.Context, g *database.Guild) error {
-	b.saved = append(b.saved, g)
+func (b *brokenGuildStore) CreateGuild(context.Context, string) error { b.writes++; return nil }
+
+func (b *brokenGuildStore) SetLogChannel(context.Context, string, string) error {
+	b.writes++
 	return nil
 }
 
@@ -268,8 +270,8 @@ func TestEnsureGuildLookupErrorSavesNothing(t *testing.T) {
 	if err := svc.UpdateLogChannel(t.Context(), "g1", "logs"); err == nil {
 		t.Error("UpdateLogChannel() error = nil, want the lookup error")
 	}
-	if len(store.saved) != 0 {
-		t.Errorf("SaveGuild called %d times, want 0", len(store.saved))
+	if store.writes != 0 {
+		t.Errorf("wrote %d times, want 0", store.writes)
 	}
 }
 

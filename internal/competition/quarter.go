@@ -50,6 +50,28 @@ func (q Quarter) End() time.Time {
 	return Quarter{q.Year, q.Number + 1}.Start() // time.Date turns month 13 into January
 }
 
+// Weeks returns how many weeks the quarter has, 12 to 14.
+func (q Quarter) Weeks() int {
+	return int(q.End().Sub(q.Start()) / week)
+}
+
+const week = 7 * 24 * time.Hour
+
+// Week is a week of competitions, from a Sunday 00:00 UTC to the next one.
+type Week struct{ Start time.Time }
+
+// WeekOf returns the week that t is in.
+func WeekOf(t time.Time) Week { return Week{weekStartOf(t)} }
+
+// Previous returns the week before w.
+func (w Week) Previous() Week { return Week{w.Start.Add(-week)} }
+
+// Quarter returns the quarter that the week belongs to.
+func (w Week) Quarter() Quarter { return QuarterOf(w.Start) }
+
+// Number returns which week of its quarter it is, from 1.
+func (w Week) Number() int { return int(w.Start.Sub(w.Quarter().Start())/week) + 1 }
+
 // weekStartOf returns the start of the week that t is in: the last Sunday
 // 00:00 UTC up to t.
 func weekStartOf(t time.Time) time.Time {
