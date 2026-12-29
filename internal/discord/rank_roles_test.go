@@ -305,8 +305,9 @@ func TestNewRolesGetTheirNameLater(t *testing.T) {
 				}
 				if refused { // the bot goes on
 					b.wantRoles(t, "user: "+first.Name)
-					if log := b.discord.takeAdminLog(); len(log) != 1 || !strings.Contains(log[0], "Manage Roles") {
-						t.Errorf("admin log = %q, want one message about the rights", log)
+					if log := b.discord.takeAdminLog(); len(log) != 1 || !strings.Contains(log[0], "Manage Roles") ||
+						!strings.Contains(log[0], "set the name of the role Sapphire: ") || strings.Contains(log[0], "Rank role ") {
+						t.Errorf("admin log = %q, want one message about the rights with the names of the ranks", log)
 					}
 				}
 

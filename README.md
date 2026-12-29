@@ -36,10 +36,10 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - **Rank-up posts** — the log channel gets a post for every change of rank, just as fast, with the account names to give the rank in the game. An admin clicks **Updated in game** when that is done.
 - Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
 
-**Another name or picture for a rank:**
+**Another name, number of points, picture or color for a rank:**
 
 1. Put a square PNG of at least 64x64 pixels and at most 256 KB in `internal/ranks/pictures`.
-2. Change the name, the picture or the color of its line in `internal/ranks/ranks.go`. Never change the order of the lines.
+2. Change the name, the points, the picture or the color of its line in `internal/ranks/ranks.go`. Never change the order of the lines. Pick a light shade as the color, because names stand on a dark background.
 3. Open a pull request. Its checks name a picture that does not fit. After the merge the bot changes the existing role at its next start, so nobody loses a rank.
 
 ### Personal bests (PB)

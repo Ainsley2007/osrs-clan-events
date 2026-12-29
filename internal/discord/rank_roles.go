@@ -148,7 +148,7 @@ func (k *rankKeeper) renameRoles(ctx context.Context, guild *discordgo.Guild, sa
 		if err := patiently(ctx, func() error {
 			return k.api.editRole(ctx, guild.ID, role.RoleID, discordgo.RoleParams{Name: name})
 		}); err != nil {
-			err = fmt.Errorf("rename the role %s to %s: %w", role.Name, name, err)
+			err = fmt.Errorf("set the name of the role %s: %w", name, err)
 			if !isRefused(err) {
 				return err
 			}
