@@ -335,7 +335,7 @@ func wantContains(t *testing.T, what, got string, wants ...string) {
 
 func TestDevJumpPlaysAWholeRound(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		wantContains(t, "/start reply", b.command("owner", "start"), "started")
+		wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
 		first := map[database.EventType]string{
 			database.EventTypeBOTW: b.event(t, database.EventTypeBOTW).MetricJSONID,
 			database.EventTypeSOTW: b.event(t, database.EventTypeSOTW).MetricJSONID,

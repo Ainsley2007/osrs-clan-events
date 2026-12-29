@@ -288,7 +288,7 @@ func TestDevPlayersIsAdminOnly(t *testing.T) {
 func TestTestPlayersJoinBeforeAWeekRuns(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		wantContains(t, "reply", b.players("owner", "add"), "12 test players")
-		wantContains(t, "/start reply", b.command("owner", "start"), "started")
+		wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		if scores, err := b.store.QuarterScores(t.Context(), "g1", "2026-Q4"); err != nil || len(scores) == 0 {

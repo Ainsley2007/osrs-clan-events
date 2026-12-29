@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -21,37 +22,68 @@ const WeekChangeTimeout = 5 * time.Minute
 // by a shutdown, so it must stay well below the time a shutdown may take.
 const commitTimeout = 30 * time.Second
 
-// StartWeek starts a Boss and a Skill of the Week with a start value for every
-// account that is on the hiscores. If it returns an error, nothing was started.
-// Cancelling ctx stops the fetch.
-func (s *EventService) StartWeek(ctx context.Context, guildID string) (botw, sotw *database.Event, err error) {
+// StartedWeek is what StartWeek started.
+type StartedWeek struct {
+	Events   []*database.Event // the Boss, the Skill or both, in that order
+	NotFound []string          // RSNs without a start value, because the hiscores do not know them
+}
+
+// WeekRunningError is returned by StartWeek if the Boss and the Skill both run.
+type WeekRunningError struct {
+	Ends time.Time
+}
+
+func (e *WeekRunningError) Error() string {
+	return "the weekly competitions are already running, until " + e.Ends.Format(time.DateTime)
+}
+
+// StartWeek starts the Boss and the Skill of the Week, with a start value for
+// every account that is on the hiscores. If one of them runs already, it starts
+// only the other, until the same Sunday. If it returns an error, nothing was
+// started. Cancelling ctx stops the fetch.
+func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedWeek, error) {
 	fetch, cancel := context.WithTimeout(ctx, WeekChangeTimeout)
 	defer cancel()
-	if err := s.checkNothingRuns(fetch, guildID); err != nil {
-		return nil, nil, err
-	}
-	botw, _, err = s.prepareBOTWEvent(fetch, guildID, clock.Now(), "")
+	running, err := s.runningEvents(fetch, guildID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("pick a boss: %w", err)
+		return nil, err
 	}
-	sotw, _, err = s.prepareSOTWEvent(fetch, guildID, clock.Now(), "")
-	if err != nil {
-		return nil, nil, fmt.Errorf("pick a skill: %w", err)
+	var events []*database.Event
+	if !hasType(running, database.EventTypeBOTW) {
+		event, _, err := s.prepareBOTWEvent(fetch, guildID, clock.Now(), "")
+		if err != nil {
+			return nil, fmt.Errorf("pick a boss: %w", err)
+		}
+		events = append(events, event)
 	}
-	events := []*database.Event{botw, sotw}
+	if !hasType(running, database.EventTypeSOTW) {
+		event, _, err := s.prepareSOTWEvent(fetch, guildID, clock.Now(), "")
+		if err != nil {
+			return nil, fmt.Errorf("pick a skill: %w", err)
+		}
+		events = append(events, event)
+	}
+	if len(events) == 0 {
+		return nil, &WeekRunningError{Ends: lastEnd(running)}
+	}
 
 	result, err := s.snapshotService.FetchStatsForNewEvents(fetch, guildID, events)
 	if err := fetchProblem(fetch, guildID, result, err); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(result.FetchedStats) == 0 {
-		return nil, nil, errors.New("no participants found")
+		return nil, errors.New("there are no accounts to look up")
 	}
 
 	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
 	defer cancel()
-	if err := s.checkNothingRuns(commit, guildID); err != nil {
-		return nil, nil, err
+	running, err = s.runningEvents(commit, guildID)
+	if err != nil {
+		return nil, err
+	}
+	events = slices.DeleteFunc(events, func(e *database.Event) bool { return hasType(running, e.Type) })
+	if len(events) == 0 {
+		return nil, &WeekRunningError{Ends: lastEnd(running)}
 	}
 	now := clock.Now() // the fetch may have passed the end of a week
 	var starts []*database.EventWithSnapshots
@@ -59,25 +91,46 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (botw, sot
 		event.StartTime, event.EndTime, event.IsActive = now, nextWeekStart(now), true
 		snapshots, err := s.snapshotService.InitialSnapshots(commit, event, result.FetchedStats)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		starts = append(starts, &database.EventWithSnapshots{Event: event, Snapshots: snapshots})
 	}
 	if err := s.store.CreateEventsWithSnapshots(commit, starts); err != nil {
-		return nil, nil, fmt.Errorf("save the competitions: %w", err)
+		return nil, fmt.Errorf("save the competitions: %w", err)
 	}
-	return botw, sotw, nil
+	return &StartedWeek{Events: events, NotFound: notFoundRSNs(result)}, nil
 }
 
-func (s *EventService) checkNothingRuns(ctx context.Context, guildID string) error {
-	events, err := s.runningEvents(ctx, guildID)
-	if err != nil {
-		return err
+func hasType(events []*database.Event, eventType database.EventType) bool {
+	return slices.ContainsFunc(events, func(e *database.Event) bool { return e.Type == eventType })
+}
+
+// lastEnd returns when the last of events ends, or the zero time without events.
+func lastEnd(events []*database.Event) time.Time {
+	var end time.Time
+	for _, event := range events {
+		if event.EndTime.After(end) {
+			end = event.EndTime
+		}
 	}
-	if len(events) > 0 {
-		return fmt.Errorf("%s: %w", strings.ToUpper(string(events[0].Type)), ErrEventAlreadyRunning)
+	return end
+}
+
+// notFoundRSNs returns the accounts that are not on the hiscores, also those
+// that were not looked up because they have been missing for days.
+func notFoundRSNs(result *UpdateSnapshotsForEventsResult) []string {
+	var rsns []string
+	for _, f := range result.FailedUpdates {
+		var notFound *osrs.PlayerNotFoundError
+		if errors.As(f.Error, &notFound) {
+			rsns = append(rsns, f.RSN)
+		}
 	}
-	return nil
+	for _, p := range result.ParkedAccounts {
+		rsns = append(rsns, p.RSN)
+	}
+	slices.Sort(rsns)
+	return rsns
 }
 
 // runningEvents returns the guild's active Boss events, then its Skill events.
@@ -126,7 +179,12 @@ func failedAccounts(failures []FailedAccountUpdate) string {
 			continue
 		}
 		seen[f.AccountID] = true
-		names = append(names, fmt.Sprintf("%s (%s)", f.RSN, f.Reason()))
+		reason := f.Reason()
+		var netErr net.Error // its text has the web address
+		if errors.As(f.Error, &netErr) {
+			reason = "no answer"
+		}
+		names = append(names, fmt.Sprintf("%s (%s)", f.RSN, reason))
 	}
 	slices.Sort(names)
 	if more := len(names) - maxNames; more > 0 {

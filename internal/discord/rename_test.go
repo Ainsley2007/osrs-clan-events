@@ -49,7 +49,7 @@ func TestARenameNeverHoldsUpANewWeek(t *testing.T) {
 				}
 
 				start := time.Now()
-				wantContains(t, "/start reply", b.command("owner", "start"), "started")
+				wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
 				if took := time.Since(start); took > 2*renameTimeout {
 					t.Errorf("/start took %v, want at most the time limit of two renames", took)
 				}

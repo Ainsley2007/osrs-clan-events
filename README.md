@@ -83,7 +83,7 @@ Categories: `╔═══BOTW═══╗`, `╔═══SOTW═══╗`, and 
 
 | Command | Description |
 |---------|-------------|
-| `/start` | Start BOTW and SOTW for the current week. Takes about a second per account. If the hiscores fail, nothing starts and you can try again. |
+| `/start` | Start BOTW and SOTW for the current week. If one of them runs already, it starts the other until the same Sunday. Takes about a second per account. If the hiscores fail, nothing starts and you can try again. |
 | `/force-next` `boss?` `skill?` | Choose next week's boss and/or skill. Beats the poll. |
 | `/addpoints` `user` `amount` | Add points to the total and the current quarter (negative to subtract). |
 | `/setup-logging-channel` `channel` | Channel for competition and rollover logs. |

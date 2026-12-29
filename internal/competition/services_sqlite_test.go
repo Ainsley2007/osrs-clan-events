@@ -289,10 +289,11 @@ func TestStartWeek(t *testing.T) {
 	snapshots := NewSnapshotService(store, hiscores)
 	svc := NewEventService(store, snapshots, &fakeOSRSConfigProvider{})
 
-	botw, sotw, err := svc.StartWeek(ctx, "g1")
-	if err != nil {
-		t.Fatalf("StartWeek: %v", err)
+	started, err := svc.StartWeek(ctx, "g1")
+	if err != nil || len(started.Events) != 2 {
+		t.Fatalf("StartWeek() = %+v, %v, want a Boss and a Skill", started, err)
 	}
+	botw, sotw := started.Events[0], started.Events[1]
 	if botw.MetricJSONID != "Vorkath" || botw.WeekNumber != 1 || !botw.IsActive || botw.ThresholdKC != 50 {
 		t.Errorf("Boss = %+v, want the Vorkath config in week 1", botw)
 	}
@@ -308,8 +309,9 @@ func TestStartWeek(t *testing.T) {
 	if err := snapshots.ValidateRolloverCommitReadiness(ctx, []*database.Event{botw}, "g1"); err != nil {
 		t.Errorf("ValidateRolloverCommitReadiness: %v", err)
 	}
-	if _, _, err := svc.StartWeek(ctx, "g1"); !errors.Is(err, ErrEventAlreadyRunning) {
-		t.Errorf("StartWeek() while running error = %v, want ErrEventAlreadyRunning", err)
+	var running *WeekRunningError
+	if _, err := svc.StartWeek(ctx, "g1"); !errors.As(err, &running) || !running.Ends.Equal(botw.EndTime) {
+		t.Errorf("StartWeek() while running error = %v, want a WeekRunningError until %v", err, botw.EndTime)
 	}
 
 	for _, event := range []*database.Event{botw, sotw} {
@@ -317,8 +319,8 @@ func TestStartWeek(t *testing.T) {
 			t.Fatalf("DeactivateEvent: %v", err)
 		}
 	}
-	if botw, _, err := svc.StartWeek(ctx, "g1"); err != nil || botw.WeekNumber != 2 {
-		t.Errorf("StartWeek() after the week = %+v, %v, want week 2", botw, err)
+	if started, err := svc.StartWeek(ctx, "g1"); err != nil || started.Events[0].WeekNumber != 2 {
+		t.Errorf("StartWeek() after the week = %+v, %v, want week 2", started, err)
 	}
 }
 
@@ -347,7 +349,7 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 	svc := NewEventService(store, NewSnapshotService(store, hiscores), &fakeOSRSConfigProvider{})
 	wantNoStart := func(want string) {
 		t.Helper()
-		if _, _, err := svc.StartWeek(ctx, "g1"); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := svc.StartWeek(ctx, "g1"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("StartWeek() error = %v, want it to contain %q", err, want)
 		}
 		for _, typ := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
@@ -356,7 +358,7 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 			}
 		}
 	}
-	wantNoStart("no participants found")
+	wantNoStart("no accounts to look up")
 	if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
 		t.Fatalf("EnsureParticipant: %v", err)
 	}
@@ -364,6 +366,16 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 		t.Fatalf("SaveAccount: %v", err)
 	}
 	wantNoStart("skill Attack not found")
+}
+
+func TestNotFoundRSNs(t *testing.T) {
+	result := &UpdateSnapshotsForEventsResult{
+		FailedUpdates:  []FailedAccountUpdate{{RSN: "Renamed", Error: &osrs.PlayerNotFoundError{}}, {RSN: "Down", Error: &osrs.APIError{StatusCode: 503}}},
+		ParkedAccounts: []ParkedAccount{{RSN: "Missing for days"}},
+	}
+	if diff := cmp.Diff([]string{"Missing for days", "Renamed"}, notFoundRSNs(result)); diff != "" {
+		t.Errorf("notFoundRSNs() mismatch (-want +got):\n%s", diff)
+	}
 }
 
 func TestDeactivateLongMissingAccounts(t *testing.T) {

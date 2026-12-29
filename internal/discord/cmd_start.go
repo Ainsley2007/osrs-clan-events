@@ -2,12 +2,15 @@ package discord
 
 import (
 	"errors"
+	"fmt"
 	"log"
+	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
-	"osrs-events/internal/database"
 )
 
 func (b *Bot) startCommand() Command {
@@ -30,7 +33,7 @@ func (b *Bot) handleStart(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
-			Content: "⏳ Starting BOTW and SOTW. Looking up every account can take a few minutes...",
+			Content: "⏳ Starting the weekly competitions. Looking up every account can take a few minutes...",
 			Flags:   discordgo.MessageFlagsEphemeral,
 		},
 	}); err != nil {
@@ -38,45 +41,68 @@ func (b *Bot) handleStart(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		return
 	}
 
-	b.wg.Go(func() { b.runStartAndEditReply(s, i) })
+	b.wg.Go(func() { b.runStartAndReport(s, i) })
 }
 
-func (b *Bot) runStartAndEditReply(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	botw, sotw, err := b.eventService.StartWeek(b.running, i.GuildID)
-	if errors.Is(err, competition.ErrEventAlreadyRunning) {
-		editDeferredWithError(s, i.Interaction, errors.New("⏰ the weekly competitions are already running"))
+func (b *Bot) runStartAndReport(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	started, err := b.eventService.StartWeek(b.running, i.GuildID)
+	var running *competition.WeekRunningError
+	if errors.As(err, &running) {
+		editDeferredContent(s, i.Interaction, alreadyRunningText(running.Ends))
 		return
 	}
-	if err != nil {
-		editDeferredFailure(s, i.Interaction, "Nothing was started, you can try again", err)
-		return
-	}
+	title, description, color := startReport(started, err)
+	log.Printf("[Guild %s] /start: %s %s", i.GuildID, title, description)
+	editDeferredContent(s, i.Interaction, fmt.Sprintf("**%s**\n%s", title, description))
 
 	ctx, cancel := cmdContext()
 	defer cancel()
-	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
-
 	guild, err := b.guildService.Guild(ctx, i.GuildID)
-	if err == nil {
-		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeBOTW, botw); err != nil {
-			log.Printf("Failed to rename BOTW category: %v", err)
-		}
-		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, database.EventTypeSOTW, sotw); err != nil {
-			log.Printf("Failed to rename SOTW category: %v", err)
-		}
-		if guild.LogChannelID != "" {
-			startedBy := ""
-			if actor, ok := interactionActor(i); ok {
-				startedBy = actor.ID
+	if err != nil {
+		log.Printf("[Guild %s] No admin log for /start: %v", i.GuildID, err)
+	} else {
+		if actor, ok := interactionActor(i); ok {
+			by := "Requested by"
+			if started != nil {
+				by = "Started by"
 			}
-			sendCompetitionStartedLog(s, guild.LogChannelID, botw.MetricJSONID, sotw.MetricJSONID,
-				botw.WeekNumber, sotw.WeekNumber, botw.EndTime, startedBy)
+			description += fmt.Sprintf("\n\n%s: <@%s>", by, actor.ID)
 		}
-
+		sendStartLog(s, guild.LogChannelID, title, description, color)
 	}
-
-	content := "✅ Weekly competitions started successfully!"
-	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &content}); err != nil {
-		log.Printf("Failed to edit deferred start response: %v", err)
+	if started == nil {
+		return
 	}
+	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
+	if guild == nil {
+		return
+	}
+	for _, event := range started.Events {
+		if err := b.initializerService.RenameCategoryForEvent(ctx, guild, event.Type, event); err != nil {
+			log.Printf("Failed to rename %s category: %v", event.Type, err)
+		}
+	}
+}
+
+func alreadyRunningText(ends time.Time) string {
+	if clock.Now().Before(ends) {
+		return fmt.Sprintf("⏰ The Boss and the Skill of the Week are already running, until <t:%d:F>.", ends.Unix())
+	}
+	return fmt.Sprintf("⏰ The Boss and the Skill of the Week ended <t:%d:F>. The bot starts the next ones by itself.", ends.Unix())
+}
+
+// startReport tells the result of StartWeek, for the admin and for the admin log.
+func startReport(started *competition.StartedWeek, err error) (title, description string, color int) {
+	if err != nil {
+		return "⚠️ Competitions Not Started", fmt.Sprintf("Nothing was started, because %v. You can try `/start` again.", err), 0xFF6600
+	}
+	var text strings.Builder
+	for _, event := range started.Events {
+		fmt.Fprintf(&text, "**%s:** %s (Week %d)\n", strings.ToUpper(string(event.Type)), event.MetricJSONID, event.WeekNumber)
+	}
+	fmt.Fprintf(&text, "**Ends:** <t:%d:F>", started.Events[0].EndTime.Unix())
+	if len(started.NotFound) > 0 {
+		fmt.Fprintf(&text, "\n\n**Not found on the hiscores, so without a start value yet:** %s", rsnPreview(started.NotFound))
+	}
+	return "✅ Competitions Started", text.String(), 0x00AA00
 }

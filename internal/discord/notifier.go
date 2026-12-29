@@ -143,16 +143,20 @@ func formatUnresolvedMissingAccounts(rsns []string) string {
 	}
 	sort.Strings(uniqueRSNs)
 
-	rsnPreview := strings.Join(uniqueRSNs, ", ")
-	if len(rsnPreview) > 900 {
-		rsnPreview = rsnPreview[:900] + "..."
-	}
-
 	return fmt.Sprintf(
 		"**Unresolved Missing Accounts:** %d\n\n%s",
 		len(uniqueRSNs),
-		rsnPreview,
+		rsnPreview(uniqueRSNs),
 	)
+}
+
+// rsnPreview joins rsns, cut off so they fit in a message.
+func rsnPreview(rsns []string) string {
+	preview := strings.Join(rsns, ", ")
+	if len(preview) > 900 {
+		preview = preview[:900] + "..."
+	}
+	return preview
 }
 
 func eventDisplayName(eventType database.EventType) string {
