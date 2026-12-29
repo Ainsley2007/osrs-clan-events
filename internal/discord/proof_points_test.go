@@ -1,0 +1,323 @@
+package discord
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+
+	"osrs-events/internal/clock"
+	"osrs-events/internal/database"
+	"osrs-events/internal/pb"
+)
+
+// The members in the tests about points for proofs. All but Nora are signed up.
+const (
+	ada  = "11"
+	bram = "12"
+	cleo = "13"
+	dirk = "14"
+	emma = "15"
+	nora = "19"
+)
+
+// runProofs runs test on a bot whose points started on 27 December 2026.
+func runProofs(t *testing.T, test func(t *testing.T, b *devBot)) {
+	runProofsFrom(t, time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC), test)
+}
+
+func runProofsFrom(t *testing.T, pointsStart time.Time, test func(t *testing.T, b *devBot)) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.stop()
+		b.pointsStart = pointsStart
+		for id, name := range map[string]string{ada: "Ada", bram: "Bram", cleo: "Cleo", dirk: "Dirk", emma: "Emma", nora: "Nora"} {
+			b.discord.names[id] = name
+			if id != nora {
+				b.member(t, id, 0)
+			}
+		}
+		b.start(t)
+		b.mustInitialize(t)
+		b.startOfMinute(t)
+		test(t, b)
+	})
+}
+
+func textOption(name, value string) *discordgo.ApplicationCommandInteractionDataOption {
+	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionString, Value: value}
+}
+
+func screenshotOption() *discordgo.ApplicationCommandInteractionDataOption {
+	return &discordgo.ApplicationCommandInteractionDataOption{Name: "attachment", Type: discordgo.ApplicationCommandOptionAttachment, Value: "shot"}
+}
+
+func tags(users ...string) string {
+	var out string
+	for _, user := range users {
+		out += "<@" + user + "> "
+	}
+	return out
+}
+
+// lastProof returns the ID of the newest post in #submissions.
+func (b *devBot) lastProof(t *testing.T) string {
+	t.Helper()
+	posts := b.discord.messages(t, submissionsName)
+	return posts[len(posts)-1].id
+}
+
+// sendPB runs /submit-pb and returns the ID of the post.
+func (b *devBot) sendPB(t *testing.T, user, category, timeText string, teammates ...string) string {
+	t.Helper()
+	options := []*discordgo.ApplicationCommandInteractionDataOption{textOption("category", category), screenshotOption(), textOption("time", timeText)}
+	if len(teammates) > 0 {
+		options = append(options, textOption("teammates", tags(teammates...)))
+	}
+	wantContains(t, "/submit-pb reply", b.command(user, "submit-pb", options...), "queued for review")
+	return b.lastProof(t)
+}
+
+// approve approves a proof and checks the line that stays and the end of the
+// line in the admin log.
+func (b *devBot) approve(t *testing.T, messageID, line, points string) {
+	t.Helper()
+	b.discord.takeAdminLog()
+	b.react(t, "owner", pb.ApproveEmoji, messageID)
+	if got := strings.Join(b.discord.takeAdminLog(), "\n"); !strings.HasPrefix(got, " ✅ <@owner> approved ") || !strings.HasSuffix(got, ": "+points+".") {
+		t.Errorf("admin log = %q, want an approval that ends in %q", got, points)
+	}
+	posts := b.discord.messages(t, submissionsName)
+	i := slices.IndexFunc(posts, func(m fakeMessage) bool { return m.id == messageID })
+	if want := line + " · [screenshot](<" + screenshot + ">)"; posts[i].content != want || len(posts[i].embeds) != 0 {
+		t.Errorf("line = %q, want %q", posts[i].content, want)
+	}
+}
+
+func (b *devBot) approvePB(t *testing.T, user, category, timeText, line, points string, teammates ...string) {
+	t.Helper()
+	b.approve(t, b.sendPB(t, user, category, timeText, teammates...), line, points)
+}
+
+func (b *devBot) wantTotals(t *testing.T, want map[string]int) {
+	t.Helper()
+	for user, points := range want {
+		if got, err := b.store.TotalPoints(t.Context(), "g1", user); err != nil || got != points {
+			t.Errorf("points of %s = %d, %v, want %d", b.discord.names[user], got, err, points)
+		}
+	}
+}
+
+func TestPBPointsPerPlace(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ **Vorkath** · Ada · 01:00.00 · 🥇 +3,000 points", "+3,000 points for <@11>")
+		b.approvePB(t, bram, "vorkath", "01:10.00", "✅ **Vorkath** · Bram · 01:10.00 · 🥈 +2,000 points", "+2,000 points for <@12>")
+		b.approvePB(t, cleo, "vorkath", "01:20.00", "✅ **Vorkath** · Cleo · 01:20.00 · 🥉 +1,000 points", "+1,000 points for <@13>")
+		b.approvePB(t, dirk, "vorkath", "01:30.00", "✅ **Vorkath** · Dirk · 01:30.00", "no points, because it is not in the top 3")
+		b.approvePB(t, emma, "vorkath", "01:00.00", "✅ **Vorkath** · Emma · 01:00.00 · 🥇 +3,000 points", "+3,000 points for <@15>")
+		// Whoever is pushed off the board keeps the points.
+		b.approvePB(t, dirk, "vorkath", "00:52.20", "✅ **Vorkath** · Dirk · 00:52.20 · 🥇 +3,000 points", "+3,000 points for <@14>")
+		b.wantTotals(t, map[string]int{ada: 3000, bram: 2000, cleo: 1000, dirk: 3000, emma: 3000})
+	})
+}
+
+func TestPBPointsForTheWholeTeam(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ **Vorkath** · Ada, Bram, Cleo, Dirk, Emma · 01:00.00 · 🥇 +3,000 points each",
+			"+3,000 points for <@11>, <@12>, <@13>, <@14> and <@15>", bram, cleo, dirk, emma)
+		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ **Zulrah** · Ada, Nora · 01:00.00 · 🥇 +3,000 points for Ada",
+			"+3,000 points for <@11>, nothing for <@19> (not signed up)", nora)
+		// The sender is not signed up: the PB is on the board, and the teammate is paid.
+		b.approvePB(t, nora, "zulrah", "00:50.00", "✅ **Zulrah** · Nora, Bram · 00:50.00 · 🥇 +3,000 points for Bram",
+			"nothing for <@19> (not signed up), +3,000 points for <@12>", bram)
+		b.approvePB(t, nora, "vorkath", "00:50.00", "✅ **Vorkath** · Nora · 00:50.00", "nothing for <@19> (not signed up)")
+		b.wantTotals(t, map[string]int{ada: 6000, bram: 6000, cleo: 3000, dirk: 3000, emma: 3000, nora: 0})
+
+		// What counts is who is signed up at the moment of the approval.
+		post := b.sendPB(t, cleo, "zulrah", "00:40.00", nora, dirk)
+		b.command(dirk, "exit")
+		if err := b.store.EnsureParticipant(t.Context(), nora, "g1"); err != nil {
+			t.Fatal(err)
+		}
+		b.approve(t, post, "✅ **Zulrah** · Cleo, Nora, Dirk · 00:40.00 · 🥇 +3,000 points for Cleo and Nora",
+			"+3,000 points for <@13> and <@19>, nothing for <@14> (not signed up)")
+	})
+}
+
+func TestPBPointsOncePerCategoryPerQuarter(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.approvePB(t, bram, "vorkath", "01:00.00", "✅ **Vorkath** · Bram · 01:00.00 · 🥇 +3,000 points", "+3,000 points for <@12>")
+		b.approvePB(t, cleo, "vorkath", "01:10.00", "✅ **Vorkath** · Cleo · 01:10.00 · 🥈 +2,000 points", "+2,000 points for <@13>")
+		b.approvePB(t, ada, "vorkath", "01:20.00", "✅ **Vorkath** · Ada · 01:20.00 · 🥉 +1,000 points", "+1,000 points for <@11>")
+		b.approvePB(t, ada, "vorkath", "00:50.00", "✅ **Vorkath** · Ada · 00:50.00 · 🥇 +2,000 points",
+			"+2,000 points for <@11> (already got 1,000 for this category this quarter)")
+		b.approvePB(t, ada, "vorkath", "00:49.00", "✅ **Vorkath** · Ada · 00:49.00", "nothing for <@11> (already got 3,000 for this category this quarter)")
+		// Not everyone the same, and a teammate with a PB of their own.
+		b.approvePB(t, dirk, "vorkath", "00:45.00", "✅ **Vorkath** · Dirk, Cleo, Ada · 00:45.00 · 🥇 +3,000 points for Dirk, +1,000 for Cleo",
+			"+3,000 points for <@14>, +1,000 for <@13> (already got 2,000 for this category this quarter), nothing for <@11> (already got 3,000 for this category this quarter)", cleo, ada)
+		b.approvePB(t, ada, "zulrah", "00:49.00", "✅ **Zulrah** · Ada · 00:49.00 · 🥇 +3,000 points", "+3,000 points for <@11>")
+
+		b.jump("owner", "sunday") // the first minute of 2027-Q1
+		b.approvePB(t, ada, "vorkath", "00:40.00", "✅ **Vorkath** · Ada · 00:40.00 · 🥇 +3,000 points", "+3,000 points for <@11>")
+		for quarter, want := range map[string]int{"2026-Q4": 6000, "2027-Q1": 3000} {
+			if got := b.quarterPoints(t, quarter, ada); got != want {
+				t.Errorf("points of Ada in %s = %d, want %d", quarter, got, want)
+			}
+		}
+	})
+}
+
+func (b *devBot) quarterPoints(t *testing.T, quarter, user string) int {
+	t.Helper()
+	standings, err := b.store.QuarterScores(t.Context(), "g1", quarter)
+	if err != nil {
+		t.Fatalf("QuarterScores: %v", err)
+	}
+	for _, standing := range standings {
+		if standing.DiscordUserID == user {
+			return standing.Points
+		}
+	}
+	return 0
+}
+
+func (b *devBot) payFrom(t *testing.T, source database.PointSource, user string, points int) {
+	t.Helper()
+	if err := b.store.SavePointPayout(t.Context(), &database.PointPayout{GuildID: "g1", DiscordUserID: user, Source: source, Amount: points,
+		Quarter: "2026-Q4", OnceKey: "earlier", PaidAt: clock.Now()}); err != nil {
+		t.Fatalf("SavePointPayout: %v", err)
+	}
+}
+
+func TestLimitPerQuarter(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		for _, source := range []database.PointSource{database.PointSourceBOTWMinimum, database.PointSourceSOTWTop3, database.PointSourceQuarterTop3, database.PointSourceCorrection} {
+			b.payFrom(t, source, ada, 20_000) // does not count for the limit
+		}
+		b.payFrom(t, database.PointSourceSplit, ada, 22_000)
+		b.payFrom(t, database.PointSourceSplit, bram, 23_500)
+		b.payFrom(t, database.PointSourceSplit, cleo, 25_000)
+		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ **Vorkath** · Ada, Bram, Cleo · 01:00.00 · 🥇 +3,000 points for Ada, +1,500 for Bram",
+			"+3,000 points for <@11>, +1,500 for <@12> (limit of 25,000 a quarter), nothing for <@13> (limit of 25,000 a quarter)", bram, cleo)
+		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ **Zulrah** · Ada · 01:00.00", "nothing for <@11> (limit of 25,000 a quarter)")
+		b.jump("owner", "sunday")
+		b.approvePB(t, ada, "zulrah", "00:50.00", "✅ **Zulrah** · Ada, Cleo · 00:50.00 · 🥇 +3,000 points each", "+3,000 points for <@11> and <@13>", cleo)
+	})
+}
+
+func TestPBFromBeforeThePointsStart(t *testing.T) {
+	runProofsFrom(t, time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC), func(t *testing.T, b *devBot) {
+		waiting := b.sendPB(t, ada, "vorkath", "00:50.00", bram)
+		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ **Vorkath** · Ada · 01:00.00", "no points, because points have not started yet")
+		b.jump("owner", "sunday")
+		b.approve(t, waiting, "✅ **Vorkath** · Ada, Bram · 00:50.00", "no points, because it was sent in before the points started")
+		b.approvePB(t, ada, "vorkath", "00:40.00", "✅ **Vorkath** · Ada · 00:40.00 · 🥇 +3,000 points", "+3,000 points for <@11>")
+		b.wantTotals(t, map[string]int{ada: 3000, bram: 0})
+	})
+}
+
+// Before this version the bot only stored the names of the teammates.
+func TestPBWithoutStoredTeammates(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		text, centis, now := "01:00.00", int64(6000), clock.Now()
+		submission := &database.PBSubmission{GuildID: "g1", CategorySlug: "vorkath", DiscordUserID: ada, DisplayName: "Ada", LeaderboardDisplayName: "Ada, Bram",
+			TimeText: &text, TimeCentiseconds: &centis, ProofURL: screenshot, Status: database.PBSubmissionPending, CreatedAt: now, UpdatedAt: now}
+		if err := b.store.CreatePBSubmission(t.Context(), submission); err != nil {
+			t.Fatal(err)
+		}
+		messageID, err := b.pbBoard.PostForReview(b.guild(t).PBProofsChannelID, submission, &database.PBCategory{DisplayName: "Vorkath"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.store.UpdatePBSubmissionProofMessageID(t.Context(), submission.ID, messageID, now); err != nil {
+			t.Fatal(err)
+		}
+		b.approve(t, messageID, "✅ **Vorkath** · Ada, Bram · 01:00.00 · 🥇 +3,000 points for Ada",
+			"+3,000 points for <@11>. The teammates get nothing, because the bot did not store who they are when this was sent in")
+		b.wantTotals(t, map[string]int{ada: 3000, bram: 0})
+	})
+}
+
+func TestApprovalPaysOnce(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		post := b.sendPB(t, ada, "vorkath", "01:00.00", bram)
+		// Not through review, which makes clicks wait for each other.
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		approved := 0
+		for i := range 10 {
+			wg.Go(func() {
+				if _, err := b.pbService.HandleApproval(t.Context(), "g1", post, fmt.Sprintf("admin%d", i)); err == nil {
+					mu.Lock()
+					defer mu.Unlock()
+					approved++
+				}
+			})
+		}
+		wg.Wait()
+		if approved != 1 {
+			t.Errorf("%d approvals went through, want 1", approved)
+		}
+		b.restart(t)
+		b.react(t, "owner", pb.ApproveEmoji, post) // the post still looks like it waits
+		b.react(t, "owner", pb.ApproveEmoji, post)
+		if got := b.discord.messages(t, submissionsName)[0].content; !strings.HasPrefix(got, "✅ **Vorkath** · Ada, Bram · 01:00.00 · +3,000 points each · ") {
+			t.Errorf("line after the restart = %q", got)
+		}
+		b.wantTotals(t, map[string]int{ada: 3000, bram: 3000})
+	})
+}
+
+func TestApprovalPassesABorder(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.pay(t, ada, 11_000)
+		b.pay(t, bram, 12_000)
+		letSchedulerRun()
+		b.discord.takeAdminLog()
+		posts := len(b.discord.messages(t, "logs"))
+		post := b.sendPB(t, ada, "vorkath", "01:00.00", bram, cleo)
+		b.react(t, "owner", pb.ApproveEmoji, post)
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		b.wantRankPosts(t, emeraldPost(ada, "Acc 11"), emeraldPost(bram, "Acc 12"))
+		b.wantRoles(t, "11: Emerald", "12: Emerald", "13: Sapphire")
+		if log := b.discord.messages(t, "logs")[posts:]; len(log) != 3 || !strings.Contains(log[0].embeds[0].Description, "approved the PB") {
+			t.Errorf("%d messages in the admin log, want the approval first and then two rank-up posts", len(log))
+		}
+	})
+}
+
+func TestWeeklyPostShowsNewPointsSoon(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.command("owner", "start")
+		letSchedulerRun()
+		var posts []string
+		for i, user := range []string{ada, bram, cleo, dirk, emma} {
+			posts = append(posts, b.sendPB(t, user, "vorkath", fmt.Sprintf("01:%d0.00", i)))
+		}
+		edits := 0
+		b.discord.mu.Lock()
+		events := b.discord.channelNamed(eventsName).ID
+		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/channels/"+events+"/messages/") {
+				edits++
+			}
+			return nil, nil
+		}
+		b.discord.mu.Unlock()
+		for _, post := range posts {
+			b.react(t, "owner", pb.ApproveEmoji, post)
+		}
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if edits != 1 {
+			t.Errorf("%d updates of the weekly post for 5 approvals, want 1", edits)
+		}
+		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 **<@11>** · 3,000 points", "🥈 **<@12>** · 2,000 points")
+	})
+}

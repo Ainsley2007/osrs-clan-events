@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
@@ -34,7 +36,13 @@ type proof interface {
 
 // approval is what an approved proof changes on Discord.
 type approval struct {
-	line string // replaces the post
+	line   string // replaces the post
+	points string // for the admins: who got how many, or why nobody
+	award  *database.AwardResult
+}
+
+func (a *approval) isPaid() bool {
+	return slices.ContainsFunc(a.award.Members, func(m database.MemberAward) bool { return m.Points > 0 })
 }
 
 func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageReactionAdd) {
@@ -111,7 +119,13 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 		b.logAction(ctx, guildID, fmt.Sprintf("❌ <@%s> rejected %s.", adminID, what))
 	default:
 		log.Printf("[Guild %s] %s approved message %s", guildID, adminID, messageID)
-		b.logAction(ctx, guildID, fmt.Sprintf("✅ <@%s> approved %s.", adminID, what))
+		b.logAction(ctx, guildID, fmt.Sprintf("✅ <@%s> approved %s: %s.", adminID, what, approved.points))
+		if approved.award.RankChanged {
+			b.ranks.publishSoon() // after the line about the points, which is the reason for the post
+		}
+		if approved.isPaid() {
+			b.leaderboardService.refreshSoon(guildID)
+		}
 		b.shrinkPost(ctx, channelID, messageID, approved.line)
 	}
 }
@@ -216,7 +230,7 @@ type pbProof struct {
 func (p *pbProof) status() database.PBSubmissionStatus { return p.submission.Status }
 
 func (p *pbProof) describe() string {
-	return fmt.Sprintf("the PB **%s** · %s of %s", p.category.DisplayName, derefString(p.submission.TimeText), memberLabel(p.submission.DiscordUserID))
+	return fmt.Sprintf("the PB **%s** · %s of %s", p.category.DisplayName, derefString(p.submission.TimeText), mentions(pb.Members(p.submission)))
 }
 
 func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error) {
@@ -226,7 +240,21 @@ func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error
 	}
 	p.submission = result.Submission
 	p.bot.pbBoard.refreshSoon(p.submission.GuildID)
-	return &approval{line: p.line()}, nil
+	return &approval{line: p.line(result.Place, result.Award.Members), points: p.pointsForAdmins(result), award: result.Award}, nil
+}
+
+func (p *pbProof) pointsForAdmins(result *pb.ModerationResult) string {
+	switch {
+	case !result.Pays:
+		return p.bot.whyBeforeStart()
+	case competition.PBPoints(result.Place) == 0:
+		return "no points, because it is not in the top 3"
+	}
+	points := adminPoints(result.Award.Members)
+	if pb.HasUnknownTeammates(p.submission) {
+		points += ". The teammates get nothing, because the bot did not store who they are when this was sent in"
+	}
+	return points
 }
 
 func (p *pbProof) reject(ctx context.Context, adminID string) error {
@@ -234,8 +262,19 @@ func (p *pbProof) reject(ctx context.Context, adminID string) error {
 	return err
 }
 
-func (p *pbProof) approvedLine(context.Context) (string, error) { return p.line(), nil }
+func (p *pbProof) approvedLine(ctx context.Context) (string, error) {
+	paid, err := p.bot.pbService.Paid(ctx, p.submission)
+	if err != nil {
+		return "", err
+	}
+	return p.line(0, paid), nil // the place of that moment is not stored
+}
 
-func (p *pbProof) line() string {
-	return approvedProofLine(p.category.DisplayName, p.submission.ProofURL, pb.SubmissionLeaderboardDisplayName(p.submission), derefString(p.submission.TimeText))
+func (p *pbProof) line(place int, paid []database.MemberAward) string {
+	points := publicPoints(paid, !pb.HasUnknownTeammates(p.submission))
+	if points != "" && place != 0 {
+		points = pbPlaceMedal(place) + " " + points
+	}
+	return approvedProofLine(p.category.DisplayName, p.submission.ProofURL,
+		escapeMarkdown(pb.SubmissionLeaderboardDisplayName(p.submission)), derefString(p.submission.TimeText), points)
 }

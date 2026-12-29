@@ -68,7 +68,7 @@ func (s *SQLiteStore) PBCategoryBySlug(ctx context.Context, slug string) (*PBCat
 	return &category, nil
 }
 
-// CreatePBSubmission inserts a submission and sets its ID.
+// CreatePBSubmission inserts a submission with its teammates and sets its ID.
 func (s *SQLiteStore) CreatePBSubmission(ctx context.Context, submission *PBSubmission) error {
 	query := `
 		INSERT INTO pb_submissions (
@@ -98,7 +98,12 @@ func (s *SQLiteStore) CreatePBSubmission(ctx context.Context, submission *PBSubm
 		reviewedAt = *submission.ReviewedAt
 	}
 
-	res, err := s.db.ExecContext(
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin pb submission transaction: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(
 		ctx,
 		query,
 		submission.GuildID,
@@ -123,6 +128,12 @@ func (s *SQLiteStore) CreatePBSubmission(ctx context.Context, submission *PBSubm
 	id, err := res.LastInsertId()
 	if err != nil {
 		return fmt.Errorf("read pb submission id: %w", err)
+	}
+	if err := pbTeammates.save(ctx, tx, id, submission.Teammates); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit pb submission: %w", err)
 	}
 	submission.ID = id
 	return nil
@@ -236,14 +247,16 @@ func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBReco
 
 // ApprovePBSubmissionWithRecord marks a pending submission as accepted and
 // saves record as the user's new PB in a single transaction, so the two can
-// never disagree. If record is not faster than the stored PB, nothing is
-// written, the submission stays pending (it can still be rejected), and an
-// error wrapping ErrPBRecordNotImproved is returned. If the submission is no
-// longer pending, ErrPBSubmissionNotPending is returned.
-func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *PBRecord) error {
+// never disagree. awardFor gets the PBs of the category after that, and what it
+// returns is paid in the same transaction; nil pays nothing. If record is not
+// faster than the stored PB, nothing is written, the submission stays pending
+// (it can still be rejected), and an error wrapping ErrPBRecordNotImproved is
+// returned. If the submission is no longer pending, ErrPBSubmissionNotPending
+// is returned.
+func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *PBRecord, awardFor func(board []*PBRecord) *Award) (*AwardResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin pb approval transaction: %w", err)
+		return nil, fmt.Errorf("begin pb approval transaction: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -255,28 +268,38 @@ func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submiss
 		submissionID, PBSubmissionPending,
 	)
 	if err != nil {
-		return fmt.Errorf("approve pb submission: %w", err)
+		return nil, fmt.Errorf("approve pb submission: %w", err)
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("read pb approval rows: %w", err)
+		return nil, fmt.Errorf("read pb approval rows: %w", err)
 	}
 	if rows == 0 {
-		return ErrPBSubmissionNotPending
+		return nil, ErrPBSubmissionNotPending
 	}
 
 	improved, err := upsertPBRecordIfBetterTx(ctx, tx, record)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !improved {
-		return fmt.Errorf("pb submission %d: %w", submissionID, ErrPBRecordNotImproved)
+		return nil, fmt.Errorf("pb submission %d: %w", submissionID, ErrPBRecordNotImproved)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit pb approval: %w", err)
+	board, err := pbRecordsByCategory(ctx, tx, record.GuildID, record.CategorySlug)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	result := &AwardResult{}
+	if award := awardFor(board); award != nil {
+		if result, err = payAward(ctx, tx, record.GuildID, award); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit pb approval: %w", err)
+	}
+	return result, nil
 }
 
 // upsertPBRecordIfBetterTx is UpsertPBRecordIfBetter inside a caller-owned
@@ -390,6 +413,10 @@ func (s *SQLiteStore) PBRecordByUserAndCategory(ctx context.Context, guildID, ca
 
 // PBRecordsByCategory returns a category's PBs in a guild, fastest first.
 func (s *SQLiteStore) PBRecordsByCategory(ctx context.Context, guildID, categorySlug string) ([]*PBRecord, error) {
+	return pbRecordsByCategory(ctx, s.db, guildID, categorySlug)
+}
+
+func pbRecordsByCategory(ctx context.Context, q rowsQuerier, guildID, categorySlug string) ([]*PBRecord, error) {
 	query := `
 		SELECT
 			id, guild_id, category_slug, discord_user_id, display_name,
@@ -397,7 +424,7 @@ func (s *SQLiteStore) PBRecordsByCategory(ctx context.Context, guildID, category
 		FROM pb_records
 		WHERE guild_id = ? AND category_slug = ?
 		ORDER BY time_centiseconds ASC, updated_at ASC`
-	rows, err := s.db.QueryContext(ctx, query, guildID, categorySlug)
+	rows, err := q.QueryContext(ctx, query, guildID, categorySlug)
 	if err != nil {
 		return nil, fmt.Errorf("query pb records: %w", err)
 	}
@@ -562,6 +589,9 @@ func (s *SQLiteStore) getPBSubmissionWithArgs(ctx context.Context, query string,
 	if reviewedAt.Valid {
 		t := reviewedAt.Time
 		submission.ReviewedAt = &t
+	}
+	if submission.Teammates, err = pbTeammates.load(ctx, s.db, submission.ID); err != nil {
+		return nil, err
 	}
 	return &submission, nil
 }

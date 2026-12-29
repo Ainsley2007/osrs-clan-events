@@ -10,7 +10,7 @@ func TestFormatLeaderboardDisplayName(t *testing.T) {
 	if got := formatLeaderboardDisplayName("Alice", nil); got != "Alice" {
 		t.Fatalf("solo submitter: got %q", got)
 	}
-	if got := formatLeaderboardDisplayName("Alice", []string{"Bob", "Charlie"}); got != "Alice, Bob, Charlie" {
+	if got := formatLeaderboardDisplayName("Alice", []database.ProofMember{{DisplayName: "Bob"}, {DisplayName: "Charlie"}}); got != "Alice, Bob, Charlie" {
 		t.Fatalf("with teammates: got %q", got)
 	}
 }

@@ -78,6 +78,8 @@ const (
 	PointSourceSOTWTop3    PointSource = "sotw_top3"
 	PointSourceQuarterTop3 PointSource = "quarter_top3"
 	PointSourceCorrection  PointSource = "correction"
+	PointSourcePB          PointSource = "pb"
+	PointSourceSplit       PointSource = "split"
 )
 
 // PBSubmissionStatus is where a PB submission is in review. Its values are
@@ -244,6 +246,7 @@ type PBSubmission struct {
 	DiscordUserID          string
 	DisplayName            string
 	LeaderboardDisplayName string
+	Teammates              []ProofMember // empty for a submission from before they were stored
 	TimeText               *string
 	TimeCentiseconds       *int64
 	ProofURL               string
@@ -292,6 +295,42 @@ type PointPayout struct {
 	OnceKey string
 	Reason  string
 	PaidAt  time.Time
+}
+
+// ProofMember is someone who took part in a PB or a drop split, with the name
+// they had when it was sent in.
+type ProofMember struct {
+	DiscordUserID string
+	DisplayName   string
+}
+
+// Award is what the members of an approved PB or drop split earn.
+type Award struct {
+	Source       PointSource
+	SubmissionID int64
+	CategorySlug string // of a PB: a member gets at most Points for it per quarter
+	Points       int    // per member
+	Members      []ProofMember
+	Reason       string
+	PaidAt       time.Time
+	Quarter      string // such as "2027-Q1"
+	QuarterLimit int    // per member for PBs and splits together
+	RankOf       func(points int) int
+}
+
+// MemberAward is what one member got from an Award, and why it was less.
+type MemberAward struct {
+	ProofMember
+	Points     int
+	SignedUp   bool
+	PaidBefore int  // for the same category in the same quarter
+	Limited    bool // by the limit per quarter
+}
+
+// AwardResult is what an Award paid.
+type AwardResult struct {
+	Members     []MemberAward
+	RankChanged bool
 }
 
 // RankRole is the Discord role that the bot made for a rank. RoleID is empty as

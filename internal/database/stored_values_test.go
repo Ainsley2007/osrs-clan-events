@@ -59,7 +59,7 @@ func TestStoredValuesUnchanged(t *testing.T) {
 	assertStatus("rejected")
 
 	accepted := newPendingPBSubmission(t, store, "msg-2", 5000)
-	if err := store.ApprovePBSubmissionWithRecord(ctx, accepted.ID, "admin", now, recordFor(accepted)); err != nil {
+	if _, err := store.ApprovePBSubmissionWithRecord(ctx, accepted.ID, "admin", now, recordFor(accepted), noAward); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 	sub = accepted

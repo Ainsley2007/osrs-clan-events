@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 )
 
@@ -68,6 +69,14 @@ func (s *SQLiteStore) SaveCorrection(ctx context.Context, p *PointPayout, rankOf
 		return false, err
 	}
 	defer tx.Rollback()
+	if rankChanged, err = payAndRank(ctx, tx, p, rankOf); err != nil {
+		return false, err
+	}
+	return rankChanged, tx.Commit()
+}
+
+// payAndRank stores a payout and gives the member the rank of their new total.
+func payAndRank(ctx context.Context, tx *sql.Tx, p *PointPayout, rankOf func(points int) int) (rankChanged bool, err error) {
 	if err := insertPointPayout(ctx, tx, p); err != nil {
 		return false, err
 	}
@@ -86,10 +95,7 @@ func (s *SQLiteStore) SaveCorrection(ctx context.Context, p *PointPayout, rankOf
 		return false, fmt.Errorf("change the rank of %s: %w", p.DiscordUserID, err)
 	}
 	changed, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return changed > 0, tx.Commit()
+	return changed > 0, err
 }
 
 const memberRankQuery = `

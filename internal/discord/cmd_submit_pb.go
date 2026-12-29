@@ -89,7 +89,7 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 	if teammatesOpt := data.GetOption("teammates"); teammatesOpt != nil {
 		teammatesRaw = teammatesOpt.StringValue()
 	}
-	teammateNames, err := resolvePBTeammates(s, i.GuildID, userID, teammatesRaw)
+	teammates, err := resolvePBTeammates(s, i.GuildID, userID, teammatesRaw)
 	if err != nil {
 		editDeferredWithError(s, i.Interaction, err)
 		return
@@ -102,7 +102,7 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 		CategorySlug:  categoryOpt.StringValue(),
 		DiscordUserID: userID,
 		DisplayName:   displayName,
-		TeammateNames: teammateNames,
+		Teammates:     teammates,
 		TimeText:      &timeValue,
 		ProofURL:      attachment.URL,
 	})

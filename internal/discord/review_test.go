@@ -66,7 +66,7 @@ func TestReviewIsInTheAdminLog(t *testing.T) {
 		b.react(t, "user", pb.ApproveEmoji, *own.ProofMessageID) // not an admin
 		b.wantLogLines(t)
 		b.react(t, "owner", pb.ApproveEmoji, *own.ProofMessageID)
-		b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 1:02.40 of <@owner>.")
+		b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 1:02.40 of <@owner>: no points, because points have not started yet.")
 		b.react(t, "owner", pb.RejectEmoji, *rejected.ProofMessageID)
 		b.wantLogLines(t, "❌ <@owner> rejected the PB **Vorkath** · 1:02.40 of <@user>.")
 		for _, emoji := range []string{pb.ApproveEmoji, pb.RejectEmoji} {
@@ -105,7 +105,7 @@ func TestReviewThatDoesNotCountSaysWhy(t *testing.T) {
 			"Try again later, or reject it with ❌. [Open the post]("+b.postLink(t, *first.ProofMessageID)+")")
 		storage.broken = false
 		b.react(t, "owner", pb.ApproveEmoji, *first.ProofMessageID)
-		b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 1:02.40 of <@user>.")
+		b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 1:02.40 of <@user>: no points, because points have not started yet.")
 
 		// The same time again is not faster.
 		b.react(t, "owner", pb.ApproveEmoji, *second.ProofMessageID)

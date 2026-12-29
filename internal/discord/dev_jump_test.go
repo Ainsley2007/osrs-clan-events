@@ -82,6 +82,9 @@ func (h *fakeHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.Playe
 	return stats, nil
 }
 
+// screenshot is the link of every attachment to a command.
+const screenshot = "https://cdn.example/shot.png"
+
 // devBot is the bot in dev mode with a real store and scheduler.
 type devBot struct {
 	*Bot
@@ -130,10 +133,11 @@ func (b *devBot) start(t *testing.T) {
 	b.build(t)
 	sched := b.Scheduler(b.store)
 	sched.Start(t.Context())
-	pbBoard := b.pbBoard
+	pbBoard, board := b.pbBoard, b.leaderboardService
 	b.stop = func() {
 		sched.Stop()
 		pbBoard.stop()
+		board.stop()
 	}
 }
 
@@ -172,7 +176,7 @@ func (b *devBot) build(t *testing.T) {
 		running:            running,
 		stopRunning:        stopRunning,
 		pbBoard:            pbBoard,
-		pbService:          pb.NewService(b.store, b.proofStore, pbBoard),
+		pbService:          pb.NewService(b.store, b.proofStore, pbBoard, points),
 		reviewLocks:        newGuildLocks(),
 		session:            session,
 		devClock:           jumper,
@@ -209,8 +213,10 @@ func (b *devBot) command(user, name string, options ...*discordgo.ApplicationCom
 func (b *devBot) beginCommand(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) {
 	b.handlers[name].Handler(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
-		Member: &discordgo.Member{User: &discordgo.User{ID: user}},
-		Data:   discordgo.ApplicationCommandInteractionData{Name: name, Options: options},
+		Member: &discordgo.Member{User: b.discord.user(user)},
+		Data: discordgo.ApplicationCommandInteractionData{Name: name, Options: options, Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
+			Attachments: map[string]*discordgo.MessageAttachment{"shot": {URL: screenshot}},
+		}},
 	}})
 }
 

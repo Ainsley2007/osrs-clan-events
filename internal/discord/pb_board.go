@@ -396,43 +396,6 @@ func (b *pbBoard) buildSubmissionProofEmbed(submission *database.PBSubmission, c
 	}
 }
 
-type pbLeaderboardRow struct {
-	record *database.PBRecord
-	place  int
-}
-
-func rankPBLeaderboardPlaceRows(records []*database.PBRecord) []pbLeaderboardRow {
-	if len(records) == 0 {
-		return nil
-	}
-
-	sorted := append([]*database.PBRecord(nil), records...)
-	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].TimeCentiseconds != sorted[j].TimeCentiseconds {
-			return sorted[i].TimeCentiseconds < sorted[j].TimeCentiseconds
-		}
-		return sorted[i].UpdatedAt.Before(sorted[j].UpdatedAt)
-	})
-
-	rows := make([]pbLeaderboardRow, 0, len(sorted))
-	place := 0
-	var lastTime int64
-	for _, record := range sorted {
-		if record == nil {
-			continue
-		}
-		if place == 0 || record.TimeCentiseconds != lastTime {
-			place++
-			if place > 3 {
-				break
-			}
-			lastTime = record.TimeCentiseconds
-		}
-		rows = append(rows, pbLeaderboardRow{record: record, place: place})
-	}
-	return rows
-}
-
 func pbPlaceMedal(place int) string {
 	switch place {
 	case 1:
@@ -455,18 +418,18 @@ func pbVacantPlaceLine(place int) string {
 	return fmt.Sprintf("%s - %s - %s\n", pbPlaceMedal(place), pbVacantPlaceTimeLabel, pbVacantPlacePlayerLabel)
 }
 
-func writeLeaderboardEmbedDescription(b *strings.Builder, rows []pbLeaderboardRow) {
+func writeLeaderboardEmbedDescription(b *strings.Builder, rows []pb.PlacedRecord) {
 	if len(rows) == 0 {
 		b.WriteString("No approved PBs yet.\n\nSubmit your proof with `/submit-pb` to get on the board.")
 		return
 	}
 
-	rowsByPlace := map[int][]pbLeaderboardRow{1: {}, 2: {}, 3: {}}
+	rowsByPlace := map[int][]pb.PlacedRecord{1: {}, 2: {}, 3: {}}
 	for _, row := range rows {
-		if row.place < 1 || row.place > 3 {
+		if row.Place < 1 || row.Place > 3 {
 			continue
 		}
-		rowsByPlace[row.place] = append(rowsByPlace[row.place], row)
+		rowsByPlace[row.Place] = append(rowsByPlace[row.Place], row)
 	}
 
 	for place := 1; place <= 3; place++ {
@@ -478,10 +441,10 @@ func writeLeaderboardEmbedDescription(b *strings.Builder, rows []pbLeaderboardRo
 		for _, row := range placeRows {
 			b.WriteString(fmt.Sprintf(
 				"%s - %s - [Proof](%s) - %s\n",
-				pbPlaceMedal(row.place),
-				row.record.TimeText,
-				row.record.ProofURL,
-				row.record.DisplayName,
+				pbPlaceMedal(row.Place),
+				row.Record.TimeText,
+				row.Record.ProofURL,
+				row.Record.DisplayName,
 			))
 		}
 	}
@@ -489,7 +452,7 @@ func writeLeaderboardEmbedDescription(b *strings.Builder, rows []pbLeaderboardRo
 
 func (b *pbBoard) buildLeaderboardEmbed(category *database.PBCategory, records []*database.PBRecord) *discordgo.MessageEmbed {
 	now := clock.Now()
-	rows := rankPBLeaderboardPlaceRows(records)
+	rows := pb.RankBoard(records)
 
 	var description strings.Builder
 	writeLeaderboardEmbedDescription(&description, rows)

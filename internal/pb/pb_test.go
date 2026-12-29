@@ -95,8 +95,11 @@ func (m *mockPBStore) RejectPBSubmission(context.Context, int64, string, time.Ti
 func (m *mockPBStore) UpsertPBRecordIfBetter(context.Context, *database.PBRecord) (bool, error) {
 	return false, fmt.Errorf("not implemented")
 }
-func (m *mockPBStore) ApprovePBSubmissionWithRecord(context.Context, int64, string, time.Time, *database.PBRecord) error {
-	return fmt.Errorf("not implemented")
+func (m *mockPBStore) ApprovePBSubmissionWithRecord(context.Context, int64, string, time.Time, *database.PBRecord, func([]*database.PBRecord) *database.Award) (*database.AwardResult, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+func (m *mockPBStore) PaidForProof(context.Context, string, database.PointSource, int64, []database.ProofMember) ([]database.MemberAward, error) {
+	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockPBStore) UpdatePBSubmissionProofURL(context.Context, int64, string, time.Time) error {
 	return fmt.Errorf("not implemented")
@@ -263,14 +266,14 @@ type approvalMockStore struct {
 	rejected     bool
 }
 
-func (m *approvalMockStore) ApprovePBSubmissionWithRecord(_ context.Context, _ int64, _ string, _ time.Time, record *database.PBRecord) error {
+func (m *approvalMockStore) ApprovePBSubmissionWithRecord(_ context.Context, _ int64, _ string, _ time.Time, record *database.PBRecord, _ func([]*database.PBRecord) *database.Award) (*database.AwardResult, error) {
 	m.upsertCalled = true
 	m.upsertRecord = record
 	if m.approveErr != nil {
-		return m.approveErr
+		return nil, m.approveErr
 	}
 	m.approved = true
-	return nil
+	return &database.AwardResult{}, nil
 }
 
 func (m *approvalMockStore) UpdatePBSubmissionProofURL(_ context.Context, id int64, proofURL string, _ time.Time) error {

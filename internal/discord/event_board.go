@@ -27,7 +27,11 @@ type eventBoard struct {
 	api      api
 	problems *problemLog
 	locks    *guildLocks
+	soon     *guildWorkDebouncer
 }
+
+// weeklyPostDelay is how long the weekly post waits for more approvals.
+const weeklyPostDelay = 5 * time.Second
 
 // eventBoardStore is the storage that eventBoard needs.
 type eventBoardStore interface {
@@ -39,8 +43,20 @@ type eventBoardStore interface {
 }
 
 func newEventBoard(store eventBoardStore, points *competition.PointsService, api api, problems *problemLog) *eventBoard {
-	return &eventBoard{store: store, points: points, api: api, problems: problems, locks: newGuildLocks()}
+	b := &eventBoard{store: store, points: points, api: api, problems: problems, locks: newGuildLocks()}
+	b.soon = newGuildWorkDebouncer(weeklyPostDelay, func(guildID string) {
+		ctx, cancel := cmdContext()
+		defer cancel()
+		b.RefreshLeaderboards(ctx, guildID)
+	})
+	return b
 }
+
+// refreshSoon updates the weekly post once after a burst of approvals.
+func (b *eventBoard) refreshSoon(guildID string) { b.soon.schedule(guildID) }
+
+// stop cancels updates that wait. The next start makes up for them.
+func (b *eventBoard) stop() { b.soon.stop() }
 
 // RefreshLeaderboards updates the weekly post. Admins hear about problems.
 func (b *eventBoard) RefreshLeaderboards(ctx context.Context, guildID string) {

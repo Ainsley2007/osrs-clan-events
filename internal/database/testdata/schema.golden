@@ -238,6 +238,16 @@ FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE,
 FOREIGN KEY (category_slug) REFERENCES pb_categories(slug) ON DELETE RESTRICT
 )
 
+-- table pb_teammates
+CREATE TABLE pb_teammates (
+submission_id INTEGER NOT NULL,
+position INTEGER NOT NULL,
+discord_user_id TEXT NOT NULL,
+display_name TEXT NOT NULL,
+PRIMARY KEY (submission_id, discord_user_id),
+FOREIGN KEY (submission_id) REFERENCES pb_submissions(id) ON DELETE CASCADE
+)
+
 -- table point_payouts
 CREATE TABLE point_payouts (
 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -372,6 +382,9 @@ id | guild_id | category_slug | discord_user_id | display_name | time_text | tim
 
 -- rows pb_submissions
 id | guild_id | category_slug | discord_user_id | display_name | leaderboard_display_name | time_text | time_centiseconds | proof_url | proof_message_id | status | reviewed_by_discord_id | reviewed_at | created_at | updated_at
+
+-- rows pb_teammates
+submission_id | position | discord_user_id | display_name
 
 -- rows point_payouts
 id | guild_id | discord_user_id | source | amount | quarter | once_key | reason | paid_at

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"osrs-events/internal/clock"
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/proofstorage"
 )
@@ -58,7 +59,8 @@ type Store interface {
 	UpdatePBSubmissionProofMessageID(ctx context.Context, submissionID int64, messageID string, updatedAt time.Time) error
 	PBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
 	PendingPBSubmissionByProofMessageID(ctx context.Context, guildID, proofMessageID string) (*database.PBSubmission, error)
-	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord) error
+	ApprovePBSubmissionWithRecord(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time, record *database.PBRecord, awardFor func(board []*database.PBRecord) *database.Award) (*database.AwardResult, error)
+	PaidForProof(ctx context.Context, guildID string, source database.PointSource, submissionID int64, members []database.ProofMember) ([]database.MemberAward, error)
 	UpdatePBSubmissionProofURL(ctx context.Context, submissionID int64, proofURL string, updatedAt time.Time) error
 	RejectPBSubmission(ctx context.Context, submissionID int64, reviewerDiscordID string, reviewedAt time.Time) error
 	PBRecordByUserAndCategory(ctx context.Context, guildID, categorySlug, discordUserID string) (*database.PBRecord, error)
@@ -80,14 +82,16 @@ type Service struct {
 	store      Store
 	proofStore proofstorage.Store
 	proofQueue ProofQueue
+	points     *competition.PointsService
 }
 
 // NewService returns a Service.
-func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue) *Service {
+func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue, points *competition.PointsService) *Service {
 	return &Service{
 		store:      store,
 		proofStore: proofStore,
 		proofQueue: proofQueue,
+		points:     points,
 	}
 }
 
@@ -108,8 +112,7 @@ type SubmissionInput struct {
 	CategorySlug  string
 	DiscordUserID string
 	DisplayName   string
-	// TeammateNames are the display names of the teammates on the PB, if any.
-	TeammateNames []string
+	Teammates     []database.ProofMember
 	TimeText      *string
 	ProofURL      string
 }
@@ -118,6 +121,9 @@ type SubmissionInput struct {
 type ModerationResult struct {
 	Submission *database.PBSubmission
 	Category   *database.PBCategory
+	Place      int  // on the board right after the approval; 0 without one
+	Pays       bool // false if it was sent in before the points started
+	Award      *database.AwardResult
 }
 
 // ParseTimeStrict parses a time written as MM:SS.xx or H:MM:SS.xx. It
@@ -192,7 +198,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 		return nil, nil, fmt.Errorf("PB channels are not initialized yet")
 	}
 
-	leaderboardDisplayName := formatLeaderboardDisplayName(input.DisplayName, input.TeammateNames)
+	leaderboardDisplayName := formatLeaderboardDisplayName(input.DisplayName, input.Teammates)
 
 	now := clock.Now()
 	submission := &database.PBSubmission{
@@ -201,6 +207,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 		DiscordUserID:          input.DiscordUserID,
 		DisplayName:            input.DisplayName,
 		LeaderboardDisplayName: leaderboardDisplayName,
+		Teammates:              input.Teammates,
 		ProofURL:               input.ProofURL,
 		Status:                 database.PBSubmissionPending,
 		CreatedAt:              now,
@@ -277,9 +284,9 @@ func (s *Service) SubmissionByProofMessage(ctx context.Context, guildID, proofMe
 }
 
 // HandleApproval approves the pending submission behind proofMessageID and
-// makes it the user's PB. Approval and the record update happen in one
-// transaction: if the time no longer beats the current PB, nothing changes
-// and the submission stays pending so it can be rejected.
+// makes it the user's PB. Approval, the record update and the points for the
+// team happen in one transaction: if the time no longer beats the current PB,
+// nothing changes and the submission stays pending so it can be rejected.
 func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*ModerationResult, error) {
 	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
@@ -333,7 +340,24 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 		UpdatedAt:         now,
 		CreatedAt:         now,
 	}
-	if err := s.store.ApprovePBSubmissionWithRecord(ctx, submission.ID, reviewerDiscordID, now, record); err != nil {
+	result := &ModerationResult{Submission: submission, Category: category}
+	result.Award, err = s.store.ApprovePBSubmissionWithRecord(ctx, submission.ID, reviewerDiscordID, now, record, func(board []*database.PBRecord) *database.Award {
+		result.Place = placeOf(board, submission.DiscordUserID)
+		result.Pays = s.points.PaysProofFrom(submission.CreatedAt)
+		points := competition.PBPoints(result.Place)
+		if !result.Pays || points == 0 {
+			return nil
+		}
+		return s.points.ProofAward(database.Award{
+			Source:       database.PointSourcePB,
+			SubmissionID: submission.ID,
+			CategorySlug: submission.CategorySlug,
+			Points:       points,
+			Members:      Members(submission),
+			Reason:       fmt.Sprintf("%s: place %d", submission.CategorySlug, result.Place),
+		})
+	})
+	if err != nil {
 		if errors.Is(err, database.ErrPBRecordNotImproved) {
 			return nil, fmt.Errorf("%w: submission is no longer improving; reject it", ErrSubmissionNotImproving)
 		}
@@ -347,7 +371,12 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	}
 
 	submission.ProofURL = proofURL
-	return &ModerationResult{Submission: submission, Category: category}, nil
+	return result, nil
+}
+
+// Paid returns what the members of an approved submission got for it.
+func (s *Service) Paid(ctx context.Context, submission *database.PBSubmission) ([]database.MemberAward, error) {
+	return s.store.PaidForProof(ctx, submission.GuildID, database.PointSourcePB, submission.ID, Members(submission))
 }
 
 func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, categorySlug, discordUserID string, timeCS int64, forApproval bool) error {

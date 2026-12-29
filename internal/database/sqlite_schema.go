@@ -254,6 +254,14 @@ func (s *SQLiteStore) init() error {
 			PRIMARY KEY (guild_id, discord_user_id),
 			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
 		);`,
+		`CREATE TABLE IF NOT EXISTS pb_teammates (
+			submission_id INTEGER NOT NULL,
+			position INTEGER NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			display_name TEXT NOT NULL,
+			PRIMARY KEY (submission_id, discord_user_id),
+			FOREIGN KEY (submission_id) REFERENCES pb_submissions(id) ON DELETE CASCADE
+		);`,
 	}
 
 	for _, query := range queries {
