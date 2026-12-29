@@ -22,6 +22,7 @@ type AccountStore interface {
 	UpdateAccountRSN(ctx context.Context, id int64, newRSN string) error
 	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
 	EnsureParticipant(ctx context.Context, discordUserID, guildID string) error
+	SettleNewMemberRank(ctx context.Context, guildID, discordUserID string, rankOf func(points int) int) error
 	DeleteParticipant(ctx context.Context, discordUserID, guildID string) error
 	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
 }

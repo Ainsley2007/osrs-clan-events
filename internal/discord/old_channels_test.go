@@ -374,6 +374,7 @@ func TestSetupLeavesACategoryInUseAlone(t *testing.T) {
 
 func TestRefusedDeletionIsReportedOnce(t *testing.T) {
 	runUpgrade(t, func(t *testing.T, b *devBot) {
+		b.skipRanksLine(t)
 		b.discord.setFail(func(method, _, name string) (int, string) {
 			if method == http.MethodDelete && name == "sotw-overall" {
 				return http.StatusForbidden, missingPermissions

@@ -25,6 +25,7 @@ internal/
   clock/               The bot's time; every rule asks clock.Now(), never time.Now()
   database/            SQLite store (schema, migrations, PB seeds); guarded by TestSchemaUnchanged
   competition/         Competition logic (accounts, events, snapshots, points); no Discord imports
+  ranks/               The list of ranks and their pictures
   pb/                  PB submissions and review; no Discord imports
   devplayers/          Test players for the dev bot, with a stand-in for the hiscores
   discord/             Slash commands, reactions, and everything posted to Discord
@@ -77,6 +78,10 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Rollover | `internal/scheduler/completion.go` |
 | `/start` | `internal/competition/start.go` (fetch first, then save), `internal/discord/cmd_start.go` |
 | Points table, payouts, quarters | `internal/competition/points.go`, `internal/competition/quarter.go` |
+| Ranks: list and pictures | `internal/ranks/`; the database stores only the number of a rank |
+| Rank of a member | `internal/database/sqlite_ranks.go` (never drops, except by a correction), `internal/scheduler/ranks.go` (when) |
+| Rank roles, rank-up posts | `internal/discord/rank_keeper.go`, `rank_roles.go`, `rank_posts.go`; `rank_api.go` keeps their rate limits apart |
+| `/rank` | `internal/discord/cmd_rank.go` |
 | Metric pick | `internal/competition/event.go` |
 | Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |
 | Test players (`/dev-players`) | `internal/devplayers/`, `internal/discord/cmd_dev_players.go` |

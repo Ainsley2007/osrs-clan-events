@@ -19,6 +19,7 @@ func (b *Bot) setupCommands() {
 	b.registerCommand(b.renameCommand())
 	b.registerCommand(b.startCommand())
 	b.registerCommand(b.addPointsCommand())
+	b.registerCommand(b.rankCommand())
 	b.registerCommand(b.submitPBCommand())
 	b.registerCommand(b.forceNextCommand())
 	if b.devClock != nil {

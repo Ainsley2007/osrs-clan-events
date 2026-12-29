@@ -59,6 +59,10 @@ func Name(discordUserID string) (string, bool) {
 	return name, ok
 }
 
+// AccountName returns the RSN as people read it, which for a test player is
+// without the prefix.
+func AccountName(rsn string) string { return strings.TrimPrefix(rsn, prefix) }
+
 // Store is the storage a Service needs.
 type Store interface {
 	DeleteMembersWithPrefix(ctx context.Context, guildID, discordUserIDPrefix string) (int, error)

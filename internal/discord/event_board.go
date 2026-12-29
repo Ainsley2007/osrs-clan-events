@@ -240,11 +240,7 @@ func (b *eventBoard) runningPost(ctx context.Context, week, previous boardWeek) 
 	}
 	lines := []string{"# " + title, "⏳ Ends " + countdown(ends)}
 	if !pays {
-		if start := b.points.Start(); start.IsZero() {
-			lines = append(lines, "Points start later")
-		} else {
-			lines = append(lines, "Points start "+countdown(start))
-		}
+		lines = append(lines, pointsStartLine(b.points.Start()))
 	}
 	winners, err := b.lastWeekLine(ctx, previous)
 	if err != nil {
@@ -281,6 +277,13 @@ func (b *eventBoard) runningPost(ctx context.Context, week, previous boardWeek) 
 		cards = append(cards, card)
 	}
 	return strings.Join(lines, "\n"), cards, nil
+}
+
+func pointsStartLine(start time.Time) string {
+	if start.IsZero() {
+		return "Points start later"
+	}
+	return "Points start " + countdown(start)
 }
 
 // countdown lets Discord count down to a time on the bot's clock.
@@ -446,7 +449,7 @@ func (b *eventBoard) quarterCard(ctx context.Context, guildID string, quarter co
 	if more := len(standings) - maxListed; more > 0 {
 		fmt.Fprintf(&text, "and %d more\n", more)
 	}
-	text.WriteString("New here? Join with `/add`")
+	text.WriteString("Your own rank and total: `/rank` · New here? Join with `/add`")
 	return &discordgo.MessageEmbed{
 		Title:       fmt.Sprintf("🏆 Most points in Quarter %d", quarter.Number),
 		Description: text.String(),

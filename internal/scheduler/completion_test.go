@@ -137,6 +137,13 @@ func (noopDiscord) SendAccountNotFoundDM(context.Context, string, string, string
 func (noopDiscord) SendRolloverCompleteLog(context.Context, string, []RolloverEvent, []RolloverEvent, []string) {
 }
 
+// noopRanks is separate, because Publisher also has a method Publish.
+type noopRanks struct{}
+
+func (noopRanks) Settle(context.Context) error { return nil }
+func (noopRanks) CheckAll(string)              {}
+func (noopRanks) Publish(context.Context)      {}
+
 func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshots) *Scheduler {
 	return completionSchedulerWithEvents(store, snapshot, &mockCompletionEvents{})
 }
@@ -150,6 +157,7 @@ func completionSchedulerWithEvents(store *mockCompletionStore, snapshot *mockCom
 		votes:     noopVotes{},
 		publisher: noopDiscord{},
 		proofs:    noopDiscord{},
+		ranks:     noopRanks{},
 		problems:  noopDiscord{},
 		notifier:  noopDiscord{},
 		clock:     realClock{},

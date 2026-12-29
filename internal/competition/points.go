@@ -11,6 +11,7 @@ import (
 
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
+	"osrs-events/internal/ranks"
 )
 
 // The points table. Top 3 points come on top of the minimum.
@@ -48,7 +49,9 @@ type PointsStore interface {
 	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
 	ActiveEvents(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	SavePointPayout(ctx context.Context, p *database.PointPayout) error
+	TotalPoints(ctx context.Context, guildID, discordUserID string) (int, error)
+	MemberRank(ctx context.Context, guildID, discordUserID string) (*database.MemberRank, error)
+	SaveCorrection(ctx context.Context, p *database.PointPayout, rankOf func(points int) int) error
 	SavePointPayoutsOnce(ctx context.Context, guildID string, source database.PointSource, onceKey string, payouts []*database.PointPayout) (bool, error)
 	HasPointPayout(ctx context.Context, guildID string, source database.PointSource, onceKey string) (bool, error)
 	SettleQuarter(ctx context.Context, guildID, quarter string, bonuses []*database.PointPayout, settledAt time.Time) (bool, error)
@@ -379,6 +382,41 @@ func (s *PointsService) QuarterStandings(ctx context.Context, guildID string, qu
 	return rankQuarter(scores), nil
 }
 
+// MemberStanding is where a member stands.
+type MemberStanding struct {
+	Rank    int             // the number of the rank
+	Points  int             // over all quarters
+	Quarter QuarterStanding // Place is 0 for a member without points in the quarter
+}
+
+// MemberStanding returns where a member stands, or ErrParticipantNotFound if
+// the user does not take part.
+func (s *PointsService) MemberStanding(ctx context.Context, guildID, discordUserID string, quarter Quarter) (MemberStanding, error) {
+	if err := s.checkParticipant(ctx, guildID, discordUserID); err != nil {
+		return MemberStanding{}, err
+	}
+	points, err := s.store.TotalPoints(ctx, guildID, discordUserID)
+	if err != nil {
+		return MemberStanding{}, fmt.Errorf("load total points: %w", err)
+	}
+	standing := MemberStanding{Rank: ranks.For(points), Points: points}
+	saved, err := s.store.MemberRank(ctx, guildID, discordUserID)
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
+		return MemberStanding{}, fmt.Errorf("load rank: %w", err)
+	}
+	if err == nil {
+		standing.Rank = max(standing.Rank, saved.Rank)
+	}
+	members, err := s.QuarterStandings(ctx, guildID, quarter)
+	if err != nil {
+		return MemberStanding{}, err
+	}
+	if i := slices.IndexFunc(members, func(m QuarterStanding) bool { return m.DiscordUserID == discordUserID }); i >= 0 {
+		standing.Quarter = members[i]
+	}
+	return standing, nil
+}
+
 // QuarterWinners returns the members who got a bonus for a quarter; nobody as
 // long as the bonuses are not paid. Their points are the bonus.
 func (s *PointsService) QuarterWinners(ctx context.Context, guildID string, quarter Quarter) ([]QuarterStanding, error) {
@@ -402,16 +440,14 @@ func rankQuarter(scores []database.QuarterScore) []QuarterStanding {
 }
 
 // AddCorrection adds points to a participant, or subtracts them if amount is
-// negative. It returns ErrParticipantNotFound if the user does not take part.
+// negative, which can lower their rank. It returns ErrParticipantNotFound if the
+// user does not take part.
 func (s *PointsService) AddCorrection(ctx context.Context, guildID, discordUserID, adminID string, amount int) error {
-	if _, err := s.store.Participant(ctx, discordUserID, guildID); err != nil {
-		if errors.Is(err, database.ErrNotFound) {
-			return ErrParticipantNotFound
-		}
-		return fmt.Errorf("look up participant: %w", err)
+	if err := s.checkParticipant(ctx, guildID, discordUserID); err != nil {
+		return err
 	}
 	now := clock.Now()
-	return s.store.SavePointPayout(ctx, &database.PointPayout{
+	return s.store.SaveCorrection(ctx, &database.PointPayout{
 		GuildID:       guildID,
 		DiscordUserID: discordUserID,
 		Source:        database.PointSourceCorrection,
@@ -419,5 +455,16 @@ func (s *PointsService) AddCorrection(ctx context.Context, guildID, discordUserI
 		Quarter:       QuarterOf(now).String(),
 		Reason:        "correction by admin " + adminID,
 		PaidAt:        now,
-	})
+	}, ranks.For)
+}
+
+func (s *PointsService) checkParticipant(ctx context.Context, guildID, discordUserID string) error {
+	_, err := s.store.Participant(ctx, discordUserID, guildID)
+	if errors.Is(err, database.ErrNotFound) {
+		return ErrParticipantNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("look up participant: %w", err)
+	}
+	return nil
 }

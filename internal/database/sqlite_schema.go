@@ -231,6 +231,28 @@ func (s *SQLiteStore) init() error {
 			reported_at DATETIME NOT NULL,
 			PRIMARY KEY (guild_id, problem)
 		);`,
+		`CREATE TABLE IF NOT EXISTS rank_roles (
+			guild_id TEXT NOT NULL,
+			rank INTEGER NOT NULL,
+			role_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			picture_id TEXT NOT NULL,
+			PRIMARY KEY (guild_id, rank),
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
+		`CREATE TABLE IF NOT EXISTS member_ranks (
+			guild_id TEXT NOT NULL,
+			discord_user_id TEXT NOT NULL,
+			rank INTEGER NOT NULL,
+			told_rank INTEGER NOT NULL,
+			role_rank INTEGER NOT NULL DEFAULT 0,
+			post_key TEXT NOT NULL DEFAULT '',
+			post_rank INTEGER NOT NULL DEFAULT 0,
+			post_channel_id TEXT NOT NULL DEFAULT '',
+			post_after TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (guild_id, discord_user_id),
+			FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+		);`,
 	}
 
 	for _, query := range queries {

@@ -282,7 +282,7 @@ func TestQuarterCard(t *testing.T) {
 		return card.Description
 	}
 	const intro = "Every point you earn this quarter counts. At the end, the top 3 win **30,000 / 20,000 / 10,000** extra points."
-	const join = "New here? Join with `/add`"
+	const join = "Your own rank and total: `/rank` · New here? Join with `/add`"
 
 	correctPoints(t, store, "u1", 70000, competition.Quarter{Year: 2001, Number: 1}) // another quarter
 	wantText(t, "empty", card(), intro, "Nobody has points in this quarter yet.", join)

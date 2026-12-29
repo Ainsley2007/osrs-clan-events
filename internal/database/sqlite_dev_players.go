@@ -35,6 +35,7 @@ func (s *SQLiteStore) DeleteMembersWithPrefix(ctx context.Context, guildID, pref
 			) WHERE gain >= minimum
 		)) WHERE guild_id = ?2`,
 		`DELETE FROM point_payouts WHERE guild_id = ?2 AND ` + isMember,
+		`DELETE FROM member_ranks WHERE guild_id = ?2 AND ` + isMember,
 		`DELETE FROM missing_account_notifications WHERE guild_id = ?2 AND ` + isMember,
 		`DELETE FROM participants WHERE guild_id = ?2 AND ` + isMember,
 		`DELETE FROM accounts WHERE ` + isMember, // and their snapshots

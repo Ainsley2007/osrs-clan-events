@@ -30,6 +30,7 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 			s.processPendingEventStarts(ctx)
 			s.publishChanges(ctx)
 			s.processPolls(ctx)
+			s.settleRanks(ctx)
 			s.refreshAfterJump(ctx, ahead)
 		case <-ctx.Done():
 			log.Println("Completion checker stopped")
@@ -349,6 +350,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 	}
 
 	log.Printf("[Guild %s] Rollover commit complete (%d events)", guildID, len(completedEvents))
+	s.ranks.CheckAll(guildID)
 
 	if len(events) == 1 {
 		completed, started := s.otherHalf(ctx, events[0])

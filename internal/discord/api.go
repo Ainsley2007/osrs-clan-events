@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -61,33 +62,74 @@ func isRefused(err error) bool {
 	return errors.As(err, &restErr) && restErr.Response != nil && restErr.Response.StatusCode >= 400 && restErr.Response.StatusCode < 500
 }
 
+// hasCode reports whether Discord refused a request with one of the codes.
+func hasCode(err error, codes ...int) bool {
+	var restErr *discordgo.RESTError
+	return errors.As(err, &restErr) && restErr.Message != nil && slices.Contains(codes, restErr.Message.Code)
+}
+
+// tooSoonError means that a request was not sent because of a rate limit.
+type tooSoonError struct{ wait time.Duration }
+
+func (e *tooSoonError) Error() string {
+	return fmt.Sprintf("discord allows this again in %s", e.wait.Round(time.Second))
+}
+
+// patiently repeats a request for as long as Discord says that it is too soon,
+// until ctx is done. Such a request had no effect, so repeating it is safe.
+func patiently(ctx context.Context, request func() error) error {
+	for {
+		err := request()
+		var tooSoon *tooSoonError
+		var limitErr *discordgo.RateLimitError
+		var wait time.Duration
+		switch {
+		case errors.As(err, &tooSoon):
+			wait = tooSoon.wait
+		case errors.As(err, &limitErr):
+			wait = limitErr.RetryAfter
+		default:
+			return err
+		}
+		if sleep(ctx, max(wait, time.Second)) != nil {
+			return err
+		}
+	}
+}
+
 // isGoneErr reports whether Discord says the message or the channel does not exist.
 func isGoneErr(err error) bool {
-	var restErr *discordgo.RESTError
-	if !errors.As(err, &restErr) || restErr.Message == nil {
-		return false
-	}
-	return restErr.Message.Code == discordgo.ErrCodeUnknownMessage || restErr.Message.Code == discordgo.ErrCodeUnknownChannel
+	return hasCode(err, discordgo.ErrCodeUnknownMessage, discordgo.ErrCodeUnknownChannel)
 }
 
 // call sends one request. Requests with the same bucketID share a rate limit.
 func (a api) call(ctx context.Context, method, endpoint, bucketID string, body, result any) error {
+	return a.callWithFiles(ctx, method, endpoint, bucketID, body, nil, result)
+}
+
+// callWithFiles is like call and sends files along, if there are any.
+func (a api) callWithFiles(ctx context.Context, method, endpoint, bucketID string, body any, files []*discordgo.File, result any) error {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
-	if err := a.do(ctx, method, endpoint, bucketID, body, result); err != nil {
+	var data []byte
+	var err error
+	contentType := "application/json"
+	switch {
+	case len(files) > 0:
+		contentType, data, err = discordgo.MultipartBodyWithJSON(body, files)
+	case body != nil:
+		data, err = json.Marshal(body)
+	}
+	if err != nil {
+		return err
+	}
+	if err := a.do(ctx, method, endpoint, bucketID, contentType, data, result); err != nil {
 		return &apiError{err}
 	}
 	return nil
 }
 
-func (a api) do(ctx context.Context, method, endpoint, bucketID string, body, result any) error {
-	var data []byte
-	if body != nil {
-		var err error
-		if data, err = json.Marshal(body); err != nil {
-			return err
-		}
-	}
+func (a api) do(ctx context.Context, method, endpoint, bucketID, contentType string, data []byte, result any) error {
 	limiter := a.session.Ratelimiter
 	bucket := limiter.GetBucket(bucketID)
 	for !bucket.TryLock() {
@@ -97,7 +139,7 @@ func (a api) do(ctx context.Context, method, endpoint, bucketID string, body, re
 	}
 	if wait := limiter.GetWaitTime(bucket, 1); wait > apiMaxWait {
 		bucket.Unlock()
-		return fmt.Errorf("discord allows this again in %s", wait.Round(time.Second))
+		return &tooSoonError{wait}
 	} else if wait > 0 {
 		if err := sleep(ctx, wait); err != nil {
 			bucket.Unlock()
@@ -105,7 +147,7 @@ func (a api) do(ctx context.Context, method, endpoint, bucketID string, body, re
 		}
 	}
 	bucket.Remaining--
-	response, err := a.session.RequestWithLockedBucket(method, endpoint, "application/json", data, bucket, 0,
+	response, err := a.session.RequestWithLockedBucket(method, endpoint, contentType, data, bucket, 0,
 		discordgo.WithContext(ctx), discordgo.WithRestRetries(0), discordgo.WithRetryOnRatelimit(false))
 	if err != nil || result == nil {
 		return err
@@ -207,19 +249,19 @@ func (a api) message(ctx context.Context, channelID, messageID string) (*discord
 
 // latestMessages returns up to 100 messages, newest first.
 func (a api) latestMessages(ctx context.Context, channelID string) ([]*discordgo.Message, error) {
-	return a.messages(ctx, channelID, url.Values{})
+	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{})
 }
 
 // messagesAfter returns up to 100 messages that directly follow messageID.
 func (a api) messagesAfter(ctx context.Context, channelID, messageID string) ([]*discordgo.Message, error) {
-	return a.messages(ctx, channelID, url.Values{"after": {messageID}})
+	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{"after": {messageID}})
 }
 
-func (a api) messages(ctx context.Context, channelID string, query url.Values) ([]*discordgo.Message, error) {
+func (a api) messages(ctx context.Context, channelID, bucketID string, query url.Values) ([]*discordgo.Message, error) {
 	query.Set("limit", strconv.Itoa(100))
 	var messages []*discordgo.Message
 	endpoint := discordgo.EndpointChannelMessages(channelID)
-	err := a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), endpoint, nil, &messages)
+	err := a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), bucketID, nil, &messages)
 	return messages, err
 }
 

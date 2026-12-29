@@ -294,6 +294,43 @@ type PointPayout struct {
 	PaidAt  time.Time
 }
 
+// RankRole is the Discord role that the bot made for a rank. RoleID is empty as
+// long as the bot does not know that the role exists.
+type RankRole struct {
+	GuildID   string
+	Rank      int
+	RoleID    string
+	Name      string // what the bot set last, or will set on a role that it makes
+	PictureID string // of the icon that the bot set last; empty without an icon
+}
+
+// RoleRankUnknown is the MemberRank.RoleRank while the bot changes the roles.
+const RoleRankUnknown = -1
+
+// MemberRank is the rank of a member. It stays stored after /exit.
+type MemberRank struct {
+	GuildID       string
+	DiscordUserID string
+	SignedUp      bool
+	Rank          int
+	ToldRank      int // the rank that the admins know of
+	RoleRank      int // the rank whose role the member has, 0 for none, or RoleRankUnknown
+	// The post about a change that may be on Discord already; PostKey is empty
+	// if there is none.
+	PostKey       string
+	PostRank      int
+	PostChannelID string
+	PostAfter     string // the ID of the post is higher than this
+}
+
+// WantedRoleRank is what RoleRank should be.
+func (m *MemberRank) WantedRoleRank() int {
+	if m.SignedUp {
+		return m.Rank
+	}
+	return 0
+}
+
 // GuildQuarter is a quarter in a guild.
 type GuildQuarter struct {
 	GuildID string

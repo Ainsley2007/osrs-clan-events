@@ -99,6 +99,21 @@ events_category_id TEXT NOT NULL DEFAULT '',
 events_channel_id TEXT NOT NULL DEFAULT ''
 )
 
+-- table member_ranks
+CREATE TABLE member_ranks (
+guild_id TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+rank INTEGER NOT NULL,
+told_rank INTEGER NOT NULL,
+role_rank INTEGER NOT NULL DEFAULT 0,
+post_key TEXT NOT NULL DEFAULT '',
+post_rank INTEGER NOT NULL DEFAULT 0,
+post_channel_id TEXT NOT NULL DEFAULT '',
+post_after TEXT NOT NULL DEFAULT '',
+PRIMARY KEY (guild_id, discord_user_id),
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
 -- table metric_polls
 CREATE TABLE metric_polls (
 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -237,6 +252,17 @@ paid_at DATETIME NOT NULL,
 UNIQUE (guild_id, discord_user_id, source, once_key)
 )
 
+-- table rank_roles
+CREATE TABLE rank_roles (
+guild_id TEXT NOT NULL,
+rank INTEGER NOT NULL,
+role_id TEXT NOT NULL,
+name TEXT NOT NULL,
+picture_id TEXT NOT NULL,
+PRIMARY KEY (guild_id, rank),
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
 -- table settled_quarters
 CREATE TABLE settled_quarters (
 guild_id TEXT NOT NULL,
@@ -280,6 +306,9 @@ guild_id | type | week_start | metric_json_id
 
 -- rows guilds
 guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | interval_day | interval_time | events_category_id | events_channel_id
+
+-- rows member_ranks
+guild_id | discord_user_id | rank | told_rank | role_rank | post_key | post_rank | post_channel_id | post_after
 
 -- rows metric_polls
 id | guild_id | type | closes_at | channel_id | message_id | status | favourite_metric | repeat_metric | mystery_metric | favourite_votes | repeat_votes | mystery_votes | message_removed
@@ -345,6 +374,9 @@ id | guild_id | category_slug | discord_user_id | display_name | leaderboard_dis
 
 -- rows point_payouts
 id | guild_id | discord_user_id | source | amount | quarter | once_key | reason | paid_at
+
+-- rows rank_roles
+guild_id | rank | role_id | name | picture_id
 
 -- rows settled_quarters
 guild_id | quarter | settled_at
