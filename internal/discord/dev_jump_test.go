@@ -31,7 +31,8 @@ type pollDiscord struct {
 	replies  []string // what the admin sees
 	adminLog []string // embeds in the log channel
 
-	setup *fakeServer // if set, answers for channels and messages the bot makes
+	setup  *fakeServer                                   // if set, answers for channels and messages the bot makes
+	rename func(r *http.Request) (*http.Response, error) // if set, answers renames
 }
 
 type fakePoll struct {
@@ -50,6 +51,9 @@ func (d *pollDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion)
+	if d.rename != nil && r.Method == http.MethodPatch && strings.HasPrefix(path, "/channels/category-") && !strings.Contains(path, "/messages/") {
+		return d.rename(r)
+	}
 	if d.setup != nil {
 		status, reply := d.setup.answer(r.Method, path, body)
 		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil

@@ -2,10 +2,13 @@ package discord
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
+	"time"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
@@ -140,21 +143,44 @@ func (gi *guildInitializer) ensureCategory(ctx context.Context, guild *database.
 	return gi.saveGuild(ctx, guild)
 }
 
-// RenameCategory renames a Discord category channel
+const renameTimeout = 10 * time.Second
+
+// RenameCategory renames a Discord category channel. Discord allows two renames
+// in 10 minutes; a rename over that limit fails at once instead of waiting.
 func (gi *guildInitializer) RenameCategory(ctx context.Context, guildID, categoryID, newName string) error {
 	if categoryID == "" {
 		return fmt.Errorf("category ID is empty")
 	}
-
-	_, err := gi.session.ChannelEdit(categoryID, &discordgo.ChannelEdit{
-		Name: newName,
-	})
-	if err != nil {
+	if err := gi.renameChannelNow(ctx, categoryID, newName); err != nil {
 		return fmt.Errorf("rename category %s to %s: %w", categoryID, newName, err)
 	}
 
 	log.Printf("[Guild %s] Renamed category %s to %s", guildID, categoryID, newName)
 	return nil
+}
+
+// renameChannelNow does what Session.ChannelEdit does, except that ChannelEdit
+// sleeps before the request while an earlier rename used up the limit. The
+// separate bucket keeps that limit away from other requests for the channel.
+func (gi *guildInitializer) renameChannelNow(ctx context.Context, channelID, newName string) error {
+	ctx, cancel := context.WithTimeout(ctx, renameTimeout)
+	defer cancel()
+	body, err := json.Marshal(&discordgo.ChannelEdit{Name: newName})
+	if err != nil {
+		return err
+	}
+
+	endpoint := discordgo.EndpointChannel(channelID)
+	limiter := gi.session.Ratelimiter
+	bucket := limiter.GetBucket(endpoint + "#rename")
+	bucket.Lock()
+	if wait := limiter.GetWaitTime(bucket, 1); wait > 0 {
+		bucket.Unlock()
+		return fmt.Errorf("discord allows the next rename in %s", wait.Round(time.Second))
+	}
+	bucket.Remaining--
+	_, err = gi.session.RequestWithLockedBucket(http.MethodPatch, endpoint, "application/json", body, bucket, 0, boundedRequestOptions(ctx)...)
+	return err
 }
 
 // RenameCategoryForEvent renames the category based on the event type and metric name
