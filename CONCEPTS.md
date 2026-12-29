@@ -198,6 +198,18 @@ _Avoid_: Active week, participation
 The points for the top 3 of a Quarter among members with at least 4 Joined Weeks, paid after the last week of that Quarter is paid.
 _Avoid_: Season prize
 
+**Rank**:
+One of ten steps, from Sapphire to Myth, that a participant reaches with their total points over all Quarters. It never drops, except when an admin correction takes points away.
+_Avoid_: Level, tier, PB Leaderboard Place
+
+**Rank Role**:
+The Discord role of a Rank, made by the bot. A participant has exactly one; other roles with the name of a Rank are not Rank Roles.
+_Avoid_: Clan rank, in-game rank
+
+**Rank-up Post**:
+The log-channel message that tells admins which Rank to give a member in the game, with a button to mark it as done. A lowered Rank gets one too.
+_Avoid_: Announcement, congratulation
+
 **Rollover**:
 The end-of-week transition that completes the current Weekly Competition, pays points, and starts the next week with the Forced Pick, else the Weekly Poll result, else a random draw.
 _Avoid_: Global Rebuild, guild initialization

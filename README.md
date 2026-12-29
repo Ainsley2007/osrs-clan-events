@@ -28,6 +28,20 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - **Quarters** start on the first Sunday of January, April, July and October. The leaderboard of the quarter starts at zero; the total of a member keeps counting. The quarter bonus is for members who reached a minimum in at least 4 weeks of that quarter. A week counts for the quarter in which it starts.
 
+### Ranks
+
+- The total points of a member, over all quarters, give one of ten ranks: Sapphire at sign-up, then Emerald (12,500), Ruby (37,500), Diamond (75,000), Dragonstone (125,000), Onyx (262,500), Zenyte (450,000), Hero (687,500), Legend (975,000) and Myth (1,312,500).
+- A rank never drops, except when an admin takes points away with `/addpoints`.
+- **Rank roles** — the bot makes ten Discord roles and gives every member who signed up the one of their rank, within about a minute. It compares all members with Discord at every start and after every week change. It never touches a role that it did not make itself. Admins may change the color and the place of the ten roles.
+- **Rank-up posts** — the log channel gets a post for every change of rank, with the account names to give the rank in the game. An admin clicks **Done in game** when that is done.
+- Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
+
+**Another name or picture for a rank:**
+
+1. Put a square PNG of at least 64x64 pixels and at most 256 KB in `internal/ranks/pictures`.
+2. Change the name, the picture or the color of its line in `internal/ranks/ranks.go`. Never change the order of the lines.
+3. Merge. The bot changes the existing role at its next start, so nobody loses a rank.
+
 ### Personal bests (PB)
 
 - Players submit proofs with `/submit-pb` (screenshot + declared time).
@@ -45,6 +59,7 @@ On a schedule the bot:
 - **Rollover** — completes expired weeks, pays points, and starts the next BOTW/SOTW together (Sunday 00:00 UTC).
 - **Quarter bonus** — pays the top 3 after the last week of a quarter is paid.
 - **Weekly polls** — posts the polls on Friday, ends them on Sunday 00:00 UTC and reads the final votes.
+- **Ranks** — gives members the role of their new rank and posts rank-ups in the log channel.
 - **Hourly snapshots** — refreshes hiscore data for active competitions and updates the weekly post.
 - **Pending starts** — creates initial snapshots when a competition's start time arrives.
 - **Admin messages** — tells the log channel about problems in red, once per problem and once when it is solved, and reminds admins once a day of proofs that wait longer than 24 hours.
@@ -66,7 +81,7 @@ The channel for admin messages is the one that admins choose with `/setup-loggin
 
 A channel or message that was deleted by hand is made again. If Discord gives another error, the bot leaves it and tries again later.
 
-The bot needs these permissions: Manage Channels, Add Reactions, View Channels, Send Messages, Manage Messages (to remove the messages Discord posts about poll results), Embed Links, Attach Files, Read Message History, Manage Roles and Send Polls.
+The bot needs these permissions: Manage Channels, Add Reactions, View Channels, Send Messages, Manage Messages (to remove the messages Discord posts about poll results), Embed Links, Attach Files, Read Message History, Manage Roles and Send Polls. Its own role must be above the ten rank roles in the server settings.
 
 **Updating from a version with BOTW and SOTW channels:** `#pb-leaderboard` moves into the new category, and `pb-proofs` moves too and becomes `#submissions`; both keep their messages. Once the new channels and the weekly post are there, the bot deletes `botw-weekly`, `botw-overall`, `sotw-weekly` and `sotw-overall`, and then the old categories if they are empty. A channel with a poll that is still needed stays until the new week starts.
 
@@ -81,6 +96,7 @@ The bot needs these permissions: Manage Channels, Add Reactions, View Channels, 
 | `/rename` `current-rsn` `new-rsn` | Update a tracked RSN (e.g. after a name change). |
 | `/exit` | Leave all competitions and remove your tracked accounts. |
 | `/tracked` | List tracked accounts (your own, or another user if admin). |
+| `/rank` | Show your own rank, total points and place in the quarter. Only you see the answer. |
 | `/submit-pb` `category` `attachment` `time` `teammates?` | Submit a PB proof. Time format: `MM:SS.xx` or `H:MM:SS.xx`. |
 
 ### Administrators
@@ -89,8 +105,8 @@ The bot needs these permissions: Manage Channels, Add Reactions, View Channels, 
 |---------|-------------|
 | `/start` | Start BOTW and SOTW for the current week. If one of them runs already, it starts the other until the same Sunday. Takes about a second per account. If the hiscores fail, nothing starts and you can try again. |
 | `/force-next` `boss?` `skill?` | Choose next week's boss and/or skill. Beats the poll. |
-| `/addpoints` `user` `amount` | Add points to the total and the current quarter (negative to subtract). |
-| `/setup-logging-channel` `channel` | Channel for admin messages: problems, reminders and rollover logs. The bot posts a test message first; if that fails, the old channel stays. |
+| `/addpoints` `user` `amount` | Add points to the total and the current quarter (negative to subtract, which can lower the rank). |
+| `/setup-logging-channel` `channel` | Channel for admin messages: problems, reminders, rank-ups and rollover logs. The bot posts a test message first; if that fails, the old channel stays. |
 
 Admin-only commands also accept an optional `user` argument on `/add`, `/remove`, `/rename`, `/exit`, and `/tracked` to act on behalf of another member.
 

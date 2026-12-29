@@ -22,6 +22,8 @@ Open a pull request from `develop` to `main` and merge it with **Create a merge 
 
 The clan bot pays no points until `POINTS_START` is set. Choose the first week that pays, add the date of its Sunday to `~/osrs-events/.env`, for example `POINTS_START=2027-02-07`, and [recreate the container](#2-create-app-directory-and-put-configsecrets-there). The boards then show the day.
 
+The bot makes ten rank roles and gives them to everyone who signed up. In the server settings under **Roles**, the bot needs Manage Roles, and its own role must be above the ten. If that is not so, the log channel says it. The first time it also says how many members got a rank; there is no post per member.
+
 After an urgent fix that went straight to `main`, merge `main` back into `develop`. Otherwise the dev bot misses the fix.
 
 ## How secrets and data are handled
@@ -216,6 +218,8 @@ Everyone has a fixed pace per week, so a full week from Sunday to Sunday shows e
 - Iris ends just under the minimum, Jaap reaches it only with two accounts together.
 - Kim only does skills, Luuk does nothing.
 
+They get ranks too, and rank-up posts with their names, but no roles, because they do not exist on Discord.
+
 In a week that they join halfway they gain less, so fewer of them reach the minimum. Points of a week go to the quarter in which it started: after a jump over the start of a quarter the leaderboard is empty.
 
 ### Start over with an empty dev bot
@@ -228,7 +232,7 @@ In a week that they join halfway they gain less, so fewer of them reach the mini
    sudo rm -r ~/osrs-events-dev/data
    ```
 
-2. In your private server, delete the **Clan Events** category and its three channels. It makes new ones and does not reuse the old ones.
+2. In your private server, delete the **Clan Events** category, its three channels and the ten rank roles. The bot makes new ones and does not reuse the old ones.
 3. Start the bot with `docker compose -f docker-compose.dev.yml up -d`, and do step 6 of the setup again.
 
 ## Summary
