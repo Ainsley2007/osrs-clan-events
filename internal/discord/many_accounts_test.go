@@ -239,7 +239,7 @@ func TestStartWithATechnicalError(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.eventService = competition.NewEventService(cannotSaveWeek{b.store}, b.snapshotService, b.metrics)
 		b.wantAnswer(t, "❌ Something went wrong in the bot. Try again in a minute", "owner", "start")
-		if got, want := b.lastAdminLog(), " ⚠️ **The week did not start:** something went wrong in the bot. Try `/start` again\nRequested by <@owner>"; got != want {
+		if got, want := b.lastAdminLog(), " ⚠️ **The week did not start:** something went wrong in the bot. Try `/start` again\n\nRequested by <@owner>"; got != want {
 			t.Errorf("admin log = %q, want %q", got, want)
 		}
 	})

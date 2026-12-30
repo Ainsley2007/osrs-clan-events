@@ -68,7 +68,7 @@ func (b *Bot) runStartAndReport(s *discordgo.Session, i *discordgo.InteractionCr
 		if started != nil {
 			by = "\n\nStarted by"
 		} else if report == somethingWrong { // the admin log has no command above it
-			report, by = "⚠️ **The week did not start:** something went wrong in the bot. Try `/start` again", "\nRequested by"
+			report = "⚠️ **The week did not start:** something went wrong in the bot. Try `/start` again"
 		}
 		if actor, ok := interactionActor(i); ok {
 			report += fmt.Sprintf("%s <@%s>", by, actor.ID)
