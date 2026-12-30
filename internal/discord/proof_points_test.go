@@ -65,10 +65,10 @@ func tags(users ...string) string {
 	return out
 }
 
-// lastProof returns the ID of the newest post in #submissions.
+// lastProof returns the ID of the newest post in #pb-and-split-proofs.
 func (b *devBot) lastProof(t *testing.T) string {
 	t.Helper()
-	posts := b.discord.messages(t, submissionsName)
+	posts := b.discord.messages(t, proofsName)
 	return posts[len(posts)-1].id
 }
 
@@ -94,7 +94,7 @@ func (b *devBot) approve(t *testing.T, messageID, line, points string) {
 	if got := strings.Join(log, "\n"); !strings.HasPrefix(got, " ✅ <@owner> approved ") || !strings.HasSuffix(got, ": "+points+".") {
 		t.Errorf("admin log = %q, want an approval that ends in %q", got, points)
 	}
-	posts := b.discord.messages(t, submissionsName)
+	posts := b.discord.messages(t, proofsName)
 	i := slices.IndexFunc(posts, func(m fakeMessage) bool { return m.id == messageID })
 	if want := line + " · [screenshot](<" + screenshot + ">)"; posts[i].content != want || len(posts[i].embeds) != 0 {
 		t.Errorf("line = %q, want %q", posts[i].content, want)
@@ -268,7 +268,7 @@ func TestApprovalPaysOnce(t *testing.T) {
 		b.restart(t)
 		b.react(t, "owner", pb.ApproveEmoji, post) // the post still looks like it waits
 		b.react(t, "owner", pb.ApproveEmoji, post)
-		if got := b.discord.messages(t, submissionsName)[0].content; !strings.HasPrefix(got, "✅ **Vorkath** · Ada, Bram · 01:00.00 · +3,000 points each · ") {
+		if got := b.discord.messages(t, proofsName)[0].content; !strings.HasPrefix(got, "✅ **Vorkath** · Ada, Bram · 01:00.00 · +3,000 points each · ") {
 			t.Errorf("line after the restart = %q", got)
 		}
 		b.wantTotals(t, map[string]int{ada: 3000, bram: 3000})

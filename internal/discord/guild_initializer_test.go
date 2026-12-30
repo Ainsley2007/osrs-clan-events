@@ -15,7 +15,7 @@ import (
 	"osrs-events/internal/pb"
 )
 
-var wantSetup = []string{"Clan Events", "events", "submissions", "pb-leaderboard"}
+var wantSetup = []string{"Clan Events", "weekly-boss-and-skill", "pb-and-split-proofs", "pb-leaderboard"}
 
 // setupOrder sorts channels before messages.
 func setupOrder(name string) int {
@@ -57,7 +57,7 @@ func wantComplete(t *testing.T, b *devBot, server *fakeDiscord) {
 	if diff := cmp.Diff(want, made); diff != "" {
 		t.Errorf("made on Discord (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"logs", "Clan Events", "Clan Events/events", "Clan Events/submissions", "Clan Events/pb-leaderboard"}, server.tree()); diff != "" {
+	if diff := cmp.Diff([]string{"logs", "Clan Events", "Clan Events/weekly-boss-and-skill", "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard"}, server.tree()); diff != "" {
 		t.Errorf("channels (-want +got):\n%s", diff)
 	}
 
@@ -124,8 +124,8 @@ func TestInitializeNewServer(t *testing.T) {
 func TestInitializeContinuesAfterARefusal(t *testing.T) {
 	for _, refused := range []string{
 		"Clan Events",
-		"events",
-		"submissions",
+		"weekly-boss-and-skill",
+		"pb-and-split-proofs",
 		"pb-leaderboard",
 		"# " + pb.SubmissionRulesGroupName,
 		"# Tombs of Amascut",
@@ -157,7 +157,7 @@ func TestInitializeContinuesAfterARefusal(t *testing.T) {
 }
 
 func TestInitializeContinuesAfterATimeout(t *testing.T) {
-	for _, last := range []string{"events", "# Tombs of Amascut", QuickLinksEmbedTitle} {
+	for _, last := range []string{"weekly-boss-and-skill", "# Tombs of Amascut", QuickLinksEmbedTitle} {
 		t.Run(strings.TrimPrefix(last, "# "), func(t *testing.T) {
 			b, server := newServerBot(t)
 			ctx, cancel := context.WithCancel(t.Context())

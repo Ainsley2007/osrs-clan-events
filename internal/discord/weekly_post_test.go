@@ -19,7 +19,7 @@ import (
 	"osrs-events/internal/pb"
 )
 
-// eventsLines describes the messages in #events by their first line.
+// eventsLines describes the messages in #weekly-boss-and-skill by their first line.
 func (b *devBot) eventsLines(t *testing.T) []string {
 	t.Helper()
 	var lines []string
@@ -41,7 +41,7 @@ func (b *devBot) eventsLines(t *testing.T) []string {
 func (b *devBot) wantEvents(t *testing.T, want ...string) {
 	t.Helper()
 	if diff := cmp.Diff(want, b.eventsLines(t)); diff != "" {
-		t.Errorf("#events (-want +got):\n%s", diff)
+		t.Errorf("#weekly-boss-and-skill (-want +got):\n%s", diff)
 	}
 }
 
@@ -125,7 +125,7 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		// No written dates.
 		for _, message := range b.discord.messages(t, eventsName) {
 			if date := regexp.MustCompile(`20\d\d|January|December|<t:\d+(:[^R])?>`).FindString(render(message)); date != "" {
-				t.Errorf("%q in #events:\n%s", date, render(message))
+				t.Errorf("%q in #weekly-boss-and-skill:\n%s", date, render(message))
 			}
 		}
 	})
@@ -338,7 +338,7 @@ func TestDiscordTroubleNeverHoldsUpANewWeek(t *testing.T) {
 				time.Sleep(90 * time.Minute)
 				synctest.Wait()
 				if got := b.eventsLines(t); got[0] != "✅ Quarter 4, week 13" || got[len(got)-1] != "# Quarter 1, week 2 of 13" {
-					t.Errorf("#events after the trouble = %q", got)
+					t.Errorf("#weekly-boss-and-skill after the trouble = %q", got)
 				}
 			})
 		})
@@ -374,7 +374,7 @@ func TestSetupLoggingChannel(t *testing.T) {
 func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	b, server := newServerBot(t)
 	server.onCreate = func(name string) {
-		if name != "submissions" {
+		if name != proofsName {
 			return
 		}
 		if err := b.guildService.UpdateLogChannel(t.Context(), "g1", "logs"); err != nil {
@@ -387,7 +387,7 @@ func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	}
 }
 
-// addProof posts a proof in #submissions and returns the submission.
+// addProof posts a proof in #pb-and-split-proofs and returns the submission.
 func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmission {
 	t.Helper()
 	return b.addProofOf(t, "user", created)
@@ -397,7 +397,7 @@ func (b *devBot) addProofOf(t *testing.T, user string, created time.Time) *datab
 	t.Helper()
 	d := b.discord
 	d.mu.Lock()
-	channel := d.channelNamed(submissionsName)
+	channel := d.channelNamed(proofsName)
 	message := &fakeMessage{id: d.newID(), author: "bot", embeds: []*discordgo.MessageEmbed{{Title: "proof"}}, reactions: 2}
 	channel.messages = append(channel.messages, message)
 	d.mu.Unlock()
@@ -423,9 +423,9 @@ func TestApprovedAndRejectedProofs(t *testing.T) {
 		b.review("g1", channelID, *approved.ProofMessageID, "owner", pb.ApproveEmoji)
 		time.Sleep(time.Minute)
 		b.pbBoard.stop()
-		messages := b.discord.messages(t, submissionsName)
+		messages := b.discord.messages(t, proofsName)
 		if len(messages) != 1 {
-			t.Fatalf("%d messages in #submissions, want only the approved proof", len(messages))
+			t.Fatalf("%d messages in #pb-and-split-proofs, want only the approved proof", len(messages))
 		}
 		got := messages[0]
 		if want := "✅ **Vorkath** · Zezima · 1:02.40 · [screenshot](<https://proofs.example/1.png>)"; got.content != want || len(got.embeds) != 0 || got.reactions != 0 {

@@ -78,11 +78,11 @@ func (b *devBot) clickAll(t *testing.T, emoji string, posts ...string) {
 	}
 }
 
-// waitingPosts returns the posts in #submissions that look like they wait.
+// waitingPosts returns the posts in #pb-and-split-proofs that look like they wait.
 func (b *devBot) waitingPosts(t *testing.T) []string {
 	t.Helper()
 	var waiting []string
-	for _, message := range b.discord.messages(t, submissionsName) {
+	for _, message := range b.discord.messages(t, proofsName) {
 		if len(message.embeds) > 0 {
 			waiting = append(waiting, message.id)
 		}
@@ -91,7 +91,7 @@ func (b *devBot) waitingPosts(t *testing.T) []string {
 }
 
 func TestStopWhileDiscordGivesNoAnswer(t *testing.T) {
-	for _, channel := range []string{"logs", submissionsName} {
+	for _, channel := range []string{"logs", proofsName} {
 		t.Run(channel, func(t *testing.T) {
 			runProofs(t, func(t *testing.T, b *devBot) {
 				var approve, reject []string
@@ -127,7 +127,7 @@ func TestStopWhileDiscordGivesNoAnswer(t *testing.T) {
 				}
 
 				hung := channel
-				if channel == submissionsName {
+				if channel == proofsName {
 					hung = b.guild(t).PBProofsChannelID
 				}
 				b.hang(hung)
@@ -167,7 +167,7 @@ func TestStopWhileDiscordGivesNoAnswer(t *testing.T) {
 				if got := b.waitingPosts(t); len(got) != 0 {
 					t.Errorf("posts %v still look like they wait", got)
 				}
-				if got := len(b.discord.messages(t, submissionsName)); got != 12 {
+				if got := len(b.discord.messages(t, proofsName)); got != 12 {
 					t.Errorf("%d posts left, want one line per approved proof", got)
 				}
 			})
@@ -198,8 +198,8 @@ func TestLineIsTriedAgain(t *testing.T) {
 				trouble(b)
 				b.react(t, "owner", pb.RejectEmoji, rejected)
 				b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 1B of <@11>.")
-				if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
-					t.Errorf("#submissions = %+v, want one line", posts)
+				if posts := b.discord.messages(t, proofsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
+					t.Errorf("#pb-and-split-proofs = %+v, want one line", posts)
 				}
 			})
 		})
@@ -226,8 +226,8 @@ func TestLogChannelThatRefusesHoldsNothingUp(t *testing.T) {
 				if took := time.Since(start); took > 5*time.Second {
 					t.Errorf("two reviews took %v", took)
 				}
-				if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
-					t.Errorf("#submissions = %+v, want one line", posts)
+				if posts := b.discord.messages(t, proofsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
+					t.Errorf("#pb-and-split-proofs = %+v, want one line", posts)
 				}
 			})
 		})
@@ -246,7 +246,7 @@ func TestPostStaysUntilTheLineIsThere(t *testing.T) {
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
 		b.wantRoles(t, "11: Emerald") // goes on without the line
-		for _, post := range b.discord.messages(t, submissionsName) {
+		for _, post := range b.discord.messages(t, proofsName) {
 			if len(post.embeds) != 1 || post.reactions != 2 {
 				t.Errorf("post = %+v, want it as it was", post)
 			}
@@ -260,8 +260,8 @@ func TestPostStaysUntilTheLineIsThere(t *testing.T) {
 		b.wantLogLines(t,
 			"✅ <@owner> approved the PB **Vorkath** · 01:00.00 of <@11>, <@19>: +3,000 points for <@11>, nothing for <@19>. This line comes late.",
 			"❌ <@owner> rejected the **Drop split: Bow** · 1B of <@11>. This line comes late.")
-		if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
-			t.Errorf("#submissions = %+v, want one line", posts)
+		if posts := b.discord.messages(t, proofsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
+			t.Errorf("#pb-and-split-proofs = %+v, want one line", posts)
 		}
 		b.wantTotals(t, map[string]int{ada: 14_000, bram: 0})
 	})
@@ -308,8 +308,8 @@ func TestClickAfterAStopRightAfterTheDecision(t *testing.T) {
 			b.wg.Wait()
 			b.wantLogLines(t, want)
 		}
-		if got := b.discord.messages(t, submissionsName); len(got) != 2 || len(b.waitingPosts(t)) != 0 {
-			t.Errorf("#submissions = %+v, want two lines", got)
+		if got := b.discord.messages(t, proofsName); len(got) != 2 || len(b.waitingPosts(t)) != 0 {
+			t.Errorf("#pb-and-split-proofs = %+v, want two lines", got)
 		}
 		b.wantTotals(t, map[string]int{ada: 8000, bram: 0, cleo: 0})
 	})
@@ -410,7 +410,7 @@ func TestClickOnAFinishedLine(t *testing.T) {
 		b.react(t, "owner", pb.ApproveEmoji, post)
 		b.setIntercept(nil)
 		b.discord.takeAdminLog()
-		line := func() fakeMessage { return b.discord.messages(t, submissionsName)[0] }
+		line := func() fakeMessage { return b.discord.messages(t, proofsName)[0] }
 		if got := line(); len(got.embeds) != 0 || got.reactions != 2 {
 			t.Fatalf("post = %+v, want a line that still has the reactions of the bot", got)
 		}
@@ -420,7 +420,7 @@ func TestClickOnAFinishedLine(t *testing.T) {
 		}
 
 		b.discord.mu.Lock()
-		b.discord.channelNamed(submissionsName).messages[0].party = true
+		b.discord.channelNamed(proofsName).messages[0].party = true
 		b.discord.mu.Unlock()
 		b.react(t, "owner", pb.ApproveEmoji, post)
 		if !line().party {

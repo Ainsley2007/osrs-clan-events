@@ -470,7 +470,7 @@ func (d *fakeDiscord) messages(t *testing.T, channelName string) []fakeMessage {
 	return out
 }
 
-// weeklyPost returns the last message in #events that is not about a poll.
+// weeklyPost returns the last message in #weekly-boss-and-skill that is not about a poll.
 func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 	t.Helper()
 	for _, message := range slices.Backward(d.messages(t, eventsName)) {
@@ -478,7 +478,7 @@ func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 			return message
 		}
 	}
-	t.Fatal("no weekly post in #events")
+	t.Fatal("no weekly post in #weekly-boss-and-skill")
 	return fakeMessage{}
 }
 

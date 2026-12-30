@@ -18,7 +18,7 @@ import (
 	"osrs-events/internal/proofstorage"
 )
 
-// react adds a reaction to a post in #submissions and waits for what it does.
+// react adds a reaction to a post in #pb-and-split-proofs and waits for what it does.
 func (b *devBot) react(t *testing.T, user, emoji, messageID string) {
 	t.Helper()
 	b.messageReactionAdd(b.session, &discordgo.MessageReactionAdd{MessageReaction: &discordgo.MessageReaction{
@@ -74,8 +74,8 @@ func TestReviewIsInTheAdminLog(t *testing.T) {
 			b.react(t, "owner", emoji, *rejected.ProofMessageID)
 		}
 		b.wantLogLines(t)
-		if got := b.discord.messages(t, submissionsName); len(got) != 1 || !strings.HasPrefix(got[0].content, "✅ **Vorkath**") {
-			t.Errorf("#submissions = %+v, want one line", got)
+		if got := b.discord.messages(t, proofsName); len(got) != 1 || !strings.HasPrefix(got[0].content, "✅ **Vorkath**") {
+			t.Errorf("#pb-and-split-proofs = %+v, want one line", got)
 		}
 	})
 }
@@ -112,8 +112,8 @@ func TestReviewThatDoesNotCountSaysWhy(t *testing.T) {
 		isTakenOff(*second.ProofMessageID)
 		b.wantLogLines(t, "⚠️ The ✅ of <@owner> did not count for the PB **Vorkath** · 1:02.40 of <@user>: the time is not faster any more than the PB they have now. "+
 			"Reject it with ❌. [Open the post]("+b.postLink(t, *second.ProofMessageID)+")")
-		if got := b.discord.messages(t, submissionsName); len(got) != 2 || len(got[1].embeds) != 1 {
-			t.Errorf("#submissions = %+v, want the second proof to wait", got)
+		if got := b.discord.messages(t, proofsName); len(got) != 2 || len(got[1].embeds) != 1 {
+			t.Errorf("#pb-and-split-proofs = %+v, want the second proof to wait", got)
 		}
 		b.react(t, "owner", pb.RejectEmoji, *second.ProofMessageID)
 		b.wantLogLines(t, "❌ <@owner> rejected the PB **Vorkath** · 1:02.40 of <@user>.")
@@ -134,9 +134,9 @@ func TestClickFinishesAReviewThatBrokeOff(t *testing.T) {
 		b.restart(t)
 		b.react(t, "owner", pb.ApproveEmoji, *approved.ProofMessageID)
 		b.react(t, "owner", pb.RejectEmoji, *rejected.ProofMessageID)
-		got := b.discord.messages(t, submissionsName)
+		got := b.discord.messages(t, proofsName)
 		if len(got) != 1 || got[0].content != "✅ **Vorkath** · Zezima · 1:02.40 · [screenshot](<https://proofs.example/1.png>)" || len(got[0].embeds) != 0 {
-			t.Errorf("#submissions = %+v, want one line", got)
+			t.Errorf("#pb-and-split-proofs = %+v, want one line", got)
 		}
 	})
 }
@@ -173,7 +173,7 @@ func TestManyApprovalsInARowAllShrink(t *testing.T) {
 		}
 		b.wg.Wait()
 		synctest.Wait()
-		for _, message := range b.discord.messages(t, submissionsName) {
+		for _, message := range b.discord.messages(t, proofsName) {
 			if len(message.embeds) != 0 {
 				t.Errorf("message %s still looks like it waits", message.id)
 			}

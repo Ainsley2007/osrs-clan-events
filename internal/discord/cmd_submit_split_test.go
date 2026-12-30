@@ -61,8 +61,8 @@ func (b *devBot) sendSplit(t *testing.T, user, value, drop string) string {
 
 func (b *devBot) wantNothingSentIn(t *testing.T) {
 	t.Helper()
-	if posts := b.discord.messages(t, submissionsName); len(posts) != 0 {
-		t.Errorf("#submissions = %+v, want nothing", posts)
+	if posts := b.discord.messages(t, proofsName); len(posts) != 0 {
+		t.Errorf("#pb-and-split-proofs = %+v, want nothing", posts)
 	}
 	if waiting, err := b.store.PendingSplits(t.Context(), "g1"); err != nil || len(waiting) != 0 {
 		t.Errorf("PendingSplits() = %v, %v, want none", waiting, err)
@@ -92,9 +92,9 @@ func TestSubmitSplit(t *testing.T) {
 		if want := "✅ Your split waits for an admin.\n**Drop split: Twisted bow 12** · 45M (45,000,000 gp)\nAfter an admin approves, you get **+1,000 points**."; answer != want {
 			t.Errorf("answer = %q, want %q", answer, want)
 		}
-		posts := b.discord.messages(t, submissionsName)
+		posts := b.discord.messages(t, proofsName)
 		if len(posts) != 1 || len(posts[0].embeds) != 1 || posts[0].content != "" || posts[0].reactions != 2 {
-			t.Fatalf("#submissions = %+v, want one post with two reactions", posts)
+			t.Fatalf("#pb-and-split-proofs = %+v, want one post with two reactions", posts)
 		}
 		if card := posts[0].embeds[0]; card.Title != "Drop Split Review" || card.Image == nil || card.Image.URL != screenshot || card.Description !=
 			"**Drop split: Twisted bow 12**\n**Player:** Ada\n**Total value:** 45M (45,000,000 gp)\n**Points:** +1,000 points\n\nReact with ✅ to accept or ❌ to reject." {
@@ -103,7 +103,7 @@ func TestSubmitSplit(t *testing.T) {
 		b.discord.takeAdminLog()
 		b.react(t, "owner", pb.ApproveEmoji, posts[0].id)
 		b.wantLogLines(t, "✅ <@owner> approved the **Drop split: Twisted bow 12** · 45M of <@11>: +1,000 points for <@11>.")
-		if got := b.discord.messages(t, submissionsName)[0].content; got != "✅ **Drop split: Twisted bow 12** · Ada · 45M · +1,000 points · [screenshot](<"+screenshot+">)" {
+		if got := b.discord.messages(t, proofsName)[0].content; got != "✅ **Drop split: Twisted bow 12** · Ada · 45M · +1,000 points · [screenshot](<"+screenshot+">)" {
 			t.Errorf("line = %q", got)
 		}
 		b.wantTotals(t, map[string]int{ada: 1000, bram: 0, cleo: 0, dirk: 0, emma: 0, nora: 0})
@@ -158,7 +158,7 @@ func TestSplitsThatWereSentInWithTags(t *testing.T) {
 		approveAsBefore(finishedID)
 		const oldLine = "✅ **Drop split** · Cleo, Ada, Bram · 1B · +5,000 points each"
 		b.discord.mu.Lock()
-		message := b.discord.channelNamed(submissionsName).messages[0]
+		message := b.discord.channelNamed(proofsName).messages[0]
 		message.content, message.embeds, message.reactions = oldLine, nil, 0
 		b.discord.mu.Unlock()
 		brokenOff, brokenOffID := sendTagged()
@@ -170,7 +170,7 @@ func TestSplitsThatWereSentInWithTags(t *testing.T) {
 
 		b.react(t, "owner", pb.ApproveEmoji, finished)
 		b.wantLogLines(t)
-		if got := b.discord.messages(t, submissionsName)[0].content; got != oldLine {
+		if got := b.discord.messages(t, proofsName)[0].content; got != oldLine {
 			t.Errorf("line of the finished split = %q, want it as it was", got)
 		}
 		b.react(t, "owner", pb.ApproveEmoji, brokenOff)
@@ -264,8 +264,8 @@ func TestReviewOfASplit(t *testing.T) {
 		if got := slices.Collect(maps.Keys(storage.stored)); len(got) != 1 || got[0] != "1" {
 			t.Errorf("stored screenshots = %q, want only that of the PB", got)
 		}
-		if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || posts[0].id == rejected {
-			t.Errorf("#submissions = %+v, want only the PB", posts)
+		if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].id == rejected {
+			t.Errorf("#pb-and-split-proofs = %+v, want only the PB", posts)
 		}
 
 		own := b.sendSplit(t, "owner", "10m", "Dragon claws")
@@ -274,7 +274,7 @@ func TestReviewOfASplit(t *testing.T) {
 		b.react(t, "owner", pb.ApproveEmoji, own)
 		b.react(t, "owner", pb.RejectEmoji, own)
 		b.wantLogLines(t)
-		if got := b.discord.messages(t, submissionsName)[1].content; got != "✅ **Drop split: Dragon claws** · Olaf · 10M · +1,000 points · [screenshot](<"+screenshot+">)" {
+		if got := b.discord.messages(t, proofsName)[1].content; got != "✅ **Drop split: Dragon claws** · Olaf · 10M · +1,000 points · [screenshot](<"+screenshot+">)" {
 			t.Errorf("line = %q", got)
 		}
 		b.wantTotals(t, map[string]int{"owner": 1000, bram: 0, ada: 0})
@@ -294,7 +294,7 @@ func TestClickFinishesASplitReviewThatBrokeOff(t *testing.T) {
 		}
 		b.restart(t)
 		b.react(t, "owner", pb.ApproveEmoji, post)
-		if got := b.discord.messages(t, submissionsName)[0].content; got != "✅ **Drop split** · Ada · 250M · +3,500 points · [screenshot](<"+screenshot+">)" {
+		if got := b.discord.messages(t, proofsName)[0].content; got != "✅ **Drop split** · Ada · 250M · +3,500 points · [screenshot](<"+screenshot+">)" {
 			t.Errorf("line = %q", got)
 		}
 		b.wantTotals(t, map[string]int{ada: 3500, bram: 0})

@@ -18,11 +18,16 @@ import (
 
 const (
 	eventsCategoryName = "Clan Events"
-	eventsName         = "events"
-	submissionsName    = "submissions"
+	eventsName         = "weekly-boss-and-skill"
+	proofsName         = "pb-and-split-proofs"
 	pbLeaderboardName  = "pb-leaderboard"
-	oldProofsName      = "pb-proofs" // what #submissions was called before
 )
+
+// oldChannelNames are the names that earlier versions gave to a channel.
+var oldChannelNames = map[string][]string{
+	eventsName: {"events"},
+	proofsName: {"submissions", "pb-proofs"},
+}
 
 // guildInitializer keeps the category, the channels and the messages of the
 // bot in a guild.
@@ -161,7 +166,7 @@ func (gi *guildInitializer) keepChannels(ctx context.Context, guild *database.Gu
 		id   *string
 	}{
 		{eventsName, &guild.EventsChannelID},
-		{submissionsName, &guild.PBProofsChannelID},
+		{proofsName, &guild.PBProofsChannelID},
 		{pbLeaderboardName, &guild.PBLeaderboardChannelID},
 	} {
 		channel, err := gi.keepChannel(ctx, guild, existing, category.ID, wanted.name, wanted.id)
@@ -222,10 +227,10 @@ func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Gui
 		}
 		log.Printf("[Guild %s] Moved #%s into %s", guild.GuildID, oldName, eventsCategoryName)
 	}
-	if name == submissionsName && oldName == oldProofsName {
+	if slices.Contains(oldChannelNames[name], oldName) {
 		// Discord allows 2 renames in 10 minutes, and nothing needs the new name.
-		if err := gi.api.renameChannel(ctx, channel.ID, submissionsName); err != nil {
-			log.Printf("[Guild %s] Could not rename #%s to #%s yet: %v", guild.GuildID, oldName, submissionsName, err)
+		if err := gi.api.renameChannel(ctx, channel.ID, name); err != nil {
+			log.Printf("[Guild %s] Could not rename #%s to #%s yet: %v", guild.GuildID, oldName, name, err)
 		}
 	}
 	return channel, nil
