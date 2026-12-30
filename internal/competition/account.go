@@ -41,42 +41,38 @@ func NewAccountService(store AccountStore, snapshotService *SnapshotService, lea
 	}
 }
 
-// AddAccountResult indicates whether the account was new or the user joined this guild with an existing account.
-type AddAccountResult struct {
-	JoinedGuild bool // true if account already existed and user was added as participant to this guild
-}
-
 // AddAccount links rsn to a Discord user in a guild and snapshots it for
-// any running events.
-func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID, rsn string) (*AddAccountResult, error) {
+// any running events. It returns the name as it is stored: a known account keeps
+// its capitals.
+func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID, rsn string) (added string, err error) {
 	rsn = strings.TrimSpace(rsn)
 	if rsn == "" {
-		return nil, errNameEmpty
+		return "", errNameEmpty
 	}
 
 	existing, err := s.store.AccountByRSN(ctx, rsn, discordUserID)
 	if err != nil && !errors.Is(err, database.ErrNotFound) {
-		return nil, fmt.Errorf("look up account %s: %w", rsn, err)
+		return "", fmt.Errorf("look up account %s: %w", rsn, err)
 	}
 
 	// EnsureParticipant never overwrites an existing row, so a returning
 	// member keeps their accumulated points.
 	if err := s.store.EnsureParticipant(ctx, discordUserID, guildID); err != nil {
-		return nil, fmt.Errorf("create participant: %w", err)
+		return "", fmt.Errorf("create participant: %w", err)
 	}
 	// From here on every other rank is a rank-up.
 	if err := s.store.SettleNewMemberRank(ctx, guildID, discordUserID, ranks.For); err != nil {
-		return nil, fmt.Errorf("save first rank: %w", err)
+		return "", fmt.Errorf("save first rank: %w", err)
 	}
 
 	if existing != nil {
 		if err := s.reactivate(ctx, existing); err != nil {
-			return nil, err
+			return "", err
 		}
 		if err := s.createSnapshotsForActiveEvents(ctx, existing, guildID); err != nil {
 			log.Printf("Warning: failed to create snapshots for existing account %s in guild: %v", rsn, err)
 		}
-		return &AddAccountResult{JoinedGuild: true}, nil
+		return existing.RSN, nil
 	}
 
 	account := &database.Account{
@@ -87,14 +83,14 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 	}
 
 	if err := s.store.SaveAccount(ctx, account); err != nil {
-		return nil, fmt.Errorf("add account: %w", err)
+		return "", fmt.Errorf("add account: %w", err)
 	}
 
 	if err := s.createSnapshotsForActiveEvents(ctx, account, guildID); err != nil {
 		log.Printf("Warning: failed to create snapshots for new account %s: %v", rsn, err)
 	}
 
-	return &AddAccountResult{JoinedGuild: false}, nil
+	return account.RSN, nil
 }
 
 func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, account *database.Account, guildID string) error {

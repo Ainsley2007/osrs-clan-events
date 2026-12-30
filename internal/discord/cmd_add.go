@@ -3,7 +3,6 @@ package discord
 import (
 	"fmt"
 	"log"
-	"strings"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -58,7 +57,6 @@ func (b *Bot) addAccountCommand() Command {
 // addAccount answers the command or the window with which someone adds an account.
 func (b *Bot) addAccount(s *discordgo.Session, i *discordgo.InteractionCreate, targetUser string, isOtherUser bool, rsn string) {
 	actorID, _ := interactionActorID(i)
-	rsn = strings.TrimSpace(rsn)
 
 	if err := respondDeferred(s, i.Interaction); err != nil {
 		log.Printf("Failed to defer add interaction: %v", err)
@@ -68,16 +66,17 @@ func (b *Bot) addAccount(s *discordgo.Session, i *discordgo.InteractionCreate, t
 	b.wg.Go(func() {
 		ctx, cancel := cmdContext()
 		defer cancel()
-		if _, err := b.accountService.AddAccount(ctx, targetUser, i.GuildID, rsn); err != nil {
+		added, err := b.accountService.AddAccount(ctx, targetUser, i.GuildID, rsn)
+		if err != nil {
 			editDeferredError(s, i.Interaction, "Not added", err)
 			return
 		}
-		editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ `%s`%s takes part now", rsn, ofMember(targetUser, isOtherUser)))
+		editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ `%s`%s takes part now", added, ofMember(targetUser, isOtherUser)))
 
 		if isOtherUser {
-			b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s` for <@%s>", actorID, rsn, targetUser))
+			b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s` for <@%s>", actorID, added, targetUser))
 		} else {
-			b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s`", targetUser, rsn))
+			b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s`", targetUser, added))
 		}
 	})
 }

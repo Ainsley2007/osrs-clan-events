@@ -58,9 +58,10 @@ func TestAnswersAboutAccounts(t *testing.T) {
 
 func TestNamesWithExtraSpaces(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command(nora, "add", textOption("rsn", "Zezima"))
-		b.command(nora, "add", textOption("rsn", "Durial"))
 		b.discord.takeAdminLog()
+		add := func(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) string {
+			return b.command(user, "add", append(options, textOption("rsn", name))...)
+		}
 		rename := func(user, from, to string, options ...*discordgo.ApplicationCommandInteractionDataOption) string {
 			return b.command(user, "rename", append(options, textOption("current-rsn", from), textOption("new-rsn", to))...)
 		}
@@ -68,18 +69,25 @@ func TestNamesWithExtraSpaces(t *testing.T) {
 			return b.command(user, "remove", append(options, textOption("rsn", name))...)
 		}
 		for _, tt := range []struct{ got, want string }{
+			{add(nora, " Zezima  "), "✅ `Zezima` takes part now"},
+			{add(nora, "  zEZIMA "), "✅ `Zezima` takes part now"},
+			{b.join(t, nora, " ZEZIMA "), "✅ `Zezima` takes part now"},
+			{add("owner", " Durial ", userOption(nora)), "✅ `Durial` of <@19> takes part now"},
+			{add("owner", " dURIAL ", userOption(nora)), "✅ `Durial` of <@19> takes part now"},
 			{rename(nora, "  zezima ", " Woox  "), "✅ Renamed `Zezima` to `Woox`"},
-			{rename("owner", " Woox ", " Bob ", userOption(nora)), "✅ Renamed `Woox` to `Bob` for <@19>"},
+			{rename("owner", " wOOX ", " Bob ", userOption(nora)), "✅ Renamed `Woox` to `Bob` for <@19>"},
 			{rename(nora, " Woox ", "Bob"), "❌ Not renamed: you have no account `Woox` here"},
 			{remove(nora, " Woox "), "❌ Not removed: you have no account `Woox` here"},
 			{remove(nora, "  bob "), "✅ `Bob` is removed"},
-			{remove("owner", " Durial ", userOption(nora)), "✅ `Durial` of <@19> is removed"},
+			{remove("owner", " durial ", userOption(nora)), "✅ `Durial` of <@19> is removed"},
 		} {
 			if tt.got != tt.want {
 				t.Errorf("answer = %q, want %q", tt.got, tt.want)
 			}
 		}
-		b.wantLogLines(t, "✏️ <@19> renamed account `Zezima` → `Woox`", "✏️ <@owner> renamed account `Woox` → `Bob` for <@19>",
+		b.wantLogLines(t, "➕ <@19> added account `Zezima`", "➕ <@19> added account `Zezima`", "➕ <@19> added account `Zezima`",
+			"➕ <@owner> added account `Durial` for <@19>", "➕ <@owner> added account `Durial` for <@19>",
+			"✏️ <@19> renamed account `Zezima` → `Woox`", "✏️ <@owner> renamed account `Woox` → `Bob` for <@19>",
 			"➖ <@19> removed account `Bob`", "➖ <@owner> removed account `Durial` from <@19>")
 	})
 }

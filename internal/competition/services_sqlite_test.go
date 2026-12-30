@@ -91,12 +91,12 @@ func TestAccountServiceLifecycle(t *testing.T) {
 		t.Error("AddAccount(blank RSN) error = nil, want an error")
 	}
 
-	res, err := svc.AddAccount(ctx, "u1", "g1", " Zezima ")
+	added, err := svc.AddAccount(ctx, "u1", "g1", " Zezima ")
 	if err != nil {
 		t.Fatalf("AddAccount: %v", err)
 	}
-	if res.JoinedGuild {
-		t.Error("AddAccount(new RSN).JoinedGuild = true, want false")
+	if added != "Zezima" {
+		t.Errorf("AddAccount(new RSN) = %q, want Zezima", added)
 	}
 	acc, err := store.AccountByRSN(ctx, "Zezima", "u1")
 	if err != nil {
@@ -115,12 +115,12 @@ func TestAccountServiceLifecycle(t *testing.T) {
 
 	// Adding the same RSN again keeps the start value and refreshes the current one.
 	hiscores.stats["Zezima"] = vorkathKC(12)
-	res, err = svc.AddAccount(ctx, "u1", "g1", "zezima")
+	added, err = svc.AddAccount(ctx, "u1", "g1", "zezima")
 	if err != nil {
 		t.Fatalf("AddAccount(existing): %v", err)
 	}
-	if !res.JoinedGuild {
-		t.Error("AddAccount(existing RSN).JoinedGuild = false, want true")
+	if added != "Zezima" {
+		t.Errorf("AddAccount(existing RSN) = %q, want the stored name Zezima", added)
 	}
 	if diff := cmp.Diff([]int64{10, 12}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
 		t.Errorf("BOTW snapshot after re-adding mismatch (-want +got):\n%s", diff)
