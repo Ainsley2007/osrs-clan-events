@@ -104,7 +104,7 @@ func TestSubmitSplit(t *testing.T) {
 		}
 		b.discord.takeAdminLog()
 		b.react(t, "owner", pb.ApproveEmoji, posts[0].id)
-		b.wantLogLines(t, "✅ <@owner> approved the **Drop split: Twisted bow 12** · 45M of <@11>: +1,000 points for <@11>.")
+		b.wantLogLines(t, "✅ **Drop split approved: Twisted bow 12** · 45M\n<@11>: +1,000 points\nApproved by <@owner>")
 		b.wantApproved(t, posts[0].id, "✅ Drop split: Twisted bow 12 · 45M\nAda · +1,000 points")
 		b.wantTotals(t, map[string]int{ada: 1000, bram: 0, cleo: 0, dirk: 0, emma: 0, nora: 0})
 	})
@@ -114,7 +114,7 @@ func TestSplitOfAMemberWhoLeft(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		post := b.sendSplit(t, ada, "45m", "")
 		b.command(ada, "exit")
-		b.approve(t, post, "✅ Drop split · 45M\nAda", "nothing for <@11> (not signed up)")
+		b.approve(t, post, "✅ Drop split · 45M\nAda", "<@11>: nothing, not signed up")
 		b.wantTotals(t, map[string]int{ada: 0})
 	})
 }
@@ -174,10 +174,10 @@ func TestSplitsThatWereSentInWithTags(t *testing.T) {
 			t.Errorf("line of the finished split = %q, want it as it was", got)
 		}
 		b.react(t, "owner", pb.ApproveEmoji, brokenOff)
-		b.wantLogLines(t, "✅ <@owner> approved the **Drop split** · 1B of <@13>: +5,000 points for <@13>. This line comes late.")
+		b.wantLogLines(t, "✅ **Drop split approved** · 1B\n<@13>: +5,000 points\nApproved by <@owner>, earlier")
 		b.wantTotals(t, map[string]int{ada: 10_000, bram: 10_000, cleo: 10_000})
 
-		b.approve(t, waiting, "✅ Drop split · 1B\nCleo · +5,000 points", "+5,000 points for <@13>")
+		b.approve(t, waiting, "✅ Drop split · 1B\nCleo · +5,000 points", "<@13>: +5,000 points")
 		for _, post := range []string{finished, brokenOff, waiting} {
 			b.react(t, "owner", pb.ApproveEmoji, post)
 		}
@@ -260,7 +260,7 @@ func TestReviewOfASplit(t *testing.T) {
 		b.react(t, ada, pb.ApproveEmoji, rejected) // not an admin
 		b.wantLogLines(t)
 		b.react(t, "owner", pb.RejectEmoji, rejected)
-		b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 9.99M of <@11>.")
+		b.wantLogLines(t, "❌ **Drop split rejected** · 9.99M\n<@11>\nRejected by <@owner>")
 		if got := slices.Collect(maps.Keys(storage.stored)); len(got) != 1 || got[0] != "1" {
 			t.Errorf("stored screenshots = %q, want only that of the PB", got)
 		}
@@ -270,7 +270,7 @@ func TestReviewOfASplit(t *testing.T) {
 
 		own := b.sendSplit(t, "owner", "10m", "Dragon claws")
 		b.react(t, "owner", pb.ApproveEmoji, own)
-		b.wantLogLines(t, "✅ <@owner> approved the **Drop split: Dragon claws** · 10M of <@owner>: +1,000 points for <@owner>.")
+		b.wantLogLines(t, "✅ **Drop split approved: Dragon claws** · 10M\n<@owner>: +1,000 points\nApproved by <@owner>")
 		b.react(t, "owner", pb.ApproveEmoji, own)
 		b.react(t, "owner", pb.RejectEmoji, own)
 		b.wantLogLines(t)
@@ -299,17 +299,17 @@ func TestClickFinishesASplitReviewThatBrokeOff(t *testing.T) {
 
 func TestSplitsAndPBsShareTheLimit(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ Vorkath · 01:00.00\nAda · 🥇 +3,000 points", "+3,000 points for <@11>")
+		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ Vorkath · 01:00.00\nAda · 🥇 +3,000 points", "<@11>: +3,000 points")
 		for range 4 {
-			b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda · +5,000 points", "+5,000 points for <@11>")
+			b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda · +5,000 points", "<@11>: +5,000 points")
 		}
-		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda · +2,000 points", "+2,000 points for <@11> (limit of 25,000 a quarter)")
-		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda", "nothing for <@11> (limit of 25,000 a quarter)")
-		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ Zulrah · 01:00.00\nAda", "nothing for <@11> (limit of 25,000 a quarter)")
-		b.approve(t, b.sendSplit(t, cleo, "1b", ""), "✅ Drop split · 1B\nCleo · +5,000 points", "+5,000 points for <@13>")
+		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda · +2,000 points", "<@11>: +2,000 points, limit of 25,000 a quarter")
+		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda", "<@11>: nothing, limit of 25,000 a quarter")
+		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ Zulrah · 01:00.00\nAda", "<@11>: nothing, limit of 25,000 a quarter")
+		b.approve(t, b.sendSplit(t, cleo, "1b", ""), "✅ Drop split · 1B\nCleo · +5,000 points", "<@13>: +5,000 points")
 		waiting := b.sendSplit(t, ada, "1b", "")
 		b.jump("owner", "sunday")
-		b.approve(t, waiting, "✅ Drop split · 1B\nAda · +5,000 points", "+5,000 points for <@11>")
+		b.approve(t, waiting, "✅ Drop split · 1B\nAda · +5,000 points", "<@11>: +5,000 points")
 	})
 }
 
@@ -320,7 +320,7 @@ func TestReminderCountsSplits(t *testing.T) {
 		proof := b.sendPB(t, ada, "vorkath", "01:00.00")
 		time.Sleep(24 * time.Hour)
 		synctest.Wait()
-		b.wantAdminLog(t, " 📋 **2 proofs wait for review**\n- [Drop split: Dragon claws]("+b.postLink(t, split)+")\n- [vorkath]("+b.postLink(t, proof)+")\n")
+		b.wantAdminLog(t, " 📋 **2 proofs wait for an admin**\n- [Drop split: Dragon claws]("+b.postLink(t, split)+")\n- [Vorkath]("+b.postLink(t, proof)+")\n")
 	})
 }
 
@@ -330,11 +330,11 @@ func TestWholeRoundWithPBAndSplit(t *testing.T) {
 		b.payFrom(t, database.PointSourceCorrection, ada, 5_000)
 		b.startOfMinute(t)
 
-		b.approvePB(t, ada, "vorkath", "00:52.20", "✅ Vorkath · 00:52.20\nAda, Bram · 🥇 +3,000 points each", "+3,000 points for <@11> and <@12>", bram)
+		b.approvePB(t, ada, "vorkath", "00:52.20", "✅ Vorkath · 00:52.20\nAda, Bram · 🥇 +3,000 points each", "<@11>, <@12>: +3,000 points each", bram)
 		b.approve(t, b.sendSplit(t, bram, "1.6b", "Twisted bow"), "✅ Drop split: Twisted bow · 1.6B\nBram · +5,000 points",
-			"+5,000 points for <@12>")
-		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda · +5,000 points", "+5,000 points for <@11>")
-		b.approve(t, b.sendSplit(t, cleo, "1b", ""), "✅ Drop split · 1B\nCleo · +5,000 points", "+5,000 points for <@13>")
+			"<@12>: +5,000 points")
+		b.approve(t, b.sendSplit(t, ada, "1b", ""), "✅ Drop split · 1B\nAda · +5,000 points", "<@11>: +5,000 points")
+		b.approve(t, b.sendSplit(t, cleo, "1b", ""), "✅ Drop split · 1B\nCleo · +5,000 points", "<@13>: +5,000 points")
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
 		b.wantTotals(t, map[string]int{ada: 13_000, bram: 8000, cleo: 5000})

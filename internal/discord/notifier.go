@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,73 +70,62 @@ func classifyDMError(err error) error {
 	return err
 }
 
-// rolloverCompleteEmbed builds the Rollover Log message.
+// rolloverCompleteEmbed tells the admins about a new week.
 func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent, unresolvedRSNs []string) *discordgo.MessageEmbed {
-	var description strings.Builder
-
-	if len(completedEvents) > 0 {
-		description.WriteString("**Completed Competitions:**\n")
-		for _, event := range completedEvents {
-			description.WriteString(fmt.Sprintf("- %s: %s (Week %d)\n", eventDisplayName(event.EventType), event.MetricName, event.WeekNumber))
-			description.WriteString(fmt.Sprintf("  - Points: %s\n", event.Payout))
-		}
-		description.WriteString("\n")
-	}
-
+	var parts []string
 	if len(newEvents) > 0 {
-		description.WriteString("**New Competitions Started:**\n")
+		var lines []string
 		for _, event := range newEvents {
-			description.WriteString(fmt.Sprintf("- %s: %s (Week %d)\n", eventDisplayName(event.EventType), event.MetricName, event.WeekNumber))
-			if picked := pickedByLabel(event.PickedBy); picked != "" {
-				description.WriteString(fmt.Sprintf("  - Picked by: %s\n", picked))
-			}
-			if event.PickNote != "" {
-				description.WriteString(fmt.Sprintf("  - ⚠️ %s\n", event.PickNote))
+			lines = append(lines, eventEmoji(event.EventType)+" "+joinParts("**"+event.MetricName+"**", pickedByLabel(event.PickedBy)))
+			for _, note := range event.PickNotes {
+				lines = append(lines, "⚠️ "+note)
 			}
 		}
-		description.WriteString("\n")
+		parts = append(parts, strings.Join(lines, "\n"))
 	}
-
-	description.WriteString("Competitions rolled over automatically.")
-
+	if len(completedEvents) > 0 {
+		lines := []string{"**Last week**"}
+		for _, event := range completedEvents {
+			lines = append(lines, eventEmoji(event.EventType)+" "+joinParts(event.MetricName, event.Payout.String()))
+		}
+		parts = append(parts, strings.Join(lines, "\n"))
+	}
 	if len(unresolvedRSNs) > 0 {
-		description.WriteString("\n\n")
-		description.WriteString(formatUnresolvedMissingAccounts(unresolvedRSNs))
+		parts = append(parts, "⚠️ Not on the hiscores: "+accountList(unresolvedRSNs))
 	}
-
 	return &discordgo.MessageEmbed{
-		Title:       "🔄 Weekly Rollover Complete",
-		Description: description.String(),
+		Title:       "🔄 A new week started",
+		Description: strings.Join(parts, "\n\n"),
 		Color:       0x00AA00,
-		Timestamp:   clock.Now().Format(time.RFC3339),
 	}
 }
 
-func formatUnresolvedMissingAccounts(rsns []string) string {
-	unique := make(map[string]struct{}, len(rsns))
-	for _, rsn := range rsns {
-		unique[rsn] = struct{}{}
+// accountList writes "`A`, `B`" in order, every account once.
+func accountList(rsns []string) string {
+	var names []string
+	for _, rsn := range slices.Compact(slices.Sorted(slices.Values(rsns))) {
+		names = append(names, "`"+rsn+"`")
 	}
-	uniqueRSNs := make([]string, 0, len(unique))
-	for rsn := range unique {
-		uniqueRSNs = append(uniqueRSNs, rsn)
-	}
-	sort.Strings(uniqueRSNs)
-
-	return fmt.Sprintf(
-		"**Unresolved Missing Accounts:** %d\n\n%s",
-		len(uniqueRSNs),
-		rsnPreview(uniqueRSNs),
-	)
+	return rsnPreview(names)
 }
 
-// rsnPreview joins rsns, cut off so they fit in a message.
-func rsnPreview(rsns []string) string {
-	preview := strings.Join(rsns, ", ")
-	if len(preview) > 900 {
-		preview = preview[:900] + "..."
+// rsnPreview joins as many names as fit in a message.
+func rsnPreview(names []string) string {
+	const maxLength = 900
+	length := 0
+	for i, name := range names {
+		if length += len(name) + 2; length > maxLength {
+			return strings.Join(names[:i], ", ") + "..."
+		}
 	}
-	return preview
+	return strings.Join(names, ", ")
+}
+
+func eventEmoji(eventType database.EventType) string {
+	if eventType == database.EventTypeBOTW {
+		return "🎯"
+	}
+	return "📚"
 }
 
 func eventDisplayName(eventType database.EventType) string {

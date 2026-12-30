@@ -28,7 +28,8 @@ func publicPoints(members []database.MemberAward, everyone bool) string {
 	return groups.String()
 }
 
-// adminPoints also tells why someone got less or nothing.
+// adminPoints has a line for all members with the same points, and also tells why
+// someone got less or nothing.
 func adminPoints(members []database.MemberAward) string {
 	var groups pointGroups
 	for _, member := range members {
@@ -44,22 +45,22 @@ func adminPoints(members []database.MemberAward) string {
 		}
 		groups.add(member.Points, strings.Join(why, ", "), memberLabel(member.DiscordUserID))
 	}
-	return groups.String()
+	return groups.lines()
 }
 
 // earlierPoints tells the admins who got points for an earlier approval. Why
 // someone got less is not stored.
 func earlierPoints(paid []database.MemberAward) string {
 	var groups pointGroups
-	total := 0
+	var names []string
 	for _, member := range paid {
 		groups.add(member.Points, "", memberLabel(member.DiscordUserID))
-		total += member.Points
+		names = append(names, memberLabel(member.DiscordUserID))
 	}
-	if total == 0 {
-		return "nobody got points"
+	if !paidAnyone(paid) {
+		return strings.Join(names, ", ") + ": no points"
 	}
-	return groups.String()
+	return groups.lines()
 }
 
 // pointGroups are members with the same points for the same reason.
@@ -105,14 +106,35 @@ func (g pointGroups) String() string {
 	return strings.Join(parts, ", ")
 }
 
+// lines writes "A, B: +3,000 points each" and "C: nothing, why" below each other.
+func (g pointGroups) lines() string {
+	var lines []string
+	for _, group := range g {
+		line := strings.Join(group.names, ", ") + ": "
+		switch {
+		case group.points == 0:
+			line += "nothing"
+		case len(group.names) > 1:
+			line += pointsWon(group.points) + " each"
+		default:
+			line += pointsWon(group.points)
+		}
+		if group.why != "" {
+			line += ", " + group.why
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func pointsWon(points int) string { return "+" + pointsText(points) }
 
 // whyBeforeStart tells why a proof from before the start of the points pays nothing.
 func (b *Bot) whyBeforeStart() string {
 	if !b.pointsService.PaysProofs() {
-		return "no points, because points have not started yet"
+		return "no points, they have not started yet"
 	}
-	return "no points, because it was sent in before the points started"
+	return "no points, sent in before they started"
 }
 
 func mentions(members []database.ProofMember) string {

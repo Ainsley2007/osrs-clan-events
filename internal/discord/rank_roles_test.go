@@ -587,7 +587,7 @@ func TestRefusedRolesAreReportedOnceAndWhenSolved(t *testing.T) {
 				}
 				b.restart(t)
 				b.wantWeek(t, 2, "2027-01-03 00:00:00", database.PickedByRandom) // the rest of the bot goes on
-				got := slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool { return strings.Contains(line, "Rollover") })
+				got := slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool { return strings.HasPrefix(line, "🔄") })
 				if len(got) != 1 || !strings.Contains(got[0], tt.want) {
 					t.Errorf("admin log = %q, want one message with %q", got, tt.want)
 				}

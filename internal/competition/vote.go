@@ -124,12 +124,12 @@ func (s *VoteService) OpenPolls(ctx context.Context, now time.Time) {
 func (s *VoteService) openPoll(ctx context.Context, now time.Time, guildID string, eventType database.EventType, closesAt time.Time) {
 	problem := fmt.Sprintf("poll-open/%s/%d", eventType, closesAt.Unix())
 	posted, err := s.tryOpenPoll(ctx, now, guildID, eventType, closesAt)
-	name := strings.ToUpper(string(eventType))
+	poll := "poll for the " + weekName(eventType)
 	switch {
 	case err != nil:
-		s.problems.Report(ctx, guildID, problem, fmt.Sprintf("⚠️ The %s poll could not be posted: %v. Trying again every minute until Sunday 00:00 UTC. If it never gets posted, the next week starts with a random draw.", name, err))
+		s.problems.Report(ctx, guildID, problem, fmt.Sprintf("⚠️ The %s could not be posted: %v. The bot keeps trying. Without a poll the next %s is random.", poll, err, metricKind(eventType)))
 	case posted:
-		s.problems.Solve(ctx, guildID, problem, fmt.Sprintf("✅ The %s poll is posted now.", name))
+		s.problems.Solve(ctx, guildID, problem, fmt.Sprintf("✅ The %s is posted now", poll))
 	}
 }
 
@@ -359,7 +359,7 @@ func (s *VoteService) ClosePolls(ctx context.Context, now time.Time, wait time.D
 func (s *VoteService) reportLatePolls(ctx context.Context, now time.Time, unresolved []*database.MetricPoll) {
 	for _, p := range unresolved {
 		if now.Sub(p.ClosesAt) >= pollResultLate {
-			s.problems.Report(ctx, p.GuildID, readProblem(p), fmt.Sprintf("⚠️ The result of the %s poll could not be read: %s. The bot keeps trying. Until then its votes do not count.", strings.ToUpper(string(p.Type)), s.logged[closeKey(p)]))
+			s.problems.Report(ctx, p.GuildID, readProblem(p), fmt.Sprintf("⚠️ The votes for the %s could not be read: %s. The bot keeps trying.", weekName(p.Type), s.logged[closeKey(p)]))
 		}
 	}
 }
@@ -392,18 +392,18 @@ func (s *VoteService) RemoveUsedPolls(ctx context.Context, now time.Time) {
 }
 
 func (s *VoteService) removePoll(ctx context.Context, now time.Time, p *database.MetricPoll) {
-	name := strings.ToUpper(string(p.Type))
+	name := weekName(p.Type)
 	if p.Status == database.MetricPollFailed {
-		s.problems.Report(ctx, p.GuildID, readProblem(p), fmt.Sprintf("⚠️ The %s poll could not be read, its message may be deleted. Its votes do not count.", name))
+		s.problems.Report(ctx, p.GuildID, readProblem(p), fmt.Sprintf("⚠️ The poll for the %s is gone, so its votes do not count.", name))
 	} else {
-		s.problems.Solve(ctx, p.GuildID, readProblem(p), fmt.Sprintf("✅ The result of the %s poll is read now.", name))
+		s.problems.Solve(ctx, p.GuildID, readProblem(p), fmt.Sprintf("✅ The votes for the %s are read now", name))
 	}
 	if p.MessageID != "" {
 		resultRemoved, err := s.board.RemovePoll(ctx, p.ChannelID, p.MessageID)
 		waitedLongEnough := now.Sub(p.ClosesAt) >= pollResultMessageWait
 		switch {
 		case errors.Is(err, ErrPollRemovalRefused), err != nil && waitedLongEnough:
-			s.problems.Report(ctx, p.GuildID, fmt.Sprintf("poll-remove/%d", p.ID), fmt.Sprintf("⚠️ The old %s poll or the message about its result could not be deleted: %v. Delete it by hand.", name, err))
+			s.problems.Report(ctx, p.GuildID, fmt.Sprintf("poll-remove/%d", p.ID), fmt.Sprintf("⚠️ The old poll for the %s or the message about its result could not be deleted: %v. Delete it by hand.", name, err))
 		case err != nil:
 			return
 		case !resultRemoved && !waitedLongEnough:
@@ -584,13 +584,13 @@ func (s *EventService) weekChoices(ctx context.Context, ending *database.Event) 
 	})
 	switch {
 	case i < 0 || polls[i].MessageID == "":
-		notes = append(notes, "no poll was posted")
+		notes = append(notes, "No poll was posted")
 	case polls[i].Status == database.MetricPollClosed:
 		choices = append(choices, pollWinner(polls[i]))
 	case polls[i].Status == database.MetricPollOpen:
-		notes = append(notes, "the poll results were not available in time")
+		notes = append(notes, "The votes could not be read in time")
 	default:
-		notes = append(notes, "the poll could not be read, its message may be deleted")
+		notes = append(notes, "The poll is gone, so its votes do not count")
 	}
 	return choices, notes, nil
 }
@@ -606,4 +606,27 @@ func pollWinner(p *database.MetricPoll) weekChoice {
 	default:
 		return weekChoice{p.MysteryMetric, database.PickedByMystery}
 	}
+}
+
+// weekName is what readers call an event of a type.
+func weekName(eventType database.EventType) string {
+	if eventType == database.EventTypeBOTW {
+		return "Boss of the Week"
+	}
+	return "Skill of the Week"
+}
+
+// metricPool is what readers call the pool for a type.
+func metricPool(eventType database.EventType) string {
+	if eventType == database.EventTypeBOTW {
+		return "bosses"
+	}
+	return "skills"
+}
+
+func metricKind(eventType database.EventType) string {
+	if eventType == database.EventTypeBOTW {
+		return "boss"
+	}
+	return "skill"
 }

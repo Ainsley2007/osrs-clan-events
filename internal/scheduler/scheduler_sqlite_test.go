@@ -241,7 +241,7 @@ func TestRolloverEndToEnd(t *testing.T) {
 		completed: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1,
 			Payout: competition.WeekPayout{Members: 1, Start: time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC)}}},
 		next: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 2,
-			PickedBy: database.PickedByRandom, PickNote: "no poll was posted"}},
+			PickedBy: database.PickedByRandom, PickNotes: []string{"No poll was posted"}}},
 		unresolvedRSNs: []string{"Renamed"},
 	}}
 	if diff := cmp.Diff(wantLog, e.discord.rolloverLogs, cmp.AllowUnexported(rolloverLog{})); diff != "" {

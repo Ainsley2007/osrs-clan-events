@@ -457,8 +457,8 @@ func TestWaitingProofsGiveOneReminderADay(t *testing.T) {
 			t.Fatalf("%d reminders in 73 hours, want one a day after the first: %q", len(got), got)
 		}
 		channelID := b.guild(t).PBProofsChannelID
-		wantContains(t, "reminder", got[0], "2 proofs wait for review",
-			"https://discord.com/channels/g1/"+channelID+"/"+*first.ProofMessageID, "https://discord.com/channels/g1/"+channelID+"/"+*second.ProofMessageID)
+		wantContains(t, "reminder", got[0], "📋 **2 proofs wait for an admin**\n"+
+			"- [Vorkath](https://discord.com/channels/g1/"+channelID+"/"+*first.ProofMessageID+")\n- [Vorkath](https://discord.com/channels/g1/"+channelID+"/"+*second.ProofMessageID+")")
 
 		for _, submission := range []*database.PBSubmission{first, second} {
 			if err := b.store.RejectPBSubmission(t.Context(), submission.ID, "owner", time.Now()); err != nil {

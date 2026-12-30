@@ -208,7 +208,7 @@ func (s *EventService) NextWeekNumber(ctx context.Context, guildID string, event
 type PreparedRolloverEvent struct {
 	Event      *database.Event
 	MetricName string
-	PickNote   string // for admins: why the pick is not the voted or forced one
+	PickNotes  []string // for admins: why the pick is not the voted or forced one
 }
 
 // PrepareRolloverEvent selects the next metric and builds the new event without persisting anything.
@@ -231,7 +231,7 @@ func (s *EventService) PrepareRolloverEvent(ctx context.Context, guildID string,
 	for _, choice := range append(choices, weekChoice{pickedBy: database.PickedByRandom}) {
 		event, err := s.prepareChoice(ctx, guildID, eventType, startTime, choice, ending)
 		if errors.Is(err, ErrMetricNotInPool) {
-			notes = append(notes, fmt.Sprintf("%s was chosen but is no longer in the pool", choice.metric))
+			notes = append(notes, fmt.Sprintf("%s was chosen, but it is not in the list of %s any more", choice.metric, metricPool(eventType)))
 			continue
 		}
 		if err != nil {
@@ -240,7 +240,7 @@ func (s *EventService) PrepareRolloverEvent(ctx context.Context, guildID string,
 		event.PickedBy = choice.pickedBy
 		prepared := &PreparedRolloverEvent{Event: event, MetricName: event.MetricJSONID}
 		if choice.pickedBy != database.PickedByAdmin {
-			prepared.PickNote = strings.Join(notes, "; ")
+			prepared.PickNotes = notes
 		}
 		return prepared, nil
 	}

@@ -78,8 +78,7 @@ func (b *Bot) handleForceNext(s *discordgo.Session, i *discordgo.InteractionCrea
 				continue
 			}
 			lines = append(lines, fmt.Sprintf("✅ Next %s: **%s**, starting <t:%d:F>", eventDisplayName(eventType), forced.MetricJSONID, forced.WeekStart.Unix()))
-			logged = append(logged, fmt.Sprintf("👑 <@%s> forced the next %s: **%s**, starting <t:%d:F>.",
-				actor.ID, eventDisplayName(eventType), forced.MetricJSONID, forced.WeekStart.Unix()))
+			logged = append(logged, fmt.Sprintf("👑 <@%s> picked the next %s: **%s**", actor.ID, eventDisplayName(eventType), forced.MetricJSONID))
 		}
 		editDeferredContent(s, i.Interaction, strings.Join(lines, "\n"))
 		for _, line := range logged {

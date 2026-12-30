@@ -95,7 +95,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		// The week started in the old quarter, so the new one starts empty.
 		b.jump("owner", "sunday")
 		letSchedulerRun()
-		wantPointsLog(t, b, "Weekly Rollover Complete", "  - Points: 7 members got points", "  - Points: 8 members got points")
+		wantPointsLog(t, b, "A new week started", "🎯 7 members got points", "📚 8 members got points")
 		wantPoints(t, b, "2026-Q4", map[string]int{"Ada": 8000 + 3000, "Bram": 7000 + 3500, "Cleo": 7000 + 2500, "Dirk": 5000 + 2500,
 			"Eva": 7000, "Finn": 7000, "Gwen": 7000, "Kim": 2000})
 		if got := b.board(t, "🏆 Most points in Quarter 1"); len(got) != 0 {
@@ -107,7 +107,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		letSchedulerRun()
 		b.jump("owner", "sunday")
 		letSchedulerRun()
-		wantPointsLog(t, b, "Weekly Rollover Complete", "  - Points: 9 members got points", "  - Points: 10 members got points")
+		wantPointsLog(t, b, "A new week started", "🎯 9 members got points", "📚 10 members got points")
 		wantPoints(t, b, "2027-Q1", map[string]int{
 			"Ada":  5000 + 3000 + 2000 + 1000,
 			"Bram": 5000 + 2000 + 2000 + 1500, // shares the second place with Cleo
@@ -161,7 +161,10 @@ func wantPointsLog(t *testing.T, b *devBot, title string, want ...string) {
 		got = nil
 		for line := range strings.Lines(message) {
 			if strings.Contains(line, "points") {
-				got = append(got, strings.TrimSuffix(line, "\n"))
+				// Without the name of the boss or skill, which is random.
+				emoji, _, _ := strings.Cut(line, " ")
+				_, points, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " · ")
+				got = append(got, emoji+" "+points)
 			}
 		}
 	}
@@ -209,7 +212,7 @@ func TestAdminLogTellsWhoGotPoints(t *testing.T) {
 				}
 				b.jump("owner", "sunday")
 				letSchedulerRun()
-				wantPointsLog(t, b, "Weekly Rollover Complete", "  - Points: "+tt.boss, "  - Points: "+tt.skill)
+				wantPointsLog(t, b, "A new week started", "🎯 "+tt.boss, "📚 "+tt.skill)
 			})
 		})
 	}

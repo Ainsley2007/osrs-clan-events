@@ -2,9 +2,6 @@ package discord
 
 import (
 	"log"
-	"time"
-
-	"osrs-events/internal/clock"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -18,7 +15,6 @@ func sendStartLog(s *discordgo.Session, channelID, title, description string, co
 		Title:       title,
 		Description: description,
 		Color:       color,
-		Timestamp:   clock.Now().Format(time.RFC3339),
 	}
 
 	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {

@@ -74,7 +74,10 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s points to <@%s>.", formatPoints(int64(amount)), targetUserID))
-	logMsg := fmt.Sprintf("➕ <@%s> added %s points to <@%s>.", actor.ID, formatPoints(int64(amount)), targetUserID)
+	logMsg := fmt.Sprintf("➕ <@%s> gave <@%s> %s", actor.ID, targetUserID, pointsText(amount))
+	if amount < 0 {
+		logMsg = fmt.Sprintf("➖ <@%s> took %s from <@%s>", actor.ID, pointsText(-amount), targetUserID)
+	}
 	b.wg.Go(func() {
 		b.logAction(ctx, i.GuildID, logMsg)
 		if rankChanged {

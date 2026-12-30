@@ -299,7 +299,7 @@ func TestDevJumpPlaysAWholeRound(t *testing.T) {
 
 		log := strings.Join(b.discord.adminLog, "\n")
 		wantContains(t, "log channel", log, "<@owner> moved the bot's clock to **Friday 1 January 2027 00:00 UTC**",
-			"<@owner> moved the bot's clock to **Sunday 3 January 2027 00:00 UTC**", "Weekly Rollover Complete")
+			"<@owner> moved the bot's clock to **Sunday 3 January 2027 00:00 UTC**", "🔄 A new week started")
 	})
 }
 

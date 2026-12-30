@@ -317,16 +317,16 @@ func TestOpenPollsFailureIsReportedOnceAndLeavesOtherPollAlone(t *testing.T) {
 	if len(e.board.posted) != 1 || !strings.Contains(e.board.posted[0].question, "skill") {
 		t.Errorf("posted = %+v, want only the skill poll", e.board.posted)
 	}
-	if len(e.problems.messages) != 1 || !strings.Contains(e.problems.messages[0], "⚠️ The BOTW poll could not be posted: Missing Permissions") {
-		t.Fatalf("admin logs = %q, want one about the BOTW poll", e.problems.messages)
+	if len(e.problems.messages) != 1 || !strings.Contains(e.problems.messages[0], "⚠️ The poll for the Boss of the Week could not be posted: Missing Permissions. The bot keeps trying. Without a poll the next boss is random.") {
+		t.Fatalf("admin logs = %q, want one about the poll for the boss", e.problems.messages)
 	}
 	if mystery := e.poll(t, database.EventTypeBOTW).MysteryMetric; strings.Contains(e.problems.messages[0], mystery) {
 		t.Errorf("admin log reveals the Mystery pick: %q", e.problems.messages[0])
 	}
 
 	e.votes.ClosePolls(t.Context(), sunday, 0)
-	if got := e.prepare(t, database.EventTypeBOTW); got.Event.PickedBy != database.PickedByRandom || got.PickNote != "no poll was posted" {
-		t.Errorf("rollover = picked by %q, note %q, want random, no poll was posted", got.Event.PickedBy, got.PickNote)
+	if got := e.prepare(t, database.EventTypeBOTW); got.Event.PickedBy != database.PickedByRandom || !slices.Equal(got.PickNotes, []string{"No poll was posted"}) {
+		t.Errorf("rollover = picked by %q, note %q, want random, No poll was posted", got.Event.PickedBy, got.PickNotes)
 	}
 }
 
@@ -383,7 +383,7 @@ func TestOpenPollsRecoveryIsReportedAfterRestartedWeek(t *testing.T) {
 	e.board.postErr = nil
 	e.votes.OpenPolls(ctx, friday.Add(3*time.Minute))
 
-	if want := "✅ The BOTW poll is posted now."; !slices.Contains(e.problems.messages, want) {
+	if want := "✅ The poll for the Boss of the Week is posted now"; !slices.Contains(e.problems.messages, want) {
 		t.Errorf("admin logs = %q, want them to contain %q", e.problems.messages, want)
 	}
 }
@@ -479,8 +479,8 @@ func TestClosePollsStopsWaiting(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("ClosePolls took %v, want it to stop after its wait", d)
 	}
-	if got := e.prepare(t, database.EventTypeBOTW); got.Event.PickedBy != database.PickedByRandom || got.PickNote == "" {
-		t.Errorf("rollover = picked by %q, note %q, want random with a note", got.Event.PickedBy, got.PickNote)
+	if got := e.prepare(t, database.EventTypeBOTW); got.Event.PickedBy != database.PickedByRandom || len(got.PickNotes) == 0 {
+		t.Errorf("rollover = picked by %q, note %q, want random with a note", got.Event.PickedBy, got.PickNotes)
 	}
 }
 
@@ -493,9 +493,9 @@ func TestClosePollsDeletedMessage(t *testing.T) {
 		t.Errorf("status = %q, want failed", got)
 	}
 	got := e.prepare(t, database.EventTypeBOTW)
-	wantNote := "the poll could not be read, its message may be deleted"
-	if got.Event.PickedBy != database.PickedByRandom || got.PickNote != wantNote {
-		t.Errorf("rollover = picked by %q, note %q, want %q, %q", got.Event.PickedBy, got.PickNote, database.PickedByRandom, wantNote)
+	wantNote := "The poll is gone, so its votes do not count"
+	if got.Event.PickedBy != database.PickedByRandom || !slices.Equal(got.PickNotes, []string{wantNote}) {
+		t.Errorf("rollover = picked by %q, note %q, want %q, %q", got.Event.PickedBy, got.PickNotes, database.PickedByRandom, wantNote)
 	}
 }
 
@@ -556,10 +556,10 @@ func TestRolloverWhenWinnerLeftThePool(t *testing.T) {
 		e.savePoll(t, &database.MetricPoll{Type: database.EventTypeBOTW, FavouriteMetric: "Hydra", RepeatMetric: "Vorkath", MysteryMetric: "Zulrah", FavouriteVotes: 1})
 		e.config.config = votePool("Zulrah").config
 		got := e.prepare(t, database.EventTypeBOTW)
-		wantNote := "Hydra was chosen but is no longer in the pool"
-		if got.MetricName != "Zulrah" || got.Event.PickedBy != database.PickedByRandom || got.PickNote != wantNote {
+		wantNote := "Hydra was chosen, but it is not in the list of bosses any more"
+		if got.MetricName != "Zulrah" || got.Event.PickedBy != database.PickedByRandom || !slices.Equal(got.PickNotes, []string{wantNote}) {
 			t.Errorf("next event = %q picked by %q, note %q, want %q, %q, %q",
-				got.MetricName, got.Event.PickedBy, got.PickNote, "Zulrah", database.PickedByRandom, wantNote)
+				got.MetricName, got.Event.PickedBy, got.PickNotes, "Zulrah", database.PickedByRandom, wantNote)
 		}
 	})
 }
@@ -607,8 +607,8 @@ func TestForceNext(t *testing.T) {
 	}
 	wantForced := func(when, name string) {
 		t.Helper()
-		if got := e.prepare(t, database.EventTypeBOTW); got.MetricName != name || got.Event.PickedBy != database.PickedByAdmin || got.PickNote != "" {
-			t.Errorf("forced %s: next event = %q picked by %q, note %q, want %s by an admin", when, got.MetricName, got.Event.PickedBy, got.PickNote, name)
+		if got := e.prepare(t, database.EventTypeBOTW); got.MetricName != name || got.Event.PickedBy != database.PickedByAdmin || len(got.PickNotes) != 0 {
+			t.Errorf("forced %s: next event = %q picked by %q, note %q, want %s by an admin", when, got.MetricName, got.Event.PickedBy, got.PickNotes, name)
 		}
 	}
 
@@ -754,7 +754,7 @@ func TestRefusedPollRemovalIsReportedOnce(t *testing.T) {
 	e.board.removeErr = fmt.Errorf("%w: Missing Permissions", ErrPollRemovalRefused)
 	e.removeUsedPolls(t, sunday)
 	e.removeUsedPolls(t, sunday)
-	if len(e.problems.messages) != 2 || !strings.Contains(e.problems.messages[0], "The old BOTW poll or the message about its result could not be deleted: refused by Discord: Missing Permissions") {
+	if len(e.problems.messages) != 2 || !strings.Contains(e.problems.messages[0], "The old poll for the Boss of the Week or the message about its result could not be deleted: refused by Discord: Missing Permissions") {
 		t.Errorf("admins read %q, want one message per poll", e.problems.messages)
 	}
 }
@@ -769,7 +769,7 @@ func TestLatePollResultIsReportedAndSolved(t *testing.T) {
 		t.Errorf("admins read %q too early", e.problems.messages)
 	}
 	e.votes.ClosePolls(t.Context(), sunday.Add(pollResultLate), 0)
-	if len(e.problems.messages) != 2 || !strings.Contains(e.problems.messages[0], "The result of the BOTW poll could not be read: no answer from Discord") {
+	if len(e.problems.messages) != 2 || !strings.Contains(e.problems.messages[0], "The votes for the Boss of the Week could not be read: no answer from Discord. The bot keeps trying.") {
 		t.Fatalf("admins read %q, want one message per poll", e.problems.messages)
 	}
 	e.board.stateErr = nil

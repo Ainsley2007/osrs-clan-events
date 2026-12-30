@@ -493,9 +493,11 @@ func TestAChannelNameCanWait(t *testing.T) {
 }
 
 // openWithNames makes the server of the version before this one, where an admin
-// may have renamed the channels.
+// may have renamed the channels. The bot does not run yet, because it would make
+// its own channels at the same time.
 func (b *devBot) openWithNames(t *testing.T, events, proofs string) {
 	t.Helper()
+	b.stop()
 	d := b.discord
 	category := d.add("Clan Events", "", discordgo.ChannelTypeGuildCategory).ID
 	b.changeGuild(t, func(g *database.Guild) {
@@ -522,6 +524,7 @@ func TestChannelsGetTheirNewNames(t *testing.T) {
 			runDevBot(t, func(t *testing.T, b *devBot) {
 				b.openWithNames(t, tt.events, tt.proofs)
 				before := b.guild(t)
+				b.start(t)
 				for range 2 {
 					b.mustInitialize(t)
 					want := []string{"logs", "Clan Events", "Clan Events/" + tt.wantEvents, "Clan Events/" + tt.wantProofs, "Clan Events/pb-leaderboard"}
@@ -553,6 +556,7 @@ func TestRefusedNamesHoldUpNothing(t *testing.T) {
 			}
 			return 0, ""
 		})
+		b.start(t)
 		b.mustInitialize(t)
 		b.command("owner", "start")
 		b.wantTree(t, "logs", "Clan Events", "Clan Events/events", "Clan Events/submissions", "Clan Events/pb-leaderboard")

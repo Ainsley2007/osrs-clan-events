@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"fmt"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/splits"
@@ -24,8 +23,9 @@ type splitProof struct {
 
 func (p *splitProof) status() database.PBSubmissionStatus { return p.split.Status }
 
-func (p *splitProof) describe() string {
-	return fmt.Sprintf("the **%s** · %s of %s", splitTitle(p.split), splits.FormatValue(p.split.Value), memberLabel(p.split.Member.DiscordUserID))
+func (p *splitProof) labels() proofLabels {
+	sender := memberLabel(p.split.Member.DiscordUserID)
+	return proofLabels{kind: "Drop split", name: p.split.DropName, value: splits.FormatValue(p.split.Value), names: sender, owner: sender}
 }
 
 func (p *splitProof) approve(ctx context.Context, adminID string) (*approval, error) {
@@ -33,7 +33,7 @@ func (p *splitProof) approve(ctx context.Context, adminID string) (*approval, er
 	if err != nil {
 		return nil, err
 	}
-	points := p.bot.whyBeforeStart()
+	points := memberLabel(p.split.Member.DiscordUserID) + ": " + p.bot.whyBeforeStart()
 	if len(award.Members) > 0 {
 		points = adminPoints(award.Members)
 	}

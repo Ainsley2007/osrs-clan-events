@@ -39,3 +39,24 @@ func TestAddPoints(t *testing.T) {
 		}
 	})
 }
+
+func TestLinesOfCommandsInTheAdminLog(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.command("owner", "start")
+		b.startOfMinute(t)
+		b.addPoints(ada, 60_000)
+		b.wantLogLines(t, "➕ <@owner> gave <@11> 60,000 points")
+		letSchedulerRun() // the post about the new rank
+		b.discord.takeAdminLog()
+		b.addPoints(ada, 1)
+		b.wantLogLines(t, "➕ <@owner> gave <@11> 1 point")
+		b.addPoints(ada, -5_000)
+		b.wantLogLines(t, "➖ <@owner> took 5,000 points from <@11>")
+		b.command("owner", "force-next", textOption("boss", "zulrah"), textOption("skill", "Mining"))
+		b.wantLogLines(t, "👑 <@owner> picked the next Boss of the Week: **Zulrah**", "👑 <@owner> picked the next Skill of the Week: **Mining**")
+		b.command(bram, "exit")
+		b.wantLogLines(t, "🚪 <@12> left, with all accounts")
+		b.command("owner", "exit", &discordgo.ApplicationCommandInteractionDataOption{Name: "user", Type: discordgo.ApplicationCommandOptionUser, Value: cleo})
+		b.wantLogLines(t, "🚪 <@owner> took out <@13>, with all accounts")
+	})
+}

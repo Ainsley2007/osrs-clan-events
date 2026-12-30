@@ -35,7 +35,7 @@ func (b *devBot) wantRankPosts(t *testing.T, want ...string) []fakeMessage {
 }
 
 func emeraldPost(user, account string) string {
-	return fmt.Sprintf("⬆️ New rank: Emerald\n<@%s> went from Sapphire to **Emerald**.\n**In the game:** give `%s` the rank Emerald.", user, account)
+	return fmt.Sprintf("⬆️ New rank: Emerald\n<@%s> was Sapphire\nGive `%s` this rank in the game", user, account)
 }
 
 // click clicks the button on a post, as an admin or as a member.
@@ -66,7 +66,7 @@ func TestRankUpPost(t *testing.T) {
 		b.pay(t, "user", 3_500)
 		b.pay(t, "user", 30_000)
 		letSchedulerRun()
-		ruby := "⬆️ New rank: Ruby\n<@user> went from Sapphire to **Ruby**.\n**In the game:** give `Zezima` and `Zezima 2` the rank Ruby."
+		ruby := "⬆️ New rank: Ruby\n<@user> was Sapphire\nGive `Zezima` and `Zezima 2` this rank in the game"
 		posts := b.wantRankPosts(t, ruby)
 		png, _ := ranks.Get(3).PNG()
 		if post := posts[0]; !bytes.Equal(post.file, png) || post.embeds[0].Color != 0xE42C08 || post.embeds[0].Thumbnail == nil {
@@ -81,7 +81,7 @@ func TestRankUpPost(t *testing.T) {
 
 		b.addPoints("user", -20_000)
 		letSchedulerRun()
-		lower := "⬇️ Rank taken back: Emerald\n<@user> went from Ruby back to **Emerald**.\n**In the game:** give `Zezima` and `Zezima 2` the rank Emerald."
+		lower := "⬇️ Lower rank: Emerald\n<@user> was Ruby\nGive `Zezima` and `Zezima 2` this rank in the game"
 		b.wantRankPosts(t, ruby, lower)
 
 		// Up and down again within a minute is not a change.
@@ -99,7 +99,7 @@ func TestRankUpPost(t *testing.T) {
 		b.command("user", "remove", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Zezima"})
 		b.addPoints("user", 50_000)
 		letSchedulerRun()
-		diamond := "⬆️ New rank: Diamond\n<@user> went from Emerald to **Diamond**.\n**In the game:** set the rank Diamond."
+		diamond := "⬆️ New rank: Diamond\n<@user> was Emerald\nSet this rank in the game"
 		b.wantRankPosts(t, ruby, lower, diamond)
 		b.command("new", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Newbie"})
 		b.addPoints("new", 12_500)
@@ -206,8 +206,8 @@ func waitSeconds() {
 }
 
 const (
-	userUp   = "⬆️ New rank: Emerald\n<@user> went from Sapphire to **Emerald**.\n**In the game:** give `Zezima` the rank Emerald."
-	userDown = "⬇️ Rank taken back: Sapphire\n<@user> went from Emerald back to **Sapphire**.\n**In the game:** give `Zezima` the rank Sapphire."
+	userUp   = "⬆️ New rank: Emerald\n<@user> was Sapphire\nGive `Zezima` this rank in the game"
+	userDown = "⬇️ Lower rank: Sapphire\n<@user> was Emerald\nGive `Zezima` this rank in the game"
 )
 
 func TestAddPointsShowsTheRankRightAway(t *testing.T) {
@@ -326,8 +326,8 @@ func TestAddPointsWithoutAnotherRankAsksDiscordNothing(t *testing.T) {
 }
 
 func TestAddPointsTwiceInARow(t *testing.T) {
-	const emeraldToRuby = "⬆️ New rank: Ruby\n<@user> went from Emerald to **Ruby**.\n**In the game:** give `Zezima` the rank Ruby."
-	const sapphireToRuby = "⬆️ New rank: Ruby\n<@user> went from Sapphire to **Ruby**.\n**In the game:** give `Zezima` the rank Ruby."
+	const emeraldToRuby = "⬆️ New rank: Ruby\n<@user> was Emerald\nGive `Zezima` this rank in the game"
+	const sapphireToRuby = "⬆️ New rank: Ruby\n<@user> was Sapphire\nGive `Zezima` this rank in the game"
 	for _, tt := range []struct {
 		name          string
 		first, second int
@@ -463,7 +463,7 @@ func TestRankUpsWaitForALogChannel(t *testing.T) {
 		b.wantRankPosts(t)
 		b.changeGuild(t, func(g *database.Guild) { g.LogChannelID = "logs" })
 		letSchedulerRun()
-		posts := b.wantRankPosts(t, "⬆️ New rank: Ruby\n<@user> went from Sapphire to **Ruby**.\n**In the game:** give `Zezima` the rank Ruby.")
+		posts := b.wantRankPosts(t, "⬆️ New rank: Ruby\n<@user> was Sapphire\nGive `Zezima` this rank in the game")
 		wantContains(t, "admin log", strings.Join(b.discord.takeAdminLog(), "\n"), ranksLine)
 
 		// The admins choose another channel: old posts keep working.
@@ -493,7 +493,7 @@ func TestDoneButton(t *testing.T) {
 		}
 
 		b.click("user", false, post)
-		if got := b.discord.cards[len(b.discord.cards)-1]; got.Flags != discordgo.MessageFlagsEphemeral || !strings.Contains(got.Content, "Only administrators") {
+		if got := b.discord.cards[len(b.discord.cards)-1]; got.Flags != discordgo.MessageFlagsEphemeral || !strings.Contains(got.Content, "Only admins can do that") {
 			t.Errorf("answer to a member = %+v, want a private refusal", got)
 		}
 		if got := b.discord.rankPosts(t)[0]; got.button == "" || got.content != "" {
@@ -566,8 +566,8 @@ func TestRanksPlayAWholeRoundInDevMode(t *testing.T) {
 		}
 		slices.Sort(titles)
 		log := strings.Join(titles, "\n")
-		wantContains(t, "posts", log, "Ada went from Sapphire to **Emerald**.\n**In the game:** give `Ada` the rank Emerald.",
-			"Jaap went from Sapphire", "give `Jaap` and `Jaap 2` the rank")
+		wantContains(t, "posts", log, "Ada was Sapphire\nGive `Ada` this rank in the game",
+			"Jaap was Sapphire\nGive `Jaap` and `Jaap 2` this rank in the game")
 		if len(titles) != 9 || strings.Contains(log, "test:") {
 			t.Errorf("%d posts, want one for each test player over 12,500 points, by name:\n%s", len(titles), log)
 		}

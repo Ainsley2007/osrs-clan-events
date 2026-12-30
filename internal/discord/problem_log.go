@@ -176,7 +176,6 @@ func adminEmbed(message string, color int) *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{
 		Description: truncateRunes(message, 4000),
 		Color:       color,
-		Timestamp:   clock.Now().Format(time.RFC3339),
 	}
 }
 

@@ -165,7 +165,7 @@ func TestStopWhileDiscordGivesNoAnswer(t *testing.T) {
 					b.react(t, "owner", pb.ApproveEmoji, post)
 				}
 				late := b.reviewLines()
-				if len(late) != 24 || !strings.HasSuffix(late[0], "This line comes late.") {
+				if len(late) != 24 || !strings.HasSuffix(late[0], ", earlier") {
 					t.Errorf("%d lines after a click per post, want 24 that say they are late: %q", len(late), late)
 				}
 				wantPaid()
@@ -183,7 +183,7 @@ func TestStopWhileDiscordGivesNoAnswer(t *testing.T) {
 // reviewLines takes the lines about reviews from the admin log.
 func (b *devBot) reviewLines() []string {
 	return slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool {
-		return !strings.HasPrefix(line, " ✅ <@") && !strings.HasPrefix(line, " ❌ <@")
+		return !strings.Contains(line, "\nApproved by ") && !strings.Contains(line, "\nRejected by ")
 	})
 }
 
@@ -199,10 +199,10 @@ func TestLineIsTriedAgain(t *testing.T) {
 				approved, rejected := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendSplit(t, ada, "1b", "")
 				trouble(b)
 				b.react(t, "owner", pb.ApproveEmoji, approved)
-				b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 01:00.00 of <@11>: +3,000 points for <@11>.")
+				b.wantLogLines(t, "✅ **PB approved: Vorkath** · 01:00.00\n<@11>: +3,000 points\nApproved by <@owner>")
 				trouble(b)
 				b.react(t, "owner", pb.RejectEmoji, rejected)
-				b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 1B of <@11>.")
+				b.wantLogLines(t, "❌ **Drop split rejected** · 1B\n<@11>\nRejected by <@owner>")
 				if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].waits() {
 					t.Errorf("#pb-and-split-proofs = %+v, want one finished post", posts)
 				}
@@ -263,8 +263,8 @@ func TestPostStaysUntilTheLineIsThere(t *testing.T) {
 		b.react(t, "owner", pb.RejectEmoji, approved)
 		b.react(t, "owner", pb.ApproveEmoji, rejected)
 		b.wantLogLines(t,
-			"✅ <@owner> approved the PB **Vorkath** · 01:00.00 of <@11>, <@19>: +3,000 points for <@11>, nothing for <@19>. This line comes late.",
-			"❌ <@owner> rejected the **Drop split: Bow** · 1B of <@11>. This line comes late.")
+			"✅ **PB approved: Vorkath** · 01:00.00\n<@11>: +3,000 points\n<@19>: nothing\nApproved by <@owner>, earlier",
+			"❌ **Drop split rejected: Bow** · 1B\n<@11>\nRejected by <@owner>, earlier")
 		if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].waits() {
 			t.Errorf("#pb-and-split-proofs = %+v, want one finished post", posts)
 		}
@@ -302,11 +302,11 @@ func TestClickAfterAStopRightAfterTheDecision(t *testing.T) {
 		b.restart(t)
 		b.startOfMinute(t)
 		for post, want := range map[string]string{
-			approvedPB:               "✅ <@boss> approved the PB **Vorkath** · 01:00.00 of <@11>: +3,000 points for <@11>. This line comes late.",
-			rejectedPB:               "❌ <@boss> rejected the PB **Vorkath** · 01:00.00 of <@12>. This line comes late.",
-			*closedPB.ProofMessageID: "❌ The bot rejected the PB **Vorkath** · 1:02.40 of <@13>. This line comes late.",
-			approvedSplit:            "✅ <@boss> approved the **Drop split** · 1B of <@11>: +5,000 points for <@11>. This line comes late.",
-			rejectedSplit:            "❌ <@boss> rejected the **Drop split** · 1B of <@11>. This line comes late.",
+			approvedPB:               "✅ **PB approved: Vorkath** · 01:00.00\n<@11>: +3,000 points\nApproved by <@boss>, earlier",
+			rejectedPB:               "❌ **PB rejected: Vorkath** · 01:00.00\n<@12>\nRejected by <@boss>, earlier",
+			*closedPB.ProofMessageID: "❌ **PB rejected: Vorkath** · 1:02.40\n<@13>\nRejected by the bot, earlier",
+			approvedSplit:            "✅ **Drop split approved** · 1B\n<@11>: +5,000 points\nApproved by <@boss>, earlier",
+			rejectedSplit:            "❌ **Drop split rejected** · 1B\n<@11>\nRejected by <@boss>, earlier",
 		} {
 			b.clickAll(t, pb.ApproveEmoji, post)
 			b.clickAll(t, pb.RejectEmoji, post)
@@ -329,7 +329,7 @@ func TestTwoClicksAtTheSameMoment(t *testing.T) {
 			b.wg.Wait()
 			lines := b.reviewLines()
 			points, err := b.store.TotalPoints(t.Context(), "g1", ada)
-			if err != nil || len(lines) != 1 || strings.Contains(lines[0], "late") || strings.Contains(lines[0], " approved ") != (points == 3000) {
+			if err != nil || len(lines) != 1 || strings.Contains(lines[0], "earlier") || strings.Contains(lines[0], " approved: ") != (points == 3000) {
 				t.Errorf("%v: lines %q and %d points, %v, want one decision", emojis, lines, points, err)
 			}
 		})
@@ -387,7 +387,7 @@ func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 		b.wantLogLines(t, "➕ <@11> added account `Second`")
 		slowLog()
 		b.addPoints(ada, 40)
-		b.wantLogLines(t, "➕ <@owner> added 40 points to <@11>.")
+		b.wantLogLines(t, "➕ <@owner> gave <@11> 40 points")
 		wantContains(t, "weekly post", b.card(t, "🏆").Description, "**<@11>** · 40 points")
 	})
 }

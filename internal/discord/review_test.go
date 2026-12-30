@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -67,9 +68,9 @@ func TestReviewIsInTheAdminLog(t *testing.T) {
 		b.react(t, "user", pb.ApproveEmoji, *own.ProofMessageID) // not an admin
 		b.wantLogLines(t)
 		b.react(t, "owner", pb.ApproveEmoji, *own.ProofMessageID)
-		b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 1:02.40 of <@owner>: no points, because points have not started yet.")
+		b.wantLogLines(t, "✅ **PB approved: Vorkath** · 1:02.40\n<@owner>: no points, they have not started yet\nApproved by <@owner>")
 		b.react(t, "owner", pb.RejectEmoji, *rejected.ProofMessageID)
-		b.wantLogLines(t, "❌ <@owner> rejected the PB **Vorkath** · 1:02.40 of <@user>.")
+		b.wantLogLines(t, "❌ **PB rejected: Vorkath** · 1:02.40\n<@user>\nRejected by <@owner>")
 		for _, emoji := range []string{pb.ApproveEmoji, pb.RejectEmoji} {
 			b.react(t, "owner", emoji, *own.ProofMessageID)
 			b.react(t, "owner", emoji, *rejected.ProofMessageID)
@@ -102,22 +103,20 @@ func TestReviewThatDoesNotCountSaysWhy(t *testing.T) {
 
 		b.react(t, "owner", pb.ApproveEmoji, *first.ProofMessageID)
 		isTakenOff(*first.ProofMessageID)
-		b.wantLogLines(t, "⚠️ The ✅ of <@owner> did not count for the PB **Vorkath** · 1:02.40 of <@user>: the screenshot could not be stored. "+
-			"Try again later, or reject it with ❌. [Open the post]("+b.postLink(t, *first.ProofMessageID)+")")
+		b.wantLogLines(t, "⚠️ **Not approved: Vorkath** · 1:02.40\nThe screenshot could not be stored. Try again later, or reject it with ❌\n[Open the post]("+b.postLink(t, *first.ProofMessageID)+")")
 		storage.broken = false
 		b.react(t, "owner", pb.ApproveEmoji, *first.ProofMessageID)
-		b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 1:02.40 of <@user>: no points, because points have not started yet.")
+		b.wantLogLines(t, "✅ **PB approved: Vorkath** · 1:02.40\n<@user>: no points, they have not started yet\nApproved by <@owner>")
 
 		// The same time again is not faster.
 		b.react(t, "owner", pb.ApproveEmoji, *second.ProofMessageID)
 		isTakenOff(*second.ProofMessageID)
-		b.wantLogLines(t, "⚠️ The ✅ of <@owner> did not count for the PB **Vorkath** · 1:02.40 of <@user>: the time is not faster any more than the PB they have now. "+
-			"Reject it with ❌. [Open the post]("+b.postLink(t, *second.ProofMessageID)+")")
+		b.wantLogLines(t, "⚠️ **Not approved: Vorkath** · 1:02.40\n<@user> has a faster PB already. Reject it with ❌\n[Open the post]("+b.postLink(t, *second.ProofMessageID)+")")
 		if got := b.discord.messages(t, proofsName); len(got) != 2 || !got[1].waits() {
 			t.Errorf("#pb-and-split-proofs = %+v, want the second proof to wait", got)
 		}
 		b.react(t, "owner", pb.RejectEmoji, *second.ProofMessageID)
-		b.wantLogLines(t, "❌ <@owner> rejected the PB **Vorkath** · 1:02.40 of <@user>.")
+		b.wantLogLines(t, "❌ **PB rejected: Vorkath** · 1:02.40\n<@user>\nRejected by <@owner>")
 	})
 }
 
@@ -261,4 +260,35 @@ func TestPostsOfTheVersionBefore(t *testing.T) {
 		}
 		b.wantTotals(t, map[string]int{ada: 4000, bram: 0, cleo: 4000})
 	})
+}
+
+func TestColorsOfReviews(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		approved, rejected, slower := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendSplit(t, ada, "45m", ""), b.sendPB(t, ada, "vorkath", "01:10.00")
+		b.discord.takeAdminLog()
+		b.react(t, "owner", pb.ApproveEmoji, approved)
+		b.react(t, "owner", pb.RejectEmoji, rejected)
+		b.react(t, "owner", pb.ApproveEmoji, slower)
+		b.discord.mu.Lock()
+		defer b.discord.mu.Unlock()
+		if want := []int{0x57F287, 0xED4245, 0xED4245}; !slices.Equal(b.discord.colors, want) {
+			t.Errorf("colors = %#x, want %#x", b.discord.colors, want)
+		}
+	})
+}
+
+func TestReviewTexts(t *testing.T) {
+	split := proofLabels{kind: "Drop split", value: "45M", names: "<@11>", owner: "<@11>"}
+	named := split
+	named.name = "Bow_*"
+	for _, tt := range []struct{ got, want string }{
+		{approvedText(split, "<@11>: +1,000 points", "", false), "✅ **Drop split approved** · 45M\n<@11>: +1,000 points\nApproved by the bot"},
+		{rejectedText(named, "13", false), "❌ **Drop split rejected: Bow\\_\\*** · 45M\n<@11>\nRejected by <@13>"},
+		{notCountedText(pb.RejectEmoji, split, database.ErrPBSubmissionNotPending, "link"), "⚠️ **Not rejected: Drop split** · 45M\nIt was reviewed already\n[Open the post](link)"},
+		{notCountedText(pb.ApproveEmoji, proofLabels{}, errors.New("disk full"), "link"), "⚠️ **Not approved**\nSomething went wrong in the bot. Try again\n[Open the post](link)"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("got %q, want %q", tt.got, tt.want)
+		}
+	}
 }

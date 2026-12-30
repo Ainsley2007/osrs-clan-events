@@ -109,7 +109,7 @@ func TestRolloverWithUnreadablePollDrawsAtRandom(t *testing.T) {
 		t.Error("the poll was not ended at its closing time")
 	}
 	e.s.publishChanges(t.Context())
-	if got, want := e.discord.rolloverLogs[0].next[0].PickNote, "the poll results were not available in time"; got != want {
+	if got, want := e.discord.rolloverLogs[0].next[0].PickNotes, []string{"The votes could not be read in time"}; !slices.Equal(got, want) {
 		t.Errorf("admin note = %q, want %q", got, want)
 	}
 
