@@ -23,7 +23,7 @@ func discordMessageJumpURL(guildID, channelID, messageID string) string {
 }
 
 func quickLinksGroupTitleLink(groupName, guildID, channelID, messageID string) string {
-	return fmt.Sprintf("[%s](%s)", groupName, discordMessageJumpURL(guildID, channelID, messageID))
+	return fmt.Sprintf("[%s](%s)", groupTitle(groupName), discordMessageJumpURL(guildID, channelID, messageID))
 }
 
 func buildQuickLinksFieldValue(groupName, guildID, channelID, messageID string, categories []*database.PBCategory) string {

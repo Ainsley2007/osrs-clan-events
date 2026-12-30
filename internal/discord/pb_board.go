@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
@@ -203,7 +202,7 @@ func (b *pbBoard) editGroupBundle(state *database.PBLeaderboardMessage, embeds [
 		Content: &content,
 		Embeds:  &embeds,
 	}); err != nil {
-		return fmt.Errorf("update the %s board: %w", state.GroupName, &apiError{err})
+		return fmt.Errorf("update the %s board: %w", groupTitle(state.GroupName), &apiError{err})
 	}
 	return nil
 }
@@ -241,7 +240,7 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 			continue
 		}
 		if err := b.session.ChannelMessageDelete(state.ChannelID, state.MessageID); err != nil && !isGoneErr(err) {
-			return fmt.Errorf("delete the old %s board: %w", state.GroupName, &apiError{err})
+			return fmt.Errorf("delete the old %s board: %w", groupTitle(state.GroupName), &apiError{err})
 		}
 	}
 
@@ -273,7 +272,7 @@ func (b *pbBoard) postGroupBundles(ctx context.Context, guildID, channelID strin
 			Embeds:  embeds,
 		})
 		if err != nil {
-			return fmt.Errorf("create pb group bundle %s: %w", group.Name, &apiError{err})
+			return fmt.Errorf("post the %s board: %w", groupTitle(group.Name), &apiError{err})
 		}
 		groupMessageIDs[group.Name] = msg.ID
 		// Save it even if ctx has timed out: the message exists on Discord.
@@ -320,8 +319,17 @@ func (b *pbBoard) buildGroupEmbeds(ctx context.Context, guildID string, categori
 	return embeds, nil
 }
 
+// groupTitle is how members see a group. The name of the rules differs from the
+// one under which their message is stored.
+func groupTitle(groupName string) string {
+	if groupName == pb.SubmissionRulesGroupName {
+		return "PB rules"
+	}
+	return groupName
+}
+
 func (b *pbBoard) buildGroupBundleContent(groupName string) string {
-	name := strings.TrimSpace(groupName)
+	name := strings.TrimSpace(groupTitle(groupName))
 	if strings.HasPrefix(name, "#") {
 		return name
 	}
@@ -391,62 +399,32 @@ func pbPlaceMedal(place int) string {
 	}
 }
 
-const (
-	pbVacantPlaceTimeLabel   = "No record"
-	pbVacantPlacePlayerLabel = "Vacant"
-)
-
-func pbVacantPlaceLine(place int) string {
-	return fmt.Sprintf("%s - %s - %s\n", pbPlaceMedal(place), pbVacantPlaceTimeLabel, pbVacantPlacePlayerLabel)
-}
-
-func writeLeaderboardEmbedDescription(b *strings.Builder, rows []pb.PlacedRecord) {
+func leaderboardText(rows []pb.PlacedRecord) string {
 	if len(rows) == 0 {
-		b.WriteString("No approved PBs yet.\n\nSubmit your proof with `/submit-pb` to get on the board.")
-		return
+		return "Nobody yet. Send in yours with `/submit-pb`"
 	}
-
-	rowsByPlace := map[int][]pb.PlacedRecord{1: {}, 2: {}, 3: {}}
-	for _, row := range rows {
-		if row.Place < 1 || row.Place > 3 {
-			continue
-		}
-		rowsByPlace[row.Place] = append(rowsByPlace[row.Place], row)
-	}
-
+	var lines []string
 	for place := 1; place <= 3; place++ {
-		placeRows := rowsByPlace[place]
-		if len(placeRows) == 0 {
-			b.WriteString(pbVacantPlaceLine(place))
-			continue
+		vacant := true
+		for _, row := range rows {
+			if row.Place == place {
+				vacant = false
+				lines = append(lines, fmt.Sprintf("%s **%s** · %s · [proof](%s)",
+					pbPlaceMedal(place), row.Record.TimeText, escapeMarkdown(row.Record.DisplayName), row.Record.ProofURL))
+			}
 		}
-		for _, row := range placeRows {
-			b.WriteString(fmt.Sprintf(
-				"%s - %s - [Proof](%s) - %s\n",
-				pbPlaceMedal(row.Place),
-				row.Record.TimeText,
-				row.Record.ProofURL,
-				row.Record.DisplayName,
-			))
+		if vacant {
+			lines = append(lines, pbPlaceMedal(place)+" nobody yet")
 		}
 	}
+	return strings.Join(lines, "\n")
 }
 
 func (b *pbBoard) buildLeaderboardEmbed(category *database.PBCategory, records []*database.PBRecord) *discordgo.MessageEmbed {
-	now := clock.Now()
-	rows := pb.RankBoard(records)
-
-	var description strings.Builder
-	writeLeaderboardEmbedDescription(&description, rows)
-
 	return &discordgo.MessageEmbed{
 		Title:       category.DisplayName,
-		Description: description.String(),
+		Description: leaderboardText(pb.RankBoard(records)),
 		Color:       0xF97316,
-		Timestamp:   now.Format(time.RFC3339),
-		Footer: &discordgo.MessageEmbedFooter{
-			Text: "Last updated",
-		},
 		Thumbnail: &discordgo.MessageEmbedThumbnail{
 			URL: category.EmbedImageURL,
 		},

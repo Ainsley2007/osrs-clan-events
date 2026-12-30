@@ -399,7 +399,7 @@ func (gi *guildInitializer) ensurePBLeaderboardMessages(ctx context.Context, gui
 				break
 			}
 			if err != nil {
-				return fmt.Errorf("look up the %s board: %w", groupName, err)
+				return fmt.Errorf("look up the %s board: %w", groupTitle(groupName), err)
 			}
 		}
 		if !needsGlobalRebuild {

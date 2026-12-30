@@ -127,7 +127,7 @@ func TestInitializeContinuesAfterARefusal(t *testing.T) {
 		"weekly-boss-and-skill",
 		"pb-and-split-proofs",
 		"pb-leaderboard",
-		"# " + pb.SubmissionRulesGroupName,
+		"# PB rules",
 		"# Tombs of Amascut",
 		QuickLinksEmbedTitle,
 	} {
