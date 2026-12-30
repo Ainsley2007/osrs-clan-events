@@ -22,6 +22,9 @@ const (
 	// proof. The next click on the post does it after all.
 	postTimeout     = time.Minute
 	reactionTimeout = 10 * time.Second
+
+	colorWaiting = 0xF97316
+	maxCardTitle = 256
 )
 
 // proof is something in the proof queue that an admin approves or rejects.
@@ -39,8 +42,8 @@ type proof interface {
 
 // approval is what an approved proof changes on Discord.
 type approval struct {
-	line   string // replaces the post
-	points string // for the admins: who got how many, or why nobody
+	card   *discordgo.MessageEmbed // replaces the one of the post
+	points string                  // for the admins: who got how many, or why nobody
 	award  *database.AwardResult
 }
 
@@ -133,7 +136,7 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 			b.leaderboardService.refreshSoon(guildID)
 		}
 		if logged {
-			b.shrinkPost(channelID, messageID, approved.line)
+			b.showApproved(channelID, messageID, approved.card)
 		}
 	}
 }
@@ -202,7 +205,7 @@ func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID st
 		}
 		return
 	}
-	if len(message.Embeds) == 0 {
+	if showsApproved(message) {
 		if hasOwnReviewReaction(message) { // clearing them failed
 			b.clearReactions(channelID, messageID)
 		}
@@ -214,8 +217,14 @@ func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID st
 		return
 	}
 	if b.logAction(ctx, guildID, approvedLogLine(proof.reviewer(), proof.describe(), approved.points)+late) {
-		b.shrinkPost(channelID, messageID, approved.line)
+		b.showApproved(channelID, messageID, approved.card)
 	}
+}
+
+// showsApproved reports whether a post in the proof queue is that of an approved
+// proof. Earlier versions left one line without a card.
+func showsApproved(message *discordgo.Message) bool {
+	return len(message.Embeds) == 0 || strings.HasPrefix(message.Embeds[0].Title, pb.ApproveEmoji)
 }
 
 // hasOwnReviewReaction reports whether the ✅ or ❌ of the bot is on a message.
@@ -236,16 +245,16 @@ func (b *Bot) removePost(channelID, messageID string) {
 	}
 }
 
-// shrinkPost replaces the post of an approved proof by one line without
-// reactions.
-func (b *Bot) shrinkPost(channelID, messageID, line string) {
+// showApproved gives the post of an approved proof its last card and takes the
+// reactions off.
+func (b *Bot) showApproved(channelID, messageID string, card *discordgo.MessageEmbed) {
 	ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
 	defer cancel()
 	err := b.insist(ctx, discordgo.EndpointChannelMessage(channelID, ""), func() error {
-		return b.api.edit(ctx, channelID, messageID, line, nil)
+		return b.api.edit(ctx, channelID, messageID, "", []*discordgo.MessageEmbed{card})
 	})
 	if err != nil {
-		log.Printf("Failed to shrink approved proof message %s: %v", messageID, err)
+		log.Printf("Failed to change approved proof message %s: %v", messageID, err)
 		return
 	}
 	b.clearReactions(channelID, messageID)
@@ -273,20 +282,30 @@ func (b *Bot) takeOffReaction(channelID, messageID, emoji, userID string) {
 	}
 }
 
-// approvedProofLine is what stays in the proof queue: the title and the parts
-// that are not empty.
-func approvedProofLine(title, proofURL string, parts ...string) string {
-	line := []string{"✅ **" + title + "**"}
-	for _, part := range parts {
-		if part != "" {
-			line = append(line, part)
-		}
+// waitingCard is the card of a proof that an admin has to look at.
+func waitingCard(title, text, screenshotURL string) *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{
+		Title:       truncateRunes("⏳ "+title, maxCardTitle),
+		Description: text,
+		Color:       colorWaiting,
+		Image:       &discordgo.MessageEmbedImage{URL: screenshotURL},
+		Footer:      &discordgo.MessageEmbedFooter{Text: fmt.Sprintf("Admins: %s approves, %s rejects", pb.ApproveEmoji, pb.RejectEmoji)},
 	}
-	if proofURL != "" {
-		// The angle brackets keep Discord from showing the picture under the line.
-		line = append(line, "[screenshot](<"+proofURL+">)")
+}
+
+// approvedCard replaces it after the approval. points is empty if nobody got any.
+func approvedCard(title, names, points, screenshotURL string) *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{
+		Title:       truncateRunes(pb.ApproveEmoji+" "+title, maxCardTitle),
+		Description: joinParts(names, points),
+		Color:       colorSolved,
+		Image:       &discordgo.MessageEmbedImage{URL: screenshotURL},
 	}
-	return strings.Join(line, " · ")
+}
+
+// joinParts puts a dot between the parts that are not empty.
+func joinParts(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), " · ")
 }
 
 // derefString returns *p, or "" when p is nil.
@@ -317,7 +336,7 @@ func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error
 	}
 	p.submission = result.Submission
 	p.bot.pbBoard.refreshSoon(p.submission.GuildID)
-	return &approval{line: p.line(result.Place, result.Award.Members), points: p.pointsForAdmins(result), award: result.Award}, nil
+	return &approval{card: p.card(result.Place, result.Award.Members), points: p.pointsForAdmins(result), award: result.Award}, nil
 }
 
 func (p *pbProof) pointsForAdmins(result *pb.ModerationResult) string {
@@ -346,14 +365,21 @@ func (p *pbProof) approvedEarlier(ctx context.Context) (*approval, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &approval{line: p.line(0, paid), points: earlierPoints(paid)}, nil // the place of that moment is not stored
+	return &approval{card: p.card(0, paid), points: earlierPoints(paid)}, nil // the place of that moment is not stored
 }
 
-func (p *pbProof) line(place int, paid []database.MemberAward) string {
+func (p *pbProof) card(place int, paid []database.MemberAward) *discordgo.MessageEmbed {
 	points := publicPoints(paid, !pb.HasUnknownTeammates(p.submission))
 	if points != "" && place != 0 {
 		points = pbPlaceMedal(place) + " " + points
 	}
-	return approvedProofLine(p.category.DisplayName, p.submission.ProofURL,
-		escapeMarkdown(pb.SubmissionLeaderboardDisplayName(p.submission)), derefString(p.submission.TimeText), points)
+	return approvedCard(pbTitle(p.submission, p.category), pbNames(p.submission), points, p.submission.ProofURL)
+}
+
+func pbTitle(submission *database.PBSubmission, category *database.PBCategory) string {
+	return joinParts(category.DisplayName, derefString(submission.TimeText))
+}
+
+func pbNames(submission *database.PBSubmission) string {
+	return escapeMarkdown(pb.SubmissionLeaderboardDisplayName(submission))
 }

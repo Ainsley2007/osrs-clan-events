@@ -305,10 +305,6 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	if err != nil {
 		return nil, fmt.Errorf("load pb category: %w", err)
 	}
-	existing, err := s.store.PBRecordByUserAndCategory(ctx, submission.GuildID, submission.CategorySlug, submission.DiscordUserID)
-	if err != nil && !errors.Is(err, database.ErrPBRecordNotFound) {
-		return nil, fmt.Errorf("load existing pb record: %w", err)
-	}
 
 	proofURL := submission.ProofURL
 	if !s.proofStore.Owns(proofURL) {
@@ -358,12 +354,6 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 			return nil, fmt.Errorf("%w: submission is no longer improving; reject it", ErrSubmissionNotImproving)
 		}
 		return nil, err
-	}
-
-	if existing != nil {
-		if err := s.proofStore.Delete(ctx, proofName(existing.ProofSubmissionID)); err != nil {
-			log.Printf("failed to delete superseded pb proof for submission %d: %v", existing.ProofSubmissionID, err)
-		}
 	}
 
 	submission.ProofURL = proofURL

@@ -3,11 +3,8 @@ package discord
 import (
 	"context"
 	"fmt"
-	"time"
 
-	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/pb"
 	"osrs-events/internal/splits"
 
 	"github.com/bwmarrin/discordgo"
@@ -16,15 +13,7 @@ import (
 // PostSplitForReview posts a split to the proof queue channel with the approve
 // and reject reactions.
 func (b *pbBoard) PostSplitForReview(channelID string, split *database.Split) (string, error) {
-	return b.postForReview(channelID, &discordgo.MessageEmbed{
-		Title: "Drop Split Review",
-		Description: fmt.Sprintf(
-			"**%s**\n**Player:** %s\n**Total value:** %s\n**Points:** %s\n\nReact with %s to accept or %s to reject.",
-			splitTitle(split), escapeMarkdown(split.Member.DisplayName), splitValue(split), pointsWon(competition.SplitPoints(split.Value)), pb.ApproveEmoji, pb.RejectEmoji),
-		Color:     0xF97316,
-		Timestamp: split.CreatedAt.Format(time.RFC3339),
-		Image:     &discordgo.MessageEmbedImage{URL: split.ProofURL},
-	})
+	return b.postForReview(channelID, waitingCard(splitTitle(split), joinParts(escapeMarkdown(split.Member.DisplayName), splitValue(split)), split.ProofURL))
 }
 
 // splitProof is a drop split in the proof queue.
@@ -48,7 +37,7 @@ func (p *splitProof) approve(ctx context.Context, adminID string) (*approval, er
 	if len(award.Members) > 0 {
 		points = adminPoints(award.Members)
 	}
-	return &approval{line: p.line(award.Members), points: points, award: award}, nil
+	return &approval{card: p.card(award.Members), points: points, award: award}, nil
 }
 
 func (p *splitProof) reject(ctx context.Context, adminID string) error {
@@ -62,9 +51,9 @@ func (p *splitProof) approvedEarlier(ctx context.Context) (*approval, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &approval{line: p.line(paid), points: earlierPoints(paid)}, nil
+	return &approval{card: p.card(paid), points: earlierPoints(paid)}, nil
 }
 
-func (p *splitProof) line(paid []database.MemberAward) string {
-	return approvedProofLine(splitTitle(p.split), p.split.ProofURL, escapeMarkdown(p.split.Member.DisplayName), splits.FormatValue(p.split.Value), publicPoints(paid, true))
+func (p *splitProof) card(paid []database.MemberAward) *discordgo.MessageEmbed {
+	return approvedCard(joinParts(splitTitle(p.split), splits.FormatValue(p.split.Value)), escapeMarkdown(p.split.Member.DisplayName), publicPoints(paid, true), p.split.ProofURL)
 }

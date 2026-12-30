@@ -375,28 +375,7 @@ func (b *pbBoard) groupActiveCategories(ctx context.Context) ([]*pbCategoryGroup
 }
 
 func (b *pbBoard) buildSubmissionProofEmbed(submission *database.PBSubmission, category *database.PBCategory) *discordgo.MessageEmbed {
-	timeDisplay := "Not provided"
-	if submission.TimeText != nil {
-		timeDisplay = *submission.TimeText
-	}
-
-	return &discordgo.MessageEmbed{
-		Title: "PB Submission Review",
-		Description: fmt.Sprintf(
-			"**Category:** %s\n**Players:** %s\n**Time:** %s\n**Submission ID:** `%d`\n\nReact with %s to accept or %s to reject.",
-			category.DisplayName,
-			pb.SubmissionLeaderboardDisplayName(submission),
-			timeDisplay,
-			submission.ID,
-			pb.ApproveEmoji,
-			pb.RejectEmoji,
-		),
-		Color:     0xF97316,
-		Timestamp: submission.CreatedAt.Format(time.RFC3339),
-		Image: &discordgo.MessageEmbedImage{
-			URL: submission.ProofURL,
-		},
-	}
+	return waitingCard(pbTitle(submission, category), pbNames(submission), submission.ProofURL)
 }
 
 func pbPlaceMedal(place int) string {

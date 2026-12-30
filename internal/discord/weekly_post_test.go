@@ -390,7 +390,8 @@ func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	}
 }
 
-// addProof posts a proof in #pb-and-split-proofs and returns the submission.
+// addProof posts a proof in #pb-and-split-proofs, with the look of the version
+// before, and returns the submission.
 func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmission {
 	t.Helper()
 	return b.addProofOf(t, "user", created)
@@ -401,7 +402,7 @@ func (b *devBot) addProofOf(t *testing.T, user string, created time.Time) *datab
 	d := b.discord
 	d.mu.Lock()
 	channel := d.channelNamed(proofsName)
-	message := &fakeMessage{id: d.newID(), author: "bot", embeds: []*discordgo.MessageEmbed{{Title: "proof"}}, reactions: 2}
+	message := &fakeMessage{id: d.newID(), author: "bot", embeds: []*discordgo.MessageEmbed{{Title: "PB Submission Review"}}, reactions: 2}
 	channel.messages = append(channel.messages, message)
 	d.mu.Unlock()
 	timeText, centis := "1:02.40", int64(6240)
@@ -430,9 +431,8 @@ func TestApprovedAndRejectedProofs(t *testing.T) {
 		if len(messages) != 1 {
 			t.Fatalf("%d messages in #pb-and-split-proofs, want only the approved proof", len(messages))
 		}
-		got := messages[0]
-		if want := "✅ **Vorkath** · Zezima · 1:02.40 · [screenshot](<https://proofs.example/1.png>)"; got.content != want || len(got.embeds) != 0 || got.reactions != 0 {
-			t.Errorf("approved proof = %q with %d embeds and %d reactions, want only %q", got.content, len(got.embeds), got.reactions, want)
+		if got := messages[0]; got.waits() || got.content != "" || got.reactions != 0 || got.embeds[0].Description != "Zezima" || got.embeds[0].Image.URL != "https://proofs.example/1.png" {
+			t.Errorf("approved proof = %+v, want its last card with the screenshot", got)
 		}
 	})
 }

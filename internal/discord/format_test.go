@@ -3,7 +3,6 @@ package discord
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/go-cmp/cmp"
@@ -153,27 +152,19 @@ func TestDerefString(t *testing.T) {
 }
 
 func TestBuildSubmissionProofEmbed(t *testing.T) {
-	created := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	timeText := "1:02.40"
 	sub := &database.PBSubmission{
-		ID: 9, DisplayName: "Zezima", LeaderboardDisplayName: "Zezima",
-		TimeText: &timeText, ProofURL: "https://cdn.example/9.png", CreatedAt: created,
+		ID: 9, DisplayName: "Zez_ima", LeaderboardDisplayName: "Zez_ima, *Bram*, `Cleo`",
+		TimeText: &timeText, ProofURL: "https://cdn.example/9.png",
 	}
-	embed := (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"})
-
-	for _, want := range []string{"**Category:** Inferno", "**Players:** Zezima", "**Time:** 1:02.40", "**Submission ID:** `9`", pb.ApproveEmoji, pb.RejectEmoji} {
-		if !strings.Contains(embed.Description, want) {
-			t.Errorf("description %q is missing %q", embed.Description, want)
-		}
+	want := &discordgo.MessageEmbed{Title: "⏳ Inferno · 1:02.40", Description: "Zez\\_ima, \\*Bram\\*, \\`Cleo\\`", Color: 0xF97316,
+		Image: &discordgo.MessageEmbedImage{URL: sub.ProofURL}, Footer: &discordgo.MessageEmbedFooter{Text: "Admins: ✅ approves, ❌ rejects"}}
+	if diff := cmp.Diff(want, (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"})); diff != "" {
+		t.Errorf("card (-want +got):\n%s", diff)
 	}
-	if embed.Image.URL != sub.ProofURL || embed.Timestamp != "2026-12-01T10:00:00Z" {
-		t.Errorf("embed = {Image: %q, Timestamp: %q}, want the proof URL and creation time", embed.Image.URL, embed.Timestamp)
-	}
-
 	sub.TimeText = nil
-	embed = (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"})
-	if !strings.Contains(embed.Description, "**Time:** Not provided") {
-		t.Errorf("description without a time = %q, want \"Not provided\"", embed.Description)
+	if got := (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"}).Title; got != "⏳ Inferno" {
+		t.Errorf("title without a time = %q", got)
 	}
 }
 

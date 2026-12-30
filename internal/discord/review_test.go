@@ -3,6 +3,7 @@ package discord
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -74,8 +75,8 @@ func TestReviewIsInTheAdminLog(t *testing.T) {
 			b.react(t, "owner", emoji, *rejected.ProofMessageID)
 		}
 		b.wantLogLines(t)
-		if got := b.discord.messages(t, proofsName); len(got) != 1 || !strings.HasPrefix(got[0].content, "✅ **Vorkath**") {
-			t.Errorf("#pb-and-split-proofs = %+v, want one line", got)
+		if got := b.discord.messages(t, proofsName); len(got) != 1 || got[0].waits() {
+			t.Errorf("#pb-and-split-proofs = %+v, want one finished post", got)
 		}
 	})
 }
@@ -112,7 +113,7 @@ func TestReviewThatDoesNotCountSaysWhy(t *testing.T) {
 		isTakenOff(*second.ProofMessageID)
 		b.wantLogLines(t, "⚠️ The ✅ of <@owner> did not count for the PB **Vorkath** · 1:02.40 of <@user>: the time is not faster any more than the PB they have now. "+
 			"Reject it with ❌. [Open the post]("+b.postLink(t, *second.ProofMessageID)+")")
-		if got := b.discord.messages(t, proofsName); len(got) != 2 || len(got[1].embeds) != 1 {
+		if got := b.discord.messages(t, proofsName); len(got) != 2 || !got[1].waits() {
 			t.Errorf("#pb-and-split-proofs = %+v, want the second proof to wait", got)
 		}
 		b.react(t, "owner", pb.RejectEmoji, *second.ProofMessageID)
@@ -135,14 +136,14 @@ func TestClickFinishesAReviewThatBrokeOff(t *testing.T) {
 		b.react(t, "owner", pb.ApproveEmoji, *approved.ProofMessageID)
 		b.react(t, "owner", pb.RejectEmoji, *rejected.ProofMessageID)
 		got := b.discord.messages(t, proofsName)
-		if len(got) != 1 || got[0].content != "✅ **Vorkath** · Zezima · 1:02.40 · [screenshot](<https://proofs.example/1.png>)" || len(got[0].embeds) != 0 {
-			t.Errorf("#pb-and-split-proofs = %+v, want one line", got)
+		if len(got) != 1 || got[0].waits() || got[0].embeds[0].Title != "✅ Vorkath · 1:02.40" || got[0].embeds[0].Description != "Zezima" {
+			t.Errorf("#pb-and-split-proofs = %+v, want one finished post", got)
 		}
 	})
 }
 
 // Discord allows 5 changes in 5 seconds.
-func TestManyApprovalsInARowAllShrink(t *testing.T) {
+func TestManyApprovalsInARowAreAllFinished(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
 		var proofs []*database.PBSubmission
@@ -174,12 +175,90 @@ func TestManyApprovalsInARowAllShrink(t *testing.T) {
 		b.wg.Wait()
 		synctest.Wait()
 		for _, message := range b.discord.messages(t, proofsName) {
-			if len(message.embeds) != 0 {
+			if message.waits() {
 				t.Errorf("message %s still looks like it waits", message.id)
 			}
 		}
 		if got := b.discord.takeAdminLog(); len(got) != len(proofs) {
 			t.Errorf("%d lines in the admin log, want %d", len(got), len(proofs))
 		}
+	})
+}
+
+func TestScreenshotsStayWithTheirPosts(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		storage := &memoryStorage{map[string]bool{}}
+		b.useStorage(t, storage)
+		wantStored := func(want ...string) {
+			t.Helper()
+			if got := slices.Sorted(maps.Keys(storage.stored)); !slices.Equal(got, want) {
+				t.Errorf("stored screenshots = %q, want %q", got, want)
+			}
+		}
+		older := b.sendPB(t, ada, "vorkath", "01:00.00")
+		b.react(t, "owner", pb.ApproveEmoji, older)
+		b.react(t, "owner", pb.ApproveEmoji, b.sendPB(t, ada, "vorkath", "00:50.00"))
+		wantStored("1", "2")
+		b.wantApproved(t, older, "✅ Vorkath · 01:00.00\nAda · 🥇 +3,000 points")
+		rejected := b.sendPB(t, ada, "vorkath", "00:40.00")
+		wantStored("1", "2", "3")
+		b.react(t, "owner", pb.RejectEmoji, rejected)
+		wantStored("1", "2")
+	})
+}
+
+// setPost makes a post look like the version before made it.
+func (b *devBot) setPost(messageID, content string, embeds ...*discordgo.MessageEmbed) {
+	b.discord.mu.Lock()
+	defer b.discord.mu.Unlock()
+	for _, message := range b.discord.channelNamed(proofsName).messages {
+		if message.id == messageID {
+			message.content, message.embeds = content, embeds
+			if len(embeds) == 0 {
+				message.reactions = 0
+			}
+		}
+	}
+}
+
+func TestPostsOfTheVersionBefore(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		approvedPB, rejectedPB := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendPB(t, bram, "vorkath", "01:10.00")
+		approvedSplit, rejectedSplit := b.sendSplit(t, ada, "45m", "Bow"), b.sendSplit(t, bram, "45m", "Bow")
+		finishedPB, finishedSplit := b.sendPB(t, cleo, "vorkath", "01:20.00"), b.sendSplit(t, cleo, "45m", "Bow")
+		for _, post := range []string{approvedPB, rejectedPB} {
+			b.setPost(post, "", &discordgo.MessageEmbed{Title: "PB Submission Review", Description: "**Submission ID:** `1`", Image: &discordgo.MessageEmbedImage{URL: screenshot}})
+		}
+		for _, post := range []string{approvedSplit, rejectedSplit} {
+			b.setPost(post, "", &discordgo.MessageEmbed{Title: "Drop Split Review", Image: &discordgo.MessageEmbedImage{URL: screenshot}})
+		}
+		b.react(t, "owner", pb.ApproveEmoji, finishedPB)
+		b.react(t, "owner", pb.ApproveEmoji, finishedSplit)
+		b.setPost(finishedPB, "✅ old line of a PB")
+		b.setPost(finishedSplit, "✅ old line of a split")
+
+		b.react(t, "owner", pb.ApproveEmoji, approvedPB)
+		b.react(t, "owner", pb.ApproveEmoji, approvedSplit)
+		b.react(t, "owner", pb.RejectEmoji, rejectedPB)
+		b.react(t, "owner", pb.RejectEmoji, rejectedSplit)
+		b.wantApproved(t, approvedPB, "✅ Vorkath · 01:00.00\nAda · 🥇 +3,000 points")
+		b.wantApproved(t, approvedSplit, "✅ Drop split: Bow · 45M\nAda · +1,000 points")
+
+		b.discord.takeAdminLog()
+		for _, emoji := range []string{pb.ApproveEmoji, pb.RejectEmoji} {
+			b.react(t, "owner", emoji, finishedPB)
+			b.react(t, "owner", emoji, finishedSplit)
+		}
+		b.wantLogLines(t)
+		var old []string
+		for _, post := range b.discord.messages(t, proofsName) {
+			if len(post.embeds) == 0 {
+				old = append(old, post.content)
+			}
+		}
+		if want := []string{"✅ old line of a PB", "✅ old line of a split"}; len(b.discord.messages(t, proofsName)) != 4 || !slices.Equal(old, want) {
+			t.Errorf("finished posts of the version before = %q, want %q", old, want)
+		}
+		b.wantTotals(t, map[string]int{ada: 4000, bram: 0, cleo: 4000})
 	})
 }

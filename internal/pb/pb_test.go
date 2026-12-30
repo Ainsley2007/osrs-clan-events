@@ -318,7 +318,7 @@ func (m *approvalMockStore) PBCategoryBySlug(context.Context, string) (*database
 	return &database.PBCategory{Slug: "inferno", DisplayName: "Inferno"}, nil
 }
 
-func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
+func TestHandleApproval_PersistsProofAndKeepsThePrevious(t *testing.T) {
 	timeText := "00:59.00"
 	timeCS := int64(5900)
 	store := &approvalMockStore{
@@ -353,8 +353,8 @@ func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
 	if result.Submission.ProofURL != "https://proof.example/42.png" {
 		t.Errorf("HandleApproval().Submission.ProofURL = %q, want the durable URL %q", result.Submission.ProofURL, "https://proof.example/42.png")
 	}
-	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != "7" {
-		t.Errorf("HandleApproval() deleted proofs %v, want [7] (the superseded record)", proofStore.deleted)
+	if len(proofStore.deleted) != 0 {
+		t.Errorf("HandleApproval() deleted proofs %v, want none: the post of the older PB still shows its own", proofStore.deleted)
 	}
 }
 
