@@ -127,13 +127,13 @@ func TestAccountServiceLifecycle(t *testing.T) {
 	}
 
 	hiscores.stats["Zezima Two"] = vorkathKC(15)
-	if err := svc.RenameAccount(ctx, "u1", "g1", "Zezima", "Zezima Two"); err != nil {
+	if from, to, err := svc.RenameAccount(ctx, "u1", "g1", " zezima", "Zezima Two "); err != nil || from != "Zezima" || to != "Zezima Two" {
 		t.Fatalf("RenameAccount: %v", err)
 	}
 	if diff := cmp.Diff([]int64{10, 15}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
 		t.Errorf("BOTW snapshot after rename mismatch (-want +got):\n%s", diff)
 	}
-	if err := svc.RenameAccount(ctx, "u1", "g1", "Nobody", "Other"); err == nil {
+	if _, _, err := svc.RenameAccount(ctx, "u1", "g1", "Nobody", "Other"); err == nil {
 		t.Error("RenameAccount(unknown RSN) error = nil, want an error")
 	}
 
@@ -145,10 +145,10 @@ func TestAccountServiceLifecycle(t *testing.T) {
 		t.Errorf("TrackedAccounts() = %+v, want only Zezima Two", tracked)
 	}
 
-	if err := svc.RemoveAccount(ctx, "u1", "g1", "Nobody"); err == nil {
+	if _, err := svc.RemoveAccount(ctx, "u1", "g1", "Nobody"); err == nil {
 		t.Error("RemoveAccount(unknown RSN) error = nil, want an error")
 	}
-	if err := svc.RemoveAccount(ctx, "u1", "g1", "zezima two"); err != nil {
+	if removed, err := svc.RemoveAccount(ctx, "u1", "g1", "zezima two"); err != nil || removed != "Zezima Two" {
 		t.Fatalf("RemoveAccount: %v", err)
 	}
 	if _, err := store.Account(ctx, acc.ID); !errors.Is(err, database.ErrNotFound) {
@@ -487,7 +487,7 @@ func TestAddOrRenameReactivatesAccount(t *testing.T) {
 	}
 
 	renamed := deactivated("OldName")
-	if err := svc.RenameAccount(ctx, "u1", "g1", "OldName", "NewName"); err != nil {
+	if _, _, err := svc.RenameAccount(ctx, "u1", "g1", "OldName", "NewName"); err != nil {
 		t.Fatalf("RenameAccount: %v", err)
 	}
 	if !isActive(renamed.ID) {

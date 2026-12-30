@@ -68,17 +68,18 @@ func (b *Bot) renameCommand() Command {
 			b.wg.Go(func() {
 				ctx, cancel := cmdContext()
 				defer cancel()
-				if err := b.accountService.RenameAccount(ctx, targetUser, i.GuildID, currentRSN, newRSN); err != nil {
+				from, to, err := b.accountService.RenameAccount(ctx, targetUser, i.GuildID, currentRSN, newRSN)
+				if err != nil {
 					editDeferredError(s, i.Interaction, "Not renamed", withAccountOwner(err, currentRSN, targetUser, isOtherUser))
 					return
 				}
 
 				if isOtherUser {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s` for <@%s>", currentRSN, newRSN, targetUser))
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s` for <@%s>", actorID, currentRSN, newRSN, targetUser))
+					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s` for <@%s>", from, to, targetUser))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s` for <@%s>", actorID, from, to, targetUser))
 				} else {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s`", currentRSN, newRSN))
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s`", targetUser, currentRSN, newRSN))
+					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s`", from, to))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s`", targetUser, from, to))
 				}
 			})
 		},

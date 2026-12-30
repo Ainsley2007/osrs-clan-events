@@ -152,54 +152,56 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 	return nil
 }
 
-// RemoveAccount unlinks rsn from a Discord user.
-func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guildID, rsn string) error {
+// RemoveAccount unlinks rsn from a Discord user. It returns the name as it was stored.
+func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guildID, rsn string) (removed string, err error) {
 	rsn = strings.TrimSpace(rsn)
 	if rsn == "" {
-		return errNameEmpty
+		return "", errNameEmpty
 	}
 
 	account, err := s.store.AccountByRSN(ctx, rsn, discordUserID)
 	if errors.Is(err, database.ErrNotFound) {
-		return ErrAccountNotFound
+		return "", ErrAccountNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("look up account %s: %w", rsn, err)
+		return "", fmt.Errorf("look up account %s: %w", rsn, err)
 	}
 
 	if err := s.store.DeleteAccount(ctx, account.ID); err != nil {
-		return fmt.Errorf("remove account: %w", err)
+		return "", fmt.Errorf("remove account: %w", err)
 	}
 
 	s.leaderboardService.RefreshLeaderboards(ctx, guildID)
 
-	return nil
+	return account.RSN, nil
 }
 
-// RenameAccount changes a linked account's RSN and re-snapshots it.
-func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guildID, oldRSN, newRSN string) error {
+// RenameAccount changes a linked account's RSN and re-snapshots it. It returns
+// both names as they are stored.
+func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guildID, oldRSN, newRSN string) (from, to string, err error) {
 	oldRSN = strings.TrimSpace(oldRSN)
 	newRSN = strings.TrimSpace(newRSN)
 
 	if oldRSN == "" || newRSN == "" {
-		return errNameEmpty
+		return "", "", errNameEmpty
 	}
 
 	account, err := s.store.AccountByRSN(ctx, oldRSN, discordUserID)
 	if errors.Is(err, database.ErrNotFound) {
-		return ErrAccountNotFound
+		return "", "", ErrAccountNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("look up account %s: %w", oldRSN, err)
+		return "", "", fmt.Errorf("look up account %s: %w", oldRSN, err)
 	}
 
 	if err := s.store.UpdateAccountRSN(ctx, account.ID, newRSN); err != nil {
-		return fmt.Errorf("rename account: %w", err)
+		return "", "", fmt.Errorf("rename account: %w", err)
 	}
 
+	from = account.RSN
 	account.RSN = newRSN
 	if err := s.reactivate(ctx, account); err != nil {
-		return err
+		return "", "", err
 	}
 
 	if err := s.createSnapshotsForActiveEvents(ctx, account, guildID); err != nil {
@@ -207,7 +209,7 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	}
 
 	s.leaderboardService.RefreshLeaderboards(ctx, guildID)
-	return nil
+	return from, newRSN, nil
 }
 
 // TrackedAccounts returns the accounts linked to a Discord user.
