@@ -19,7 +19,7 @@ import (
 	"osrs-events/internal/pb"
 )
 
-// eventsLines describes the messages in #events by their first line.
+// eventsLines describes the messages in #weekly-boss-and-skill by their first line.
 func (b *devBot) eventsLines(t *testing.T) []string {
 	t.Helper()
 	var lines []string
@@ -41,7 +41,7 @@ func (b *devBot) eventsLines(t *testing.T) []string {
 func (b *devBot) wantEvents(t *testing.T, want ...string) {
 	t.Helper()
 	if diff := cmp.Diff(want, b.eventsLines(t)); diff != "" {
-		t.Errorf("#events (-want +got):\n%s", diff)
+		t.Errorf("#weekly-boss-and-skill (-want +got):\n%s", diff)
 	}
 }
 
@@ -108,8 +108,8 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 			"📚 **Mining** · 🥇 Bram · 🥈 Ada · 🥉 Cleo and Dirk",
 			"8 members reached a goal")
 		fresh := b.discord.weeklyPost(t)
-		wantContains(t, "new post", render(fresh), "🥇 Last week: **Ada** won Vorkath and **Bram** won Mining",
-			"🎯 Boss of the Week: Vorkath", "Picked by vote: Run it back, 3 of 4 votes", "🏆 Most points in Quarter 1")
+		wantContains(t, "new post", render(fresh), "🥇 Last week: **Ada** got the most Vorkath kills, **Bram** the most Mining XP",
+			"🎯 Boss of the Week: Vorkath", "Run it back, 3 of 4 votes", "🏆 Most points in Quarter 1")
 		t.Logf("after the week change:\n%s\n\n%s", render(finished), render(fresh))
 		restart()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
@@ -125,7 +125,7 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		// No written dates.
 		for _, message := range b.discord.messages(t, eventsName) {
 			if date := regexp.MustCompile(`20\d\d|January|December|<t:\d+(:[^R])?>`).FindString(render(message)); date != "" {
-				t.Errorf("%q in #events:\n%s", date, render(message))
+				t.Errorf("%q in #weekly-boss-and-skill:\n%s", date, render(message))
 			}
 		}
 	})
@@ -135,6 +135,9 @@ func render(m fakeMessage) string {
 	lines := []string{m.content}
 	for _, card := range m.embeds {
 		lines = append(lines, "", card.Title, card.Description)
+		if card.Footer != nil {
+			lines = append(lines, card.Footer.Text)
+		}
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
@@ -338,7 +341,7 @@ func TestDiscordTroubleNeverHoldsUpANewWeek(t *testing.T) {
 				time.Sleep(90 * time.Minute)
 				synctest.Wait()
 				if got := b.eventsLines(t); got[0] != "✅ Quarter 4, week 13" || got[len(got)-1] != "# Quarter 1, week 2 of 13" {
-					t.Errorf("#events after the trouble = %q", got)
+					t.Errorf("#weekly-boss-and-skill after the trouble = %q", got)
 				}
 			})
 		})
@@ -358,13 +361,13 @@ func TestSetupLoggingChannel(t *testing.T) {
 			}
 			return 0, ""
 		})
-		wantContains(t, "refused reply", choose(closed), "no access to <#"+closed+">", "stays as it was", "Missing Access")
+		wantContains(t, "refused reply", choose(closed), "❌ The bot has no access to <#"+closed+">, so nothing changed: ", "Missing Access")
 		if got := b.guild(t).LogChannelID; got != "logs" {
 			t.Errorf("log channel = %q, want the old one", got)
 		}
 
 		admins := b.discord.add("admins", "", discordgo.ChannelTypeGuildText)
-		wantContains(t, "reply", choose(admins.ID), "✅ Logging channel set to")
+		wantContains(t, "reply", choose(admins.ID), "✅ Admin messages go to <#"+admins.ID+"> now")
 		if got := b.guild(t).LogChannelID; got != admins.ID || len(admins.messages) != 1 {
 			t.Errorf("log channel = %q with %d messages, want %q with the test message", got, len(admins.messages), admins.ID)
 		}
@@ -374,7 +377,7 @@ func TestSetupLoggingChannel(t *testing.T) {
 func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	b, server := newServerBot(t)
 	server.onCreate = func(name string) {
-		if name != "submissions" {
+		if name != proofsName {
 			return
 		}
 		if err := b.guildService.UpdateLogChannel(t.Context(), "g1", "logs"); err != nil {
@@ -387,7 +390,8 @@ func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	}
 }
 
-// addProof posts a proof in #submissions and returns the submission.
+// addProof posts a proof in #pb-and-split-proofs, with the look of the version
+// before, and returns the submission.
 func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmission {
 	t.Helper()
 	return b.addProofOf(t, "user", created)
@@ -397,8 +401,8 @@ func (b *devBot) addProofOf(t *testing.T, user string, created time.Time) *datab
 	t.Helper()
 	d := b.discord
 	d.mu.Lock()
-	channel := d.channelNamed(submissionsName)
-	message := &fakeMessage{id: d.newID(), author: "bot", embeds: []*discordgo.MessageEmbed{{Title: "proof"}}, reactions: 2}
+	channel := d.channelNamed(proofsName)
+	message := &fakeMessage{id: d.newID(), author: "bot", embeds: []*discordgo.MessageEmbed{{Title: "PB Submission Review"}}, reactions: 2}
 	channel.messages = append(channel.messages, message)
 	d.mu.Unlock()
 	timeText, centis := "1:02.40", int64(6240)
@@ -423,13 +427,12 @@ func TestApprovedAndRejectedProofs(t *testing.T) {
 		b.review("g1", channelID, *approved.ProofMessageID, "owner", pb.ApproveEmoji)
 		time.Sleep(time.Minute)
 		b.pbBoard.stop()
-		messages := b.discord.messages(t, submissionsName)
+		messages := b.discord.messages(t, proofsName)
 		if len(messages) != 1 {
-			t.Fatalf("%d messages in #submissions, want only the approved proof", len(messages))
+			t.Fatalf("%d messages in #pb-and-split-proofs, want only the approved proof", len(messages))
 		}
-		got := messages[0]
-		if want := "✅ **Vorkath** · Zezima · 1:02.40 · [screenshot](<https://proofs.example/1.png>)"; got.content != want || len(got.embeds) != 0 || got.reactions != 0 {
-			t.Errorf("approved proof = %q with %d embeds and %d reactions, want only %q", got.content, len(got.embeds), got.reactions, want)
+		if got := messages[0]; got.waits() || got.content != "" || got.reactions != 0 || got.embeds[0].Description != "Zezima" || got.embeds[0].Image.URL != "https://proofs.example/1.png" {
+			t.Errorf("approved proof = %+v, want its last card with the screenshot", got)
 		}
 	})
 }
@@ -454,8 +457,8 @@ func TestWaitingProofsGiveOneReminderADay(t *testing.T) {
 			t.Fatalf("%d reminders in 73 hours, want one a day after the first: %q", len(got), got)
 		}
 		channelID := b.guild(t).PBProofsChannelID
-		wantContains(t, "reminder", got[0], "2 proofs wait for review",
-			"https://discord.com/channels/g1/"+channelID+"/"+*first.ProofMessageID, "https://discord.com/channels/g1/"+channelID+"/"+*second.ProofMessageID)
+		wantContains(t, "reminder", got[0], "📋 **2 proofs wait for an admin**\n"+
+			"- [Vorkath](https://discord.com/channels/g1/"+channelID+"/"+*first.ProofMessageID+")\n- [Vorkath](https://discord.com/channels/g1/"+channelID+"/"+*second.ProofMessageID+")")
 
 		for _, submission := range []*database.PBSubmission{first, second} {
 			if err := b.store.RejectPBSubmission(t.Context(), submission.ID, "owner", time.Now()); err != nil {

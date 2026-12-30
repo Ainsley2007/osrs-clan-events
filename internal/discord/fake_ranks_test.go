@@ -11,7 +11,9 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing/fstest"
 
@@ -204,6 +206,47 @@ func (d *fakeDiscord) user(id string) *discordgo.User {
 	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id)}
 }
 
+func (d *fakeDiscord) memberJSON(id string) map[string]any {
+	kind := d.people[id]
+	return map[string]any{
+		"user":  map[string]any{"id": id, "username": d.user(id).Username, "bot": kind == "bot"},
+		"roles": append([]string{}, d.members[id]...), "pending": kind == "pending",
+	}
+}
+
+// answerMembers returns a page of the list of members, by ID.
+func (d *fakeDiscord) answerMembers(query url.Values) (int, string) {
+	d.listed++
+	if d.noList {
+		return http.StatusForbidden, missingAccess
+	}
+	limit, err := strconv.Atoi(query.Get("limit"))
+	if err != nil || limit < 1 || limit > 1000 {
+		return http.StatusBadRequest, `{"message":"Invalid Form Body","code":50035}`
+	}
+	var ids []string
+	for id := range d.people {
+		if !d.gone[id] && (query.Get("after") == "0" || compareIDs(id, query.Get("after")) > 0) {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, compareIDs)
+	page := []map[string]any{}
+	for _, id := range ids[:min(limit, len(ids))] {
+		page = append(page, d.memberJSON(id))
+	}
+	return http.StatusOK, asJSON(page)
+}
+
+// join lets people come into the server; kind is "", "bot" or "pending".
+func (d *fakeDiscord) join(kind string, users ...string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, user := range users {
+		d.people[user] = kind
+	}
+}
+
 func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) {
 	user := parts[0]
 	if d.gone[user] || strings.HasPrefix(user, "test:") {
@@ -211,7 +254,7 @@ func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) 
 		return http.StatusNotFound, unknownMember
 	}
 	if len(parts) == 1 {
-		return http.StatusOK, asJSON(map[string]any{"user": d.user(user), "roles": append([]string{}, d.members[user]...)})
+		return http.StatusOK, asJSON(d.memberJSON(user))
 	}
 	role := d.role(parts[2])
 	if role == nil {
@@ -271,6 +314,9 @@ func (d *fakeDiscord) answerRoles(method string, parts []string, body []byte) (i
 	}
 	if sent.Hoist != nil {
 		role.Hoist = *sent.Hoist
+		if method == http.MethodPatch {
+			d.roleChanges = append(d.roleChanges, "group "+role.Name)
+		}
 	}
 	if sent.Mentionable != nil {
 		role.Mentionable = *sent.Mentionable

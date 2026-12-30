@@ -10,6 +10,7 @@ import (
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/proofstorage"
+	"osrs-events/internal/usererr"
 )
 
 func TestParsePBTimeStrict(t *testing.T) {
@@ -168,8 +169,8 @@ func TestSubmitPB_InvalidTimeReturnsCanonicalMessage(t *testing.T) {
 		ProofURL:     "https://example.com/proof.png",
 		TimeText:     &invalidTime,
 	})
-	if err == nil || err.Error() != pbTimeFormatUserMessage {
-		t.Errorf("SubmitPB(invalid time) error = %v, want %q", err, pbTimeFormatUserMessage)
+	if err == nil || !errors.Is(err, errUnclearTime) {
+		t.Errorf("SubmitPB(invalid time) error = %v, want %q", err, errUnclearTime)
 	}
 	if store.created {
 		t.Error("SubmitPB(invalid time) stored a submission, want none")
@@ -188,8 +189,8 @@ func TestSubmitPB_RequiresDeclaredTime(t *testing.T) {
 		CategorySlug: "inferno",
 		ProofURL:     "https://example.com/proof.png",
 	})
-	if err == nil || !strings.Contains(err.Error(), "time is required") {
-		t.Errorf("SubmitPB(no time) error = %v, want a \"time is required\" error", err)
+	if !errors.Is(err, errUnclearTime) {
+		t.Errorf("SubmitPB(no time) error = %v, want %q", err, errUnclearTime)
 	}
 	if store.created {
 		t.Error("SubmitPB(no time) stored a submission, want none")
@@ -217,7 +218,7 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 		ProofURL:      "https://example.com/proof.png",
 		TimeText:      &slower,
 	})
-	if !IsSubmissionNotImproving(err) {
+	if text, _ := usererr.Text(err); !IsSubmissionNotImproving(err) || text != "your PB is 01:00.00 already" {
 		t.Errorf("SubmitPB(slower time) error = %v, want ErrSubmissionNotImproving", err)
 	}
 	if store.created {
@@ -318,7 +319,7 @@ func (m *approvalMockStore) PBCategoryBySlug(context.Context, string) (*database
 	return &database.PBCategory{Slug: "inferno", DisplayName: "Inferno"}, nil
 }
 
-func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
+func TestHandleApproval_PersistsProofAndKeepsThePrevious(t *testing.T) {
 	timeText := "00:59.00"
 	timeCS := int64(5900)
 	store := &approvalMockStore{
@@ -353,8 +354,8 @@ func TestHandleApproval_PersistsProofAndSupersedesPrevious(t *testing.T) {
 	if result.Submission.ProofURL != "https://proof.example/42.png" {
 		t.Errorf("HandleApproval().Submission.ProofURL = %q, want the durable URL %q", result.Submission.ProofURL, "https://proof.example/42.png")
 	}
-	if len(proofStore.deleted) != 1 || proofStore.deleted[0] != "7" {
-		t.Errorf("HandleApproval() deleted proofs %v, want [7] (the superseded record)", proofStore.deleted)
+	if len(proofStore.deleted) != 0 {
+		t.Errorf("HandleApproval() deleted proofs %v, want none: the post of the older PB still shows its own", proofStore.deleted)
 	}
 }
 

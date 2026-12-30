@@ -15,6 +15,7 @@ import (
 const proofReminderInterval = 24 * time.Hour
 
 type proofReminderStore interface {
+	PBCategoryBySlug(ctx context.Context, slug string) (*database.PBCategory, error)
 	PendingPBSubmissions(ctx context.Context, guildID string) ([]*database.PBSubmission, error)
 	PendingSplits(ctx context.Context, guildID string) ([]*database.Split, error)
 }
@@ -70,7 +71,11 @@ func (r *proofReminder) waiting(ctx context.Context, guildID string) ([]waitingP
 	}
 	var waiting []waitingProof
 	for _, submission := range submissions {
-		waiting = append(waiting, waitingProof{submission.CategorySlug, *submission.ProofMessageID, submission.CreatedAt})
+		category, err := r.store.PBCategoryBySlug(ctx, submission.CategorySlug)
+		if err != nil {
+			return nil, fmt.Errorf("load the category %s: %w", submission.CategorySlug, err)
+		}
+		waiting = append(waiting, waitingProof{category.DisplayName, *submission.ProofMessageID, submission.CreatedAt})
 	}
 	for _, split := range splits {
 		waiting = append(waiting, waitingProof{splitTitle(split), split.ProofMessageID, split.CreatedAt})
@@ -83,9 +88,9 @@ func proofReminderText(guild *database.Guild, pending []waitingProof) string {
 	const maxLinks = 20
 	var text strings.Builder
 	if len(pending) == 1 {
-		text.WriteString("📋 **1 proof waits for review**\n")
+		text.WriteString("📋 **1 proof waits for an admin**\n")
 	} else {
-		fmt.Fprintf(&text, "📋 **%d proofs wait for review**\n", len(pending))
+		fmt.Fprintf(&text, "📋 **%d proofs wait for an admin**\n", len(pending))
 	}
 	for _, proof := range pending[:min(len(pending), maxLinks)] {
 		fmt.Fprintf(&text, "- [%s](%s)\n", truncateRunes(proof.title, 70),

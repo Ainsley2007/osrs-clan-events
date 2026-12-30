@@ -1,9 +1,9 @@
 package discord
 
 import (
+	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/go-cmp/cmp"
@@ -44,44 +44,50 @@ func TestEventDisplayName(t *testing.T) {
 	}
 }
 
-func TestFormatUnresolvedMissingAccounts(t *testing.T) {
-	got := formatUnresolvedMissingAccounts([]string{"Zed", "Abe", "Zed"})
-	if want := "**Unresolved Missing Accounts:** 2\n\nAbe, Zed"; got != want {
-		t.Errorf("formatUnresolvedMissingAccounts() = %q, want %q", got, want)
+func TestAccountList(t *testing.T) {
+	if got, want := accountList([]string{"Zed", "Abe", "Zed"}), "`Abe`, `Zed`"; got != want {
+		t.Errorf("accountList() = %q, want %q", got, want)
 	}
-
 	var many []string
 	for i := range 200 {
-		many = append(many, strings.Repeat(string(rune('a'+i%26)), 3)+string(rune('A'+i/26)))
+		many = append(many, fmt.Sprintf("Name %03d", i))
 	}
-	got = formatUnresolvedMissingAccounts(many)
-	if !strings.HasPrefix(got, "**Unresolved Missing Accounts:** 200\n\n") || !strings.HasSuffix(got, "...") {
-		t.Errorf("formatUnresolvedMissingAccounts(200 names) = %q, want a count of 200 and a truncated list", got)
-	}
-	if preview := strings.SplitN(got, "\n\n", 2)[1]; len(preview) != 903 {
-		t.Errorf("preview length = %d, want 900 characters plus \"...\"", len(preview))
+	got := accountList(many)
+	if !strings.HasPrefix(got, "`Name 000`, `Name 001`, ") || !strings.HasSuffix(got, "`...") || len(got) > 903 {
+		t.Errorf("accountList(200 names) = %q, want whole names in at most 903 bytes", got)
 	}
 }
 
 func TestRolloverCompleteEmbed(t *testing.T) {
 	embed := rolloverCompleteEmbed(
-		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 3, Payout: competition.WeekPayout{Members: 8}}},
-		[]scheduler.RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Zulrah", WeekNumber: 4,
-			PickedBy: database.PickedByRandom, PickNote: "no poll was posted"}},
-		[]string{"Renamed"},
+		[]scheduler.RolloverEvent{
+			{EventType: database.EventTypeBOTW, MetricName: "Hespori", Payout: competition.WeekPayout{Members: 8}},
+			{EventType: database.EventTypeSOTW, MetricName: "Fishing", Payout: competition.WeekPayout{Members: 9}},
+		},
+		[]scheduler.RolloverEvent{
+			{EventType: database.EventTypeBOTW, MetricName: "Zulrah", PickedBy: database.PickedByFavourite},
+			{EventType: database.EventTypeSOTW, MetricName: "Slayer", PickedBy: database.PickedByMystery},
+		},
+		[]string{"Zezima", "Durial"},
 	)
-	want := "**Completed Competitions:**\n- Boss of the Week: Vorkath (Week 3)\n  - Points: 8 members got points\n\n" +
-		"**New Competitions Started:**\n- Boss of the Week: Zulrah (Week 4)\n" +
-		"  - Picked by: 🎲 Random draw\n  - ⚠️ no poll was posted\n\n" +
-		"Competitions rolled over automatically." +
-		"\n\n**Unresolved Missing Accounts:** 1\n\nRenamed"
-	if diff := cmp.Diff(want, embed.Description); diff != "" {
-		t.Errorf("rolloverCompleteEmbed().Description mismatch (-want +got):\n%s", diff)
+	want := &discordgo.MessageEmbed{Title: "🔄 A new week started", Color: 0x00AA00, Description: `🎯 **Zulrah** · Crowd favourite
+📚 **Slayer** · Mystery pick
+
+**Last week**
+🎯 Hespori · 8 members got points
+📚 Fishing · 9 members got points
+
+⚠️ Not on the hiscores: ` + "`Durial`, `Zezima`"}
+	if diff := cmp.Diff(want, embed); diff != "" {
+		t.Errorf("card (-want +got):\n%s", diff)
 	}
 
-	embed = rolloverCompleteEmbed(nil, nil, nil)
-	if want := "Competitions rolled over automatically."; embed.Description != want {
-		t.Errorf("rolloverCompleteEmbed(nothing).Description = %q, want %q", embed.Description, want)
+	embed = rolloverCompleteEmbed(nil, []scheduler.RolloverEvent{
+		{EventType: database.EventTypeBOTW, MetricName: "Zulrah", PickedBy: database.PickedByRandom, PickNotes: []string{"No poll was posted"}},
+		{EventType: database.EventTypeSOTW, MetricName: "Slayer"},
+	}, nil)
+	if want := "🎯 **Zulrah** · Picked at random\n⚠️ No poll was posted\n📚 **Slayer**"; embed.Description != want {
+		t.Errorf("text = %q, want %q", embed.Description, want)
 	}
 }
 
@@ -153,27 +159,19 @@ func TestDerefString(t *testing.T) {
 }
 
 func TestBuildSubmissionProofEmbed(t *testing.T) {
-	created := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	timeText := "1:02.40"
 	sub := &database.PBSubmission{
-		ID: 9, DisplayName: "Zezima", LeaderboardDisplayName: "Zezima",
-		TimeText: &timeText, ProofURL: "https://cdn.example/9.png", CreatedAt: created,
+		ID: 9, DisplayName: "Zez_ima", LeaderboardDisplayName: "Zez_ima, *Bram*, `Cleo`",
+		TimeText: &timeText, ProofURL: "https://cdn.example/9.png",
 	}
-	embed := (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"})
-
-	for _, want := range []string{"**Category:** Inferno", "**Players:** Zezima", "**Time:** 1:02.40", "**Submission ID:** `9`", pb.ApproveEmoji, pb.RejectEmoji} {
-		if !strings.Contains(embed.Description, want) {
-			t.Errorf("description %q is missing %q", embed.Description, want)
-		}
+	want := &discordgo.MessageEmbed{Title: "⏳ Inferno · 1:02.40", Description: "Zez\\_ima, \\*Bram\\*, \\`Cleo\\`", Color: 0xF97316,
+		Image: &discordgo.MessageEmbedImage{URL: sub.ProofURL}, Footer: &discordgo.MessageEmbedFooter{Text: "Admins: ✅ approves, ❌ rejects"}}
+	if diff := cmp.Diff(want, (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"})); diff != "" {
+		t.Errorf("card (-want +got):\n%s", diff)
 	}
-	if embed.Image.URL != sub.ProofURL || embed.Timestamp != "2026-12-01T10:00:00Z" {
-		t.Errorf("embed = {Image: %q, Timestamp: %q}, want the proof URL and creation time", embed.Image.URL, embed.Timestamp)
-	}
-
 	sub.TimeText = nil
-	embed = (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"})
-	if !strings.Contains(embed.Description, "**Time:** Not provided") {
-		t.Errorf("description without a time = %q, want \"Not provided\"", embed.Description)
+	if got := (&pbBoard{}).buildSubmissionProofEmbed(sub, &database.PBCategory{DisplayName: "Inferno"}).Title; got != "⏳ Inferno" {
+		t.Errorf("title without a time = %q", got)
 	}
 }
 

@@ -370,24 +370,15 @@ const RoleRankUnknown = -1
 type MemberRank struct {
 	GuildID       string
 	DiscordUserID string
-	SignedUp      bool
 	Rank          int
 	ToldRank      int // the rank that the admins know of
-	RoleRank      int // the rank whose role the member has, 0 for none, or RoleRankUnknown
+	RoleRank      int // the rank whose role the member has, 0 before the first check, or RoleRankUnknown
 	// The post about a change that may be on Discord already; PostKey is empty
 	// if there is none.
 	PostKey       string
 	PostRank      int
 	PostChannelID string
 	PostAfter     string // the ID of the post is higher than this
-}
-
-// WantedRoleRank is what RoleRank should be.
-func (m *MemberRank) WantedRoleRank() int {
-	if m.SignedUp {
-		return m.Rank
-	}
-	return 0
 }
 
 // GuildQuarter is a quarter in a guild.

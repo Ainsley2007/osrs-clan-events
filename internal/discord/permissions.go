@@ -37,7 +37,12 @@ func hasAdminPermission(s *discordgo.Session, guildID, userID string) bool {
 	return false
 }
 
+// requireGuildActor returns who used a command in a server.
 func requireGuildActor(s *discordgo.Session, i *discordgo.InteractionCreate) (*discordgo.User, bool) {
+	if i.GuildID == "" {
+		respondError(s, i.Interaction, errNotInServer)
+		return nil, false
+	}
 	actor, ok := interactionActor(i)
 	if !ok {
 		respondError(s, i.Interaction, errors.New("could not resolve command user"))
@@ -52,7 +57,7 @@ func requireAdmin(s *discordgo.Session, i *discordgo.InteractionCreate) (*discor
 		return nil, false
 	}
 	if !hasAdminPermission(s, i.GuildID, actor.ID) {
-		respondError(s, i.Interaction, errors.New("you must be an administrator to use this command"))
+		respondError(s, i.Interaction, errAdminsOnly)
 		return nil, false
 	}
 	return actor, true

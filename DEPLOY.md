@@ -22,7 +22,7 @@ Open a pull request from `develop` to `main` and merge it with **Create a merge 
 
 The clan bot pays no points until `POINTS_START` is set. Choose the first week that pays, add the date of its Sunday to `~/osrs-events/.env`, for example `POINTS_START=2027-02-07`, and [recreate the container](#2-create-app-directory-and-put-configsecrets-there). The boards then show the day.
 
-The bot makes ten rank roles and gives them to everyone who signed up. In the server settings under **Roles**, the bot needs Manage Roles, and its own role must be above the ten. If that is not so, the log channel says it. The first time it also says how many members got a rank; there is no post per member.
+The bot makes ten rank roles and gives everybody in the server one of them, also people without an account. For that, turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. Do this once for each application: the clan bot and the dev bot. The bot tries again about every 10 minutes, so it needs no restart. While it is off, only members with an account get a role, and the log channel says so. In the server settings under **Roles**, the bot needs Manage Roles, and its own role must be above the ten. If that is not so, the log channel says it. The first time it also says how many members got a rank; there is no post per member. In a big server that first time takes some minutes, and the rest of the bot goes on meanwhile.
 
 After an urgent fix that went straight to `main`, merge `main` back into `develop`. Otherwise the dev bot misses the fix.
 
@@ -148,7 +148,7 @@ It reads the same bosses, skills and goals from Firebase as the clan bot. A chan
 
 ### One-time setup
 
-1. In the [Discord developer portal](https://discord.com/developers/applications), create a second application with a bot and copy its token. Invite it to your private server, and only there, with this link. Fill in the application ID from the portal:
+1. In the [Discord developer portal](https://discord.com/developers/applications), create a second application with a bot and copy its token. On the page **Bot**, also turn on **Server Members Intent**. Invite it to your private server, and only there, with this link. Fill in the application ID from the portal:
 
    ```
    https://discord.com/oauth2/authorize?client_id=<application id>&scope=bot%20applications.commands&permissions=562950221982800

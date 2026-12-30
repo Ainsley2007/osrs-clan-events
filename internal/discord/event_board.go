@@ -167,7 +167,7 @@ func (b *eventBoard) finishPost(ctx context.Context, post *database.WeeklyPost, 
 	if err != nil {
 		return err
 	}
-	err = b.api.edit(ctx, post.ChannelID, post.MessageID, "", []*discordgo.MessageEmbed{card})
+	err = b.api.edit(ctx, post.ChannelID, post.MessageID, "", []*discordgo.MessageEmbed{card}, nil)
 	if err != nil && !isGoneErr(err) {
 		return fmt.Errorf("finish the post of last week: %w", err)
 	}
@@ -182,7 +182,7 @@ func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts 
 	}
 	if i := slices.IndexFunc(posts, func(p *database.WeeklyPost) bool { return p.WeekStart.Equal(week.Start) }); i >= 0 {
 		post := posts[i]
-		err := b.api.edit(ctx, post.ChannelID, post.MessageID, content, cards)
+		err := b.api.edit(ctx, post.ChannelID, post.MessageID, content, cards, weeklyPostButtons())
 		if err == nil && post.Finished {
 			post.Finished = false
 			return b.savePost(ctx, post)
@@ -198,7 +198,7 @@ func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts 
 		return err
 	}
 	if messageID == "" {
-		message, err := b.api.send(ctx, guild.EventsChannelID, &discordgo.MessageSend{Content: content, Embeds: cards})
+		message, err := b.api.send(ctx, guild.EventsChannelID, &discordgo.MessageSend{Content: content, Embeds: cards, Components: weeklyPostButtons()})
 		if err != nil {
 			return err
 		}
@@ -310,7 +310,11 @@ func countdown(t time.Time) string {
 // lastWeekLine names the winners of the week before, or returns "" if there
 // are none.
 func (b *eventBoard) lastWeekLine(ctx context.Context, previous boardWeek) (string, error) {
-	var parts []string
+	type win struct {
+		winners, most string
+		shared        bool
+	}
+	var wins []win
 	for _, event := range previous.events {
 		result, err := b.points.WeekResult(ctx, event)
 		if err != nil {
@@ -322,14 +326,26 @@ func (b *eventBoard) lastWeekLine(ctx context.Context, previous boardWeek) (stri
 				names = append(names, "**"+memberLabel(member.DiscordUserID)+"**")
 			}
 		}
-		if len(names) > 0 {
-			parts = append(parts, joinNames(names)+" won "+event.MetricJSONID)
+		if len(names) == 0 {
+			continue
 		}
+		unit := "kills"
+		if event.Type == database.EventTypeSOTW {
+			unit = "XP"
+		}
+		wins = append(wins, win{joinNames(names), "the most " + event.MetricJSONID + " " + unit, len(names) > 1})
 	}
-	if len(parts) == 0 {
+	if len(wins) == 0 {
 		return "", nil
 	}
-	return "🥇 Last week: " + strings.Join(parts, " and "), nil
+	line := "🥇 Last week: " + wins[0].winners + " got " + wins[0].most
+	if len(wins) == 1 {
+		return line, nil
+	}
+	if wins[0].winners == wins[1].winners && !wins[0].shared {
+		return line + " and " + wins[1].most, nil
+	}
+	return line + ", " + wins[1].winners + " " + wins[1].most, nil
 }
 
 const (
@@ -348,27 +364,24 @@ func (b *eventBoard) eventCard(ctx context.Context, event *database.Event) (*dis
 		return nil, err
 	}
 
-	var text strings.Builder
-	fmt.Fprintf(&text, "**Goal: %s**", formatGain(event.Type, result.Minimum))
+	goal := "**Goal: " + formatGain(event.Type, result.Minimum) + "**"
 	switch result.Status {
 	case competition.WeekPays:
-		fmt.Fprintf(&text, " for %s points. The top 3 earn extra.", formatNumber(int64(result.MinimumPoints)))
+		goal += " for " + pointsText(result.MinimumPoints) + "\nTop 3 extra: " + prizeList(result.Top3Points)
 	case competition.WeekAlreadyPaid:
-		text.WriteString(". The points of this week are already paid.")
+		goal += "\nThe points of this week are paid already"
 	}
-	text.WriteString("\n")
+	blocks := []string{goal}
 	if len(result.Reached) == 0 {
-		text.WriteString("Nobody reached the goal yet.\n")
-	}
-	for _, member := range result.Reached[:min(len(result.Reached), maxListed)] {
-		fmt.Fprintf(&text, "%s **%s** · %s", placeEmoji(member.Place), memberLabel(member.DiscordUserID), formatGain(event.Type, member.Gain))
-		if result.Status == competition.WeekPays {
-			fmt.Fprintf(&text, " · +%s points", formatNumber(int64(member.Points())))
-		}
-		text.WriteString("\n")
-	}
-	if more := len(result.Reached) - maxListed; more > 0 {
-		fmt.Fprintf(&text, "and %d more\n", more)
+		blocks = append(blocks, "Nobody reached the goal yet")
+	} else {
+		blocks = append(blocks, listTop(result.Reached, func(m competition.WeekStanding) string {
+			line := fmt.Sprintf("%s **%s** · %s", placeEmoji(m.Place), memberLabel(m.DiscordUserID), formatGain(event.Type, m.Gain))
+			if result.Status == competition.WeekPays {
+				line += " · " + pointsWon(m.Points())
+			}
+			return line
+		}))
 	}
 	if len(result.OnTheWay) > 0 {
 		var parts []string
@@ -376,16 +389,18 @@ func (b *eventBoard) eventCard(ctx context.Context, event *database.Event) (*dis
 			parts = append(parts, memberLabel(member.DiscordUserID)+" "+formatGain(event.Type, member.Gain))
 		}
 		if more := len(result.OnTheWay) - maxOnTheWay; more > 0 {
-			parts = append(parts, fmt.Sprintf("and %d more", more))
+			parts = append(parts, fmt.Sprintf("%d more", more))
 		}
-		text.WriteString("**On the way**\n" + strings.Join(parts, " · ") + "\n")
+		blocks = append(blocks, "**On the way**\n"+strings.Join(parts, " · "))
 	}
-	text.WriteString(picked)
 
 	card := &discordgo.MessageEmbed{
 		Title:       truncateRunes("🎯 Boss of the Week: "+buildBossDisplayName(event), 256),
-		Description: strings.TrimSpace(text.String()),
+		Description: strings.Join(blocks, "\n\n"),
 		Color:       0x00FF00,
+	}
+	if picked != "" {
+		card.Footer = &discordgo.MessageEmbedFooter{Text: picked}
 	}
 	if event.Type == database.EventTypeSOTW {
 		card.Title, card.Color = "📚 Skill of the Week: "+event.MetricJSONID, 0x0099FF
@@ -396,17 +411,34 @@ func (b *eventBoard) eventCard(ctx context.Context, event *database.Event) (*dis
 	return card, nil
 }
 
+// listTop writes a line for each of the first members, and how many follow.
+func listTop[M any](members []M, line func(M) string) string {
+	var lines []string
+	for _, member := range members[:min(len(members), maxListed)] {
+		lines = append(lines, line(member))
+	}
+	if more := len(members) - maxListed; more > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// prizeList writes "3,000 / 2,000 / 1,000".
+func prizeList(prizes [3]int) string {
+	var parts []string
+	for _, prize := range prizes {
+		parts = append(parts, formatNumber(int64(prize)))
+	}
+	return strings.Join(parts, " / ")
+}
+
 // pickedLine tells who or what picked the event, or returns "" if that is not
 // known.
 func (b *eventBoard) pickedLine(ctx context.Context, event *database.Event) (string, error) {
 	switch event.PickedBy {
-	case database.PickedByAdmin:
-		return "Picked by an admin", nil
-	case database.PickedByRandom:
-		return "Picked by a random draw", nil
 	case database.PickedByFavourite, database.PickedByRepeat, database.PickedByMystery:
 	default:
-		return "", nil
+		return pickedByLabel(event.PickedBy), nil
 	}
 	polls, err := b.store.MetricPolls(ctx, event.GuildID, event.Type)
 	if err != nil {
@@ -422,13 +454,9 @@ func (b *eventBoard) pickedLine(ctx context.Context, event *database.Event) (str
 
 // pickedByVote describes the result of the poll, which is nil if it is not known.
 func pickedByVote(pickedBy database.PickedBy, p *database.MetricPoll) string {
-	option := map[database.PickedBy]string{
-		database.PickedByFavourite: "Crowd favourite",
-		database.PickedByRepeat:    "Run it back",
-		database.PickedByMystery:   "Mystery pick",
-	}[pickedBy]
+	option := pickedByLabel(pickedBy)
 	if p == nil {
-		return "Picked by vote: " + option
+		return option
 	}
 	votes := map[database.PickedBy]int{
 		database.PickedByFavourite: p.FavouriteVotes,
@@ -442,7 +470,7 @@ func pickedByVote(pickedBy database.PickedBy, p *database.MetricPoll) string {
 	case pickedBy == database.PickedByMystery && votes <= max(p.FavouriteVotes, p.RepeatVotes):
 		return "Mystery pick, because the vote was a tie"
 	}
-	return fmt.Sprintf("Picked by vote: %s, %d of %d votes", option, votes, total)
+	return fmt.Sprintf("%s, %d of %d votes", option, votes, total)
 }
 
 func (b *eventBoard) quarterCard(ctx context.Context, guildID string, quarter competition.Quarter) (*discordgo.MessageEmbed, error) {
@@ -450,27 +478,17 @@ func (b *eventBoard) quarterCard(ctx context.Context, guildID string, quarter co
 	if err != nil {
 		return nil, err
 	}
-	var prizes []string
-	for _, prize := range competition.QuarterPrizes() {
-		prizes = append(prizes, formatNumber(int64(prize)))
+	list := "Nobody has points yet"
+	if len(standings) > 0 {
+		list = listTop(standings, func(m competition.QuarterStanding) string {
+			return fmt.Sprintf("%s **%s** · %s", placeEmoji(m.Place), memberLabel(m.DiscordUserID), pointsText(m.Points))
+		})
 	}
-	var text strings.Builder
-	fmt.Fprintf(&text, "Every point you earn this quarter counts. At the end, the top 3 win **%s** extra points.\n", strings.Join(prizes, " / "))
-	if len(standings) == 0 {
-		text.WriteString("Nobody has points in this quarter yet.\n")
-	}
-	for _, member := range standings[:min(len(standings), maxListed)] {
-		fmt.Fprintf(&text, "%s **%s** · %s points\n", placeEmoji(member.Place), memberLabel(member.DiscordUserID), formatNumber(int64(member.Points)))
-	}
-	if more := len(standings) - maxListed; more > 0 {
-		fmt.Fprintf(&text, "and %d more\n", more)
-	}
-	text.WriteString("More points: a PB in the clan top 3 with `/submit-pb`, or a drop split with `/submit-split`\n")
-	text.WriteString("Your own rank and total: `/rank` · New here? Join with `/add`")
 	return &discordgo.MessageEmbed{
-		Title:       fmt.Sprintf("🏆 Most points in Quarter %d", quarter.Number),
-		Description: text.String(),
-		Color:       0xFFD700,
+		Title: fmt.Sprintf("🏆 Most points in Quarter %d", quarter.Number),
+		Description: "The top 3 at the end win **" + prizeList(competition.QuarterPrizes()) + "** extra points\n\n" +
+			list + "\n\nMore points: a top 3 PB (`/submit-pb`) or a drop split (`/submit-split`)",
+		Color: 0xFFD700,
 	}, nil
 }
 
@@ -585,20 +603,20 @@ func buildBossDisplayName(event *database.Event) string {
 	return strings.Join(bossesToTrack, " + ")
 }
 
-// formatPickedBy tells how a week's boss or skill was chosen, or returns ""
-// for PickedByUnknown.
-func formatPickedBy(pickedBy database.PickedBy, metricName string) string {
+// pickedByLabel tells how a week's boss or skill was chosen, or returns "" if
+// that is not known.
+func pickedByLabel(pickedBy database.PickedBy) string {
 	switch pickedBy {
 	case database.PickedByAdmin:
-		return "👑 An admin"
+		return "Picked by an admin"
 	case database.PickedByFavourite:
-		return "🗳️ Vote - Crowd favourite"
+		return "Crowd favourite"
 	case database.PickedByRepeat:
-		return "🗳️ Vote - Run it back"
+		return "Run it back"
 	case database.PickedByMystery:
-		return fmt.Sprintf("🗳️ Vote - Mystery pick, which was **%s**!", metricName)
+		return "Mystery pick"
 	case database.PickedByRandom:
-		return "🎲 Random draw"
+		return "Picked at random"
 	}
 	return ""
 }

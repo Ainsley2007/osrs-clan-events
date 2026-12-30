@@ -31,14 +31,19 @@ type fakeDiscord struct {
 	colors   []int          // of the embeds in adminLog
 	dms      int
 
-	roles       []*discordgo.Role   // without @everyone
-	names       map[string]string   // display names by user ID; without one it is the ID
-	members     map[string][]string // role IDs; someone who is not in it has none
-	gone        map[string]bool     // users who are not in the server
-	roleIcons   map[string]string   // data URI by role ID
-	hasIcons    bool                // the server has ROLE_ICONS
-	cards       []fakeReplyData     // the answers to commands and buttons
-	roleChanges []string            // "+role user", "-role user" and what was done to a role itself
+	roles       []*discordgo.Role         // without @everyone
+	names       map[string]string         // display names by user ID; without one it is the ID
+	members     map[string][]string       // role IDs; someone who is not in it has none
+	gone        map[string]bool           // users who are not in the server
+	people      map[string]string         // who is in the list of members: "", "bot" or "pending"
+	noList      bool                      // Server Members Intent is off
+	listed      int                       // requests for the list of members
+	roleIcons   map[string]string         // data URI by role ID
+	hasIcons    bool                      // the server has ROLE_ICONS
+	cards       []fakeReplyData           // the answers to commands and buttons
+	windows     []string                  // the answers that open a window
+	answers     []*discordgo.MessageEmbed // the cards in answers that came later
+	roleChanges []string                  // "+role user", "-role user" and what was done to a role itself
 
 	// gateway is what the bot knows from the gateway. It hears about new channels,
 	// but not in time about those that it moves or deletes itself.
@@ -67,8 +72,9 @@ type fakeMessage struct {
 	resultOf   string // ID of the poll that this message is about
 	reactions  int    // of the bot
 	party      bool   // a member put a 🎉 on it
-	button     string // custom ID
-	label      string // of the button
+	button     string // custom ID of the first one
+	label      string // of that button
+	buttons    []string
 	nonce      string
 	file       []byte
 }
@@ -93,7 +99,7 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, members: map[string][]string{}, gone: map[string]bool{}, roleIcons: map[string]string{}}
+	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, members: map[string][]string{}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }
@@ -196,6 +202,14 @@ func fakeReply(r *http.Request, status int, body string, header map[string]strin
 	return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: h, Body: io.NopCloser(strings.NewReader(body)), Request: r}
 }
 
+type sentRow struct {
+	Components []struct {
+		CustomID string `json:"custom_id"`
+		Label    string
+		Style    discordgo.ButtonStyle
+	}
+}
+
 type sentToDiscord struct {
 	Name, Content string
 	ParentID      string `json:"parent_id"`
@@ -204,15 +218,10 @@ type sentToDiscord struct {
 	Poll          *discordgo.Poll
 	Embeds        []*discordgo.MessageEmbed
 	Data          fakeReplyData
-	Components    []struct {
-		Components []struct {
-			CustomID string `json:"custom_id"`
-			Label    string
-		}
-	}
-	Nonce        string
-	EnforceNonce bool `json:"enforce_nonce"`
-	file         []byte
+	Components    *[]sentRow
+	Nonce         string
+	EnforceNonce  bool `json:"enforce_nonce"`
+	file          []byte
 }
 
 func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, string) {
@@ -237,6 +246,10 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	d.announceResults()
 	switch parts[0] {
 	case "interactions":
+		if discordgo.InteractionResponseType(sent.Type) == discordgo.InteractionResponseModal {
+			d.windows = append(d.windows, string(body))
+			return http.StatusNoContent, ""
+		}
 		if messageID, ok := strings.CutPrefix(parts[1], "click-"); ok && sent.Data.Embeds == nil && sent.Data.Flags == 0 {
 			d.updateClicked(messageID, body)
 			return http.StatusNoContent, ""
@@ -245,7 +258,12 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 		d.cards = append(d.cards, sent.Data)
 		return http.StatusOK, `{}`
 	case "webhooks":
-		d.replies = append(d.replies, sent.Content)
+		reply := sent.Content
+		for _, card := range sent.Embeds {
+			reply += card.Title + "\n" + card.Description
+			d.answers = append(d.answers, card)
+		}
+		d.replies = append(d.replies, reply)
 		return http.StatusOK, `{}`
 	}
 	if d.fail != nil {
@@ -270,6 +288,8 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 		return http.StatusOK, fmt.Sprintf(`{"id":%q}`, parts[1])
 	case path == "/guilds/g1":
 		return http.StatusOK, d.guildJSON()
+	case path == "/guilds/g1/members":
+		return d.answerMembers(r.URL.Query())
 	case strings.HasPrefix(path, "/guilds/g1/members/"):
 		return d.answerMember(r.Method, parts[3:])
 	case strings.HasPrefix(path, "/guilds/g1/roles"):
@@ -344,10 +364,7 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 			return http.StatusOK, asJSON(channel.messages[i].json())
 		}
 		message := &fakeMessage{id: d.newID(), author: "bot", content: sent.Content, embeds: sent.Embeds, nonce: sent.Nonce, file: sent.file}
-		if len(sent.Components) > 0 {
-			button := sent.Components[0].Components[0]
-			message.button, message.label = button.CustomID, button.Label
-		}
+		message.setButtons(sent.Components)
 		if sent.Poll != nil {
 			message.poll = &fakePoll{channelID: id, question: sent.Poll.Question.Text, endsAt: time.Now().Add(time.Duration(sent.Poll.Duration) * time.Hour)}
 			for _, answer := range sent.Poll.Answers {
@@ -388,8 +405,23 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 		return http.StatusNoContent, ""
 	case r.Method == http.MethodPatch:
 		message.content, message.embeds = sent.Content, sent.Embeds
+		message.setButtons(sent.Components)
 	}
 	return http.StatusOK, asJSON(message.json())
+}
+
+// setButtons changes nothing without rows, as Discord does.
+func (m *fakeMessage) setButtons(rows *[]sentRow) {
+	if rows == nil {
+		return
+	}
+	m.button, m.buttons = "", nil
+	for _, row := range *rows {
+		for _, button := range row.Components {
+			m.buttons = append(m.buttons, fmt.Sprintf("%s (%s, style %d)", button.Label, button.CustomID, button.Style))
+		}
+		m.button, m.label = row.Components[0].CustomID, row.Components[0].Label
+	}
 }
 
 func (d *fakeDiscord) delete(channelID string) {
@@ -470,7 +502,7 @@ func (d *fakeDiscord) messages(t *testing.T, channelName string) []fakeMessage {
 	return out
 }
 
-// weeklyPost returns the last message in #events that is not about a poll.
+// weeklyPost returns the last message in #weekly-boss-and-skill that is not about a poll.
 func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 	t.Helper()
 	for _, message := range slices.Backward(d.messages(t, eventsName)) {
@@ -478,7 +510,7 @@ func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 			return message
 		}
 	}
-	t.Fatal("no weekly post in #events")
+	t.Fatal("no weekly post in #weekly-boss-and-skill")
 	return fakeMessage{}
 }
 

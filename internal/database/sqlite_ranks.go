@@ -99,8 +99,7 @@ func payAndRank(ctx context.Context, tx *sql.Tx, p *PointPayout, rankOf func(poi
 }
 
 const memberRankQuery = `
-	SELECT r.guild_id, r.discord_user_id, p.discord_user_id IS NOT NULL AS signed_up,
-		r.rank, r.told_rank, r.role_rank, r.post_key, r.post_rank, r.post_channel_id, r.post_after
+	SELECT r.guild_id, r.discord_user_id, r.rank, r.told_rank, r.role_rank, r.post_key, r.post_rank, r.post_channel_id, r.post_after
 	FROM member_ranks r
 	LEFT JOIN participants p ON p.guild_id = r.guild_id AND p.discord_user_id = r.discord_user_id
 	WHERE r.guild_id = ? `
@@ -114,7 +113,7 @@ func (s *SQLiteStore) memberRanks(ctx context.Context, where string, args ...any
 	var members []*MemberRank
 	for rows.Next() {
 		var m MemberRank
-		if err := rows.Scan(&m.GuildID, &m.DiscordUserID, &m.SignedUp, &m.Rank, &m.ToldRank, &m.RoleRank,
+		if err := rows.Scan(&m.GuildID, &m.DiscordUserID, &m.Rank, &m.ToldRank, &m.RoleRank,
 			&m.PostKey, &m.PostRank, &m.PostChannelID, &m.PostAfter); err != nil {
 			return nil, err
 		}
@@ -138,13 +137,13 @@ func (s *SQLiteStore) MemberRank(ctx context.Context, guildID, discordUserID str
 
 // MemberRanks returns the ranks of the participants of a guild.
 func (s *SQLiteStore) MemberRanks(ctx context.Context, guildID string) ([]*MemberRank, error) {
-	return s.memberRanks(ctx, `AND signed_up`, guildID)
+	return s.memberRanks(ctx, `AND p.discord_user_id IS NOT NULL`, guildID)
 }
 
 // MembersWithOtherRole returns the members, also former participants, who do
 // not have the role of their rank as far as the bot knows.
 func (s *SQLiteStore) MembersWithOtherRole(ctx context.Context, guildID string) ([]*MemberRank, error) {
-	return s.memberRanks(ctx, `AND r.role_rank != CASE WHEN signed_up THEN r.rank ELSE 0 END`, guildID)
+	return s.memberRanks(ctx, `AND r.role_rank != r.rank`, guildID)
 }
 
 // SetRoleRank stores which role a member has. It does nothing if the member was
@@ -157,7 +156,7 @@ func (s *SQLiteStore) SetRoleRank(ctx context.Context, guildID, discordUserID st
 // UntoldMemberRanks returns the participants of a guild with a rank that the
 // admins do not know of, or with a post that may be on Discord already.
 func (s *SQLiteStore) UntoldMemberRanks(ctx context.Context, guildID string) ([]*MemberRank, error) {
-	return s.memberRanks(ctx, `AND signed_up AND (r.rank != r.told_rank OR r.post_key != '')`, guildID)
+	return s.memberRanks(ctx, `AND p.discord_user_id IS NOT NULL AND (r.rank != r.told_rank OR r.post_key != '')`, guildID)
 }
 
 // BeginRankPost stores the Post fields of m before the post is sent. It returns

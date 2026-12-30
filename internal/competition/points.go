@@ -95,8 +95,9 @@ const (
 // WeekResult is how the members do in an event.
 type WeekResult struct {
 	Status        WeekStatus
-	Minimum       int64 // kills or XP
-	MinimumPoints int   // for reaching the minimum; 0 if the event does not pay
+	Minimum       int64  // kills or XP
+	MinimumPoints int    // for reaching the minimum; 0 if the event does not pay
+	Top3Points    [3]int // on top of that; 0 if the event does not pay
 	Reached       []WeekStanding
 	OnTheWay      []WeekStanding // gained something but not the minimum, closest first
 }
@@ -146,7 +147,7 @@ func (s *PointsService) WeekResult(ctx context.Context, event *database.Event) (
 	}
 	result.Reached, result.OnTheWay = rankWeek(result.Minimum, snapshots)
 	if result.Status == WeekPays {
-		result.MinimumPoints = prize.minimum
+		result.MinimumPoints, result.Top3Points = prize.minimum, prize.top3
 		for i := range result.Reached {
 			result.Reached[i].minimum = prize.minimum
 			result.Reached[i].top3 = top3Points(prize.top3, result.Reached[i].Place)

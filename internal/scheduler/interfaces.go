@@ -66,7 +66,7 @@ type Publisher interface {
 type Ranks interface {
 	// Settle gives every member the rank of their points, without Discord.
 	Settle(ctx context.Context) error
-	// CheckAll makes the next Publish compare all members of a guild with Discord.
+	// CheckAll makes the next Publish compare everybody in a guild with Discord.
 	CheckAll(guildID string)
 	// Due receives when a rank changed that Publish must show right away.
 	Due() <-chan struct{}

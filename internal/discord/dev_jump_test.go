@@ -122,6 +122,7 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 			t.Fatalf("SaveAccount: %v", err)
 		}
 		b := &devBot{store: store, discord: newFakeDiscord(), hiscores: &fakeHiscores{}, clock: filepath.Join(dir, "dev-clock.txt")}
+		b.discord.join("", "user")
 		b.start(t)
 		defer func() { b.stop() }()
 		test(t, b)
@@ -264,7 +265,7 @@ func wantContains(t *testing.T, what, got string, wants ...string) {
 
 func TestDevJumpPlaysAWholeRound(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
+		wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
 		first := map[database.EventType]string{
 			database.EventTypeBOTW: b.event(t, database.EventTypeBOTW).MetricJSONID,
 			database.EventTypeSOTW: b.event(t, database.EventTypeSOTW).MetricJSONID,
@@ -299,7 +300,7 @@ func TestDevJumpPlaysAWholeRound(t *testing.T) {
 
 		log := strings.Join(b.discord.adminLog, "\n")
 		wantContains(t, "log channel", log, "<@owner> moved the bot's clock to **Friday 1 January 2027 00:00 UTC**",
-			"<@owner> moved the bot's clock to **Sunday 3 January 2027 00:00 UTC**", "Weekly Rollover Complete")
+			"<@owner> moved the bot's clock to **Sunday 3 January 2027 00:00 UTC**", "🔄 A new week started")
 	})
 }
 
@@ -377,7 +378,7 @@ func TestDevJumpIsAdminOnly(t *testing.T) {
 		if perms := b.handlers["dev-jump"].Definition.DefaultMemberPermissions; perms == nil || *perms != discordgo.PermissionAdministrator {
 			t.Error("/dev-jump is not limited to administrators")
 		}
-		wantContains(t, "reply", b.jump("user", "friday"), "you must be an administrator")
+		wantContains(t, "reply", b.jump("user", "friday"), "❌ Only admins can do that")
 		if !clock.Now().Equal(time.Now()) {
 			t.Error("the clock jumped for a member who is not an admin")
 		}

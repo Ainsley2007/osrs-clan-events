@@ -93,7 +93,7 @@ const (
 func (s *R2Store) PersistFromURL(ctx context.Context, name, sourceURL string) (string, error) {
 	data, contentType, err := s.download(ctx, sourceURL)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrUnavailableProof, err)
+		return "", fmt.Errorf("%w: %w", ErrUnavailableProof, err)
 	}
 
 	key := name + extensionFromResponse(sourceURL, contentType)
@@ -208,7 +208,7 @@ func (s *R2Store) download(ctx context.Context, sourceURL string) ([]byte, strin
 		return nil, "", fmt.Errorf("read proof body: %w", err)
 	}
 	if len(data) > maxProofBytes {
-		return nil, "", fmt.Errorf("download proof: file too large")
+		return nil, "", ErrTooBig
 	}
 
 	contentType := resp.Header.Get("Content-Type")

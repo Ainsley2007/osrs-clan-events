@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
+	"time"
 
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/splits"
+	"osrs-events/internal/usererr"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -18,18 +19,18 @@ func (b *Bot) submitSplitCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:        "submit-split",
-			Description: "Send in a drop that you shared with clan members, for points",
+			Description: "Send in a drop that you split with clan members",
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:        discordgo.ApplicationCommandOptionString,
 					Name:        "value",
-					Description: "Total value of the drop, like 45m or 1.2b",
+					Description: "The total value of the drop, like 45m or 1.2b",
 					Required:    true,
 				},
 				{
 					Type:        discordgo.ApplicationCommandOptionAttachment,
 					Name:        "attachment",
-					Description: "Screenshot that shows the drop and who you shared it with",
+					Description: "Screenshot that shows the drop and the split",
 					Required:    true,
 				},
 				{
@@ -45,34 +46,42 @@ func (b *Bot) submitSplitCommand() Command {
 
 func (b *Bot) handleSubmitSplit(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if i.GuildID == "" {
-		respondError(s, i.Interaction, errors.New("this command can only be used in a server"))
+		respondError(s, i.Interaction, errNotInServer)
 		return
 	}
-	if err := respondDeferred(s, i.Interaction, "⏳ Sending in your split..."); err != nil {
+	if err := respondDeferred(s, i.Interaction); err != nil {
 		log.Printf("Failed to defer submit-split interaction: %v", err)
 		return
 	}
 	b.wg.Go(func() {
 		ctx, cancel := cmdContext()
 		defer cancel()
-		answer, err := b.submitSplit(ctx, i)
+		split, err := b.submitSplit(ctx, i)
 		switch {
 		case errors.Is(err, splits.ErrPointsNotStarted):
-			editDeferredContent(s, i.Interaction, "Splits pay points, and those have not started yet. "+pointsStartLine(b.pointsService.Start())+".")
+			editDeferredError(s, i.Interaction, "Not sent in", splitsBeforeStart(b.pointsService.Start()))
 		case errors.Is(err, splits.ErrNotSignedUp):
 			editDeferredContent(s, i.Interaction, "You are not signed up yet. Join with `/add`.")
 		case err != nil:
-			editDeferredFailure(s, i.Interaction, "Not sent in", err)
+			editDeferredError(s, i.Interaction, "Not sent in", err)
 		default:
-			editDeferredContent(s, i.Interaction, answer)
+			editDeferredCard(s, i.Interaction, sentInCard("Your split waits for an admin", splitAnswer(split)))
 		}
 	})
 }
 
-func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (answer string, err error) {
+func splitsBeforeStart(start time.Time) error {
+	when := "have not started yet"
+	if !start.IsZero() {
+		when = "start " + countdown(start)
+	}
+	return usererr.New("splits give points, and those %s", when)
+}
+
+func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (*database.Split, error) {
 	senderID, senderName := interactionUserAndDisplayName(i)
 	if err := b.splitService.CheckSender(ctx, i.GuildID, senderID); err != nil {
-		return "", err
+		return nil, err
 	}
 	data := i.ApplicationCommandData()
 	text := func(option string) string {
@@ -83,14 +92,11 @@ func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (
 	}
 	value, err := splits.ParseValue(text("value"))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	screenshot, err := getAttachmentOptionValue(data, data.GetOption("attachment"))
+	screenshot, err := screenshotOf(data)
 	if err != nil {
-		return "", err
-	}
-	if kind := strings.ToLower(screenshot.ContentType); kind != "" && !strings.HasPrefix(kind, "image/") {
-		return "", errors.New("that file is not a picture. Attach a screenshot of the drop and the split")
+		return nil, err
 	}
 	split, err := b.splitService.Submit(ctx, splits.Submission{
 		GuildID:       i.GuildID,
@@ -100,15 +106,18 @@ func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (
 		ScreenshotURL: screenshot.URL,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	log.Printf("[Guild %s] Split %d of %d sent in by %s", i.GuildID, split.ID, split.Value, senderID)
-	return splitAnswer(split), nil
+	return split, nil
 }
 
 func splitAnswer(split *database.Split) string {
-	return fmt.Sprintf("✅ Your split waits for an admin.\n**%s** · %s\nAfter an admin approves, you get **%s**.",
-		splitTitle(split), splitValue(split), pointsWon(competition.SplitPoints(split.Value)))
+	name := ""
+	if split.DropName != "" {
+		name = "**" + escapeMarkdown(split.DropName) + "**"
+	}
+	return joinParts(name, splitValue(split), pointsWon(competition.SplitPoints(split.Value)))
 }
 
 func splitTitle(split *database.Split) string {

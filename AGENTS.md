@@ -28,6 +28,7 @@ internal/
   ranks/               The list of ranks and their pictures
   pb/                  PB submissions and review; no Discord imports
   splits/              Drop splits and their review; no Discord imports
+  usererr/             Errors that are written for the reader; all others are only logged
   devplayers/          Test players for the dev bot, with a stand-in for the hiscores
   discord/             Slash commands, reactions, and everything posted to Discord
   scheduler/           Hourly updates and weekly rollover
@@ -76,7 +77,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | PB submit / moderate | `internal/discord/cmd_submit_pb.go`, `internal/pb/pb.go` (rules, approval) |
 | PB proof queue / leaderboards | `internal/discord/pb_board.go` (Discord publishing) |
 | Drop split submit | `internal/discord/cmd_submit_split.go`, `internal/splits/splits.go`, `value.go` (how a value is read); only the sender gets points |
-| ✅ and ❌ on a PB or split, admin log line | `internal/discord/message_reactions.go`, `split_review.go`, `proof_points.go` (texts about points) |
+| ✅ and ❌ on a PB or split, admin log line | `internal/discord/message_reactions.go`, `split_review.go`, `proof_points.go` (texts about points); an approved post keeps its card and its picture |
 | Points for PBs and splits | `internal/competition/proof_points.go` (table, limit), `internal/database/sqlite_awards.go` (paid in the transaction of the approval) |
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
@@ -90,11 +91,13 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |
 | Test players (`/dev-players`) | `internal/devplayers/`, `internal/discord/cmd_dev_players.go` |
 | Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
-| Channels of a guild | `internal/discord/guild_initializer.go`; `old_channels.go` removes the ones from before Clan Events |
-| Weekly post (live and finished) | `internal/discord/event_board.go` |
+| Channels of a guild | `internal/discord/guild_initializer.go` (their names, and the old ones that it renames); `old_channels.go` removes the ones from before Clan Events |
+| Weekly post (live and finished) | `internal/discord/event_board.go`; its buttons Join and My rank in `weekly_post_buttons.go` |
+| Warning about a team PB without teammates | `internal/pb/teammates.go` |
+| Errors that a member sees | `internal/usererr/`, `internal/discord/responses.go`; a plain error becomes a general sentence, and the bot's log gets the details |
 | Messages to admins about problems | `internal/discord/problem_log.go`, `proof_reminder.go` |
 | Discord calls that must not block | `internal/discord/api.go` (time limit, no retries); `insist.go` tries again for reviews and lines in the log channel; the week change only collects work for `internal/scheduler/publish.go` |
-| Proof storage | `internal/proofstorage/r2.go` |
+| Proof storage | `internal/proofstorage/r2.go`; the screenshots of older PBs stay, only a rejection deletes |
 
 ## Notes for AI agents and ticket workers
 

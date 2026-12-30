@@ -6,19 +6,22 @@ import (
 	"log"
 	"time"
 
-	"osrs-events/internal/clock"
-
 	"github.com/bwmarrin/discordgo"
 )
 
 // logActionTimeout limits how long a line for the log channel is tried again.
 const logActionTimeout = time.Minute
 
-// logAction writes a line in the log channel. It has its own time, because the
-// work that the line is about may have used up that of ctx. It reports whether
-// the line needs no other try: it is there, Discord refused it, or there is no
+// logAction writes a line in the log channel.
+func (b *Bot) logAction(ctx context.Context, guildID, message string) {
+	b.logReview(ctx, guildID, message, colorInfo)
+}
+
+// logReview writes a message in the log channel. It has its own time, because the
+// work that the message is about may have used up that of ctx. It reports whether
+// the message needs no other try: it is there, Discord refused it, or there is no
 // log channel.
-func (b *Bot) logAction(ctx context.Context, guildID, message string) (done bool) {
+func (b *Bot) logReview(ctx context.Context, guildID, message string, color int) (done bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logActionTimeout)
 	defer cancel()
 	guild, err := b.guildService.EnsureGuild(ctx, guildID)
@@ -30,12 +33,7 @@ func (b *Bot) logAction(ctx context.Context, guildID, message string) (done bool
 		return true
 	}
 
-	embed := &discordgo.MessageEmbed{
-		Description: message,
-		Color:       0x5865F2,
-		Timestamp:   clock.Now().Format(time.RFC3339),
-	}
-
+	embed := adminEmbed(message, color)
 	endpoint := discordgo.EndpointChannelMessages(guild.LogChannelID)
 	nonce := rand.Text()[:maxNonceLength] // an earlier try without an answer may have arrived
 	err = b.insist(ctx, endpoint, func() error {

@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -38,7 +37,7 @@ func (b *Bot) devJumpCommand() Command {
 
 func (b *Bot) handleDevJump(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if i.GuildID == "" {
-		respondError(s, i.Interaction, errors.New("this command can only be used in a server"))
+		respondError(s, i.Interaction, errNotInServer)
 		return
 	}
 	actor, ok := requireAdmin(s, i)
@@ -49,7 +48,7 @@ func (b *Bot) handleDevJump(s *discordgo.Session, i *discordgo.InteractionCreate
 	if i.ApplicationCommandData().Options[0].StringValue() == "friday" {
 		day = time.Friday
 	}
-	if err := respondDeferred(s, i.Interaction, "⏳ Jumping..."); err != nil {
+	if err := respondDeferred(s, i.Interaction); err != nil {
 		log.Printf("Failed to defer dev-jump interaction: %v", err)
 		return
 	}
@@ -59,12 +58,12 @@ func (b *Bot) handleDevJump(s *discordgo.Session, i *discordgo.InteractionCreate
 		defer cancel()
 		running, err := b.runningEvents(ctx, i.GuildID)
 		if err != nil {
-			editDeferredWithError(s, i.Interaction, err)
+			editDeferredError(s, i.Interaction, "", err)
 			return
 		}
 		now, err := b.devClock.JumpTo(day)
 		if err != nil {
-			editDeferredWithError(s, i.Interaction, err)
+			editDeferredError(s, i.Interaction, "", err)
 			return
 		}
 		log.Printf("[Guild %s] %s moved the bot's clock to %s", i.GuildID, actor.ID, now.Format(botTimeFormat))

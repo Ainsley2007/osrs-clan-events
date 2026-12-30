@@ -17,7 +17,7 @@ A named bundle rendered together in one Discord message (for example `Minigames`
 _Avoid_: Category, channel section
 
 **Submission Rules**:
-The informational Leaderboard Group at the top of the PB leaderboard channel: one Rules Embed with how to submit and clan expectations, not a ranked PB Category.
+The informational Leaderboard Group at the top of the PB leaderboard channel, which members see as "PB rules": one Rules Embed with how to send in a PB, not a ranked PB Category.
 _Avoid_: PB Category, proof post, Accepted PB
 
 **Rules Embed**:
@@ -81,7 +81,7 @@ The fastest approved time for one PB Submitter in one guild and one PB Category,
 _Avoid_: Latest PB, any approved run
 
 **Superseded Proof Media**:
-Proof Media for a player's previous Accepted PB in the same PB Category, replaced when they submit a faster approved time; removed from durable storage when superseded.
+Proof Media for a player's previous Accepted PB in the same PB Category, replaced when a faster time is approved. It stays in durable storage, because its post in the Proof Queue still shows it.
 _Avoid_: Rejected submission proof, Legacy Proof URL
 
 **PB Leaderboard Place**:
@@ -89,7 +89,7 @@ One of the top three rank positions shown on a PB Category board (1st, 2nd, or 3
 _Avoid_: Top three records, row limit
 
 **Vacant PB Leaderboard Place**:
-A top-three place on a PB Category board with no Accepted PB yet, shown as an explicit open slot (for example `🥈 - No record - Vacant`) rather than leaving a gap.
+A top-three place on a PB Category board with no Accepted PB yet, shown as an explicit open slot (`🥈 nobody yet`) rather than leaving a gap.
 _Avoid_: Empty board, Pending Submission
 
 **PB Place Tie**:
@@ -101,7 +101,7 @@ A separate PB Category for an alternate ruleset of the same activity (for exampl
 _Avoid_: Shared leaderboard lane, mode flag on one category
 
 **Proof Queue**:
-The moderation stream of Pending Submissions and Drop Splits shown in the `#submissions` channel. An approved one stays there as one line.
+The moderation stream of Pending Submissions and Drop Splits shown in the `#pb-and-split-proofs` channel. The post of an approved one stays there, green and with its picture.
 _Avoid_: Leaderboard feed, audit log
 
 **PB Moderation Reaction**:
@@ -143,7 +143,7 @@ The configured set of bosses or skills eligible to be chosen as the Competition 
 _Avoid_: Leaderboard group, command choices
 
 **Weekly Post**:
-The one message per week in the `#events` channel with the live standings of BOTW, SOTW and the Quarter. When the week ends it shrinks to the Finished Card, and the next week gets a new message.
+The one message per week in the `#weekly-boss-and-skill` channel with the live standings of BOTW, SOTW and the Quarter, and the buttons Join and My rank. When the week ends it shrinks to the Finished Card without buttons, and the next week gets a new message.
 _Avoid_: Dashboard, weekly board, leaderboard message
 
 **Finished Card**:
@@ -207,11 +207,11 @@ The points for the top 3 of a Quarter among members with at least 4 Joined Weeks
 _Avoid_: Season prize
 
 **Rank**:
-One of ten steps that a participant reaches with their total points over all Quarters. It never drops, except when an admin correction takes points away.
+One of ten steps that a participant reaches with their total points over all Quarters. Whoever never signed up counts as the first. It never drops, except when an admin correction takes points away.
 _Avoid_: Level, tier, PB Leaderboard Place
 
 **Rank Role**:
-The Discord role of a Rank, made by the bot. A participant has exactly one; other roles with the name of a Rank are not Rank Roles.
+The Discord role of a Rank, made by the bot. Everybody in the server has exactly one, except bots and people who did not accept the rules of the server yet; someone who left with `/exit` keeps theirs. The member list is grouped by them. Other roles with the name of a Rank are not Rank Roles.
 _Avoid_: Clan rank, in-game rank
 
 **Rank-up Post**:
@@ -247,12 +247,12 @@ An account whose unresolved Missing Account Notification is at least 48 hours ol
 _Avoid_: Disabled account, removed account
 
 **Deactivated Account**:
-A Parked Account still missing four weeks after its first failure (and confirmed missing in the last 48 hours). It is no longer fetched or snapshotted, its Missing Account Notification is resolved so the Rollover Log stops listing it, and `/tracked` shows it with ❌. `/add` or `/rename` reactivates it.
+A Parked Account still missing four weeks after its first failure (and confirmed missing in the last 48 hours). It is no longer fetched or snapshotted, its Missing Account Notification is resolved so the Rollover Log stops listing it, and `/tracked` shows it with ⚠️. `/add` or `/rename` reactivates it.
 _Avoid_: Removed account, deleted account
 
 ## Example Dialogue
 
-Dev: "A user posted a run in `#submissions`; is that already their PB?"  
+Dev: "A user posted a run in `#pb-and-split-proofs`; is that already their PB?"  
 Domain expert: "No, that is a **Pending Submission** in the **Proof Queue**. It becomes an **Accepted PB** only after moderator approval."  
 Dev: "So the public board updates from the accepted value, not from every submission?"  
 Domain expert: "Exactly. The **Group Bundle Message** reflects **Accepted PB** times per **PB Category** within its **Leaderboard Group**."

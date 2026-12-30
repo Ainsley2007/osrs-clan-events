@@ -54,8 +54,8 @@ func TestRankCommand(t *testing.T) {
 		b.payQuarter(t, "user", 60_500, "2026-Q3")
 		b.pay(t, "user", 31_000)
 		title, text, card := b.rank(t, "user")
-		const want = "**91,500 points** in total\n\n▰▰▰▱▱▱▱▱▱▱\n**Next rank: Dragonstone** at 125,000 points\nYou need 33,500 more points\n\n" +
-			"🏆 **Quarter 4:** 4th place with 31,000 points"
+		const want = "**91,500 points**\n▰▰▰▱▱▱▱▱▱▱\n33,500 to go to **Dragonstone**\n\n" +
+			"🏆 Quarter 4: 4th place, 31,000 points"
 		if title != "Your rank: Diamond" || text != want || card.Color != 0x9EE7FF || card.Thumbnail == nil {
 			t.Errorf("answer = %q\n%s\nwant\n%s", title, text, want)
 		}
@@ -83,18 +83,18 @@ func TestRankCommandAtEveryBorder(t *testing.T) {
 		const empty, full = "▱▱▱▱▱▱▱▱▱▱\n", "▰▰▰▰▰▰▰▰▰▱\n"
 		for i, rank := range ranks.All {
 			if i > 0 {
-				check(rank.Points-1, ranks.All[i-1].Name, full+"**Next rank: "+rank.Name+"** at "+formatNumber(int64(rank.Points))+" points\nYou need 1 more point\n")
+				check(rank.Points-1, ranks.All[i-1].Name, full+"1 to go to **"+rank.Name+"**\n")
 			}
 			if i < len(ranks.All)-1 {
 				next := ranks.All[i+1]
-				check(rank.Points, rank.Name, empty+"**Next rank: "+next.Name+"** at "+formatNumber(int64(next.Points))+" points\nYou need "+formatNumber(int64(next.Points-rank.Points))+" more points\n")
+				check(rank.Points, rank.Name, empty+formatNumber(int64(next.Points-rank.Points))+" to go to **"+next.Name+"**\n")
 			}
 		}
-		const highest = " points** in total\n\nYou have the highest rank\n\n🏆"
+		const highest = " points**\nYou have the highest rank\n\n🏆"
 		check(1_312_500, "Myth", "**1,312,500"+highest)
 		check(5_000_000, "Myth", "**5,000,000"+highest)
-		check(-500, "Sapphire", "**-500 points** in total\n\n"+empty+"**Next rank: Emerald** at 12,500 points\nYou need 13,000 more points\n\n🏆 **Quarter 4:** no points yet")
-		check(1, "Sapphire", "**1 point** in total")
+		check(-500, "Sapphire", "**-500 points**\n"+empty+"13,000 to go to **Emerald**\n\n🏆 Quarter 4: no points yet")
+		check(1, "Sapphire", "**1 point**\n")
 		check(12_500-1_250, "Sapphire", full)
 		check(12_500-1_251, "Sapphire", "▰▰▰▰▰▰▰▰▱▱\n")
 	})
@@ -108,7 +108,7 @@ func TestRankCommandAfterAHigherPrice(t *testing.T) {
 		changeList(t, func(list []ranks.Rank) { list[2].Points = 50_000 })
 		letSchedulerRun()
 		title, text, _ := b.rank(t, "user")
-		if title != "Your rank: Ruby" || !strings.Contains(text, "▱▱▱▱▱▱▱▱▱▱\n**Next rank: Diamond** at 75,000 points\nYou need 35,000 more points") {
+		if title != "Your rank: Ruby" || !strings.Contains(text, "▱▱▱▱▱▱▱▱▱▱\n35,000 to go to **Diamond**") {
 			t.Errorf("answer = %q\n%s", title, text)
 		}
 	})
@@ -122,14 +122,14 @@ func TestRankCommandShowsTheQuarter(t *testing.T) {
 			return text[strings.LastIndex(text, "\n")+1:]
 		}
 		b.payQuarter(t, "user", 100, "2026-Q3")
-		if got := quarter("user"); got != "🏆 **Quarter 4:** no points yet" {
+		if got := quarter("user"); got != "🏆 Quarter 4: no points yet" {
 			t.Errorf("without points in this quarter: %q", got)
 		}
 		for place := 1; place <= 22; place++ {
 			b.member(t, fmt.Sprintf("m%d", place), 10_000-place)
 		}
 		for place, want := range map[int]string{1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 11: "11th", 12: "12th", 13: "13th", 21: "21st", 22: "22nd"} {
-			if got := quarter(fmt.Sprintf("m%d", place)); got != fmt.Sprintf("🏆 **Quarter 4:** %s place with 9,%03d points", want, 1000-place) {
+			if got := quarter(fmt.Sprintf("m%d", place)); got != fmt.Sprintf("🏆 Quarter 4: %s place, 9,%03d points", want, 1000-place) {
 				t.Errorf("place %d: %q, want %s", place, got, want)
 			}
 		}
@@ -144,7 +144,7 @@ func TestRankCommandShowsTheQuarter(t *testing.T) {
 
 func TestRankCommandBeforeThePointsStart(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		if _, text, _ := b.rank(t, "user"); !strings.HasPrefix(text, "**0 points** in total\n") || !strings.HasSuffix(text, "\n\nPoints start later") {
+		if _, text, _ := b.rank(t, "user"); !strings.HasPrefix(text, "**0 points**\n") || !strings.HasSuffix(text, "\n\nPoints start later") {
 			t.Errorf("without a start: %s", text)
 		}
 		b.stop()

@@ -57,7 +57,7 @@ func getTargetUser(s *discordgo.Session, i *discordgo.InteractionCreate, optionN
 
 			if targetUser != commandUser {
 				if !hasAdminPermission(s, i.GuildID, commandUser) {
-					return "", false, fmt.Errorf("you don't have permission to manage other users' accounts")
+					return "", false, errAdminsOnly
 				}
 				return targetUser, true, nil
 			}

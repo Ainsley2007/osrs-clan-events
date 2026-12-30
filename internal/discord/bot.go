@@ -209,8 +209,20 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		b.handleAutocomplete(s, i)
 	case discordgo.InteractionMessageComponent:
-		if postKey, ok := strings.CutPrefix(i.MessageComponentData().CustomID, rankDoneButton); ok {
+		button := i.MessageComponentData().CustomID
+		if postKey, ok := strings.CutPrefix(button, rankDoneButton); ok {
 			b.handleRankDone(s, i, postKey)
+			return
+		}
+		switch button {
+		case joinButton:
+			b.handleJoinButton(s, i)
+		case myRankButton:
+			b.showRank(s, i, "You are not signed up yet. Click **Join**")
+		}
+	case discordgo.InteractionModalSubmit:
+		if i.ModalSubmitData().CustomID == joinWindow {
+			b.handleJoinWindow(s, i)
 		}
 	}
 }

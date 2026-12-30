@@ -33,6 +33,7 @@ func (b *devBot) skipRanksLine(t *testing.T) {
 // member signs up a member with one account and points.
 func (b *devBot) member(t *testing.T, user string, points int) {
 	t.Helper()
+	b.discord.join("", user)
 	if err := b.store.EnsureParticipant(t.Context(), user, "g1"); err != nil {
 		t.Fatalf("EnsureParticipant: %v", err)
 	}
@@ -127,15 +128,15 @@ func TestFirstStartWithRanks(t *testing.T) {
 		letSchedulerRun()
 
 		b.wantRoles(t, "user: Sapphire", "rich: Goblin Myth Ruby", "edge: Emerald", "under: Sapphire")
-		b.wantAdminLog(t, ranksLine+"17 members got their rank.")
+		b.wantAdminLog(t, ranksLine+"4 members got their rank.")
 		got := b.discord.roleNames()
 		want := append([]string{"Ruby", "Goblin"}, rolesFromTheTop...)
 		if !slices.Equal(got, want) && !slices.Equal(got, append([]string{"Goblin", "Ruby"}, rolesFromTheTop...)) {
 			t.Errorf("roles from the top = %q, want %q", got, want)
 		}
 		for number := range ranks.All {
-			if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != ranks.Get(number+1).Color || role.Hoist || role.Mentionable {
-				t.Errorf("role = %+v, want no rights, the color of the list, not listed separately and no pings", role)
+			if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != ranks.Get(number+1).Color || !role.Hoist || role.Mentionable {
+				t.Errorf("role = %+v, want no rights, the color of the list, listed separately and no pings", role)
 			}
 		}
 		for _, change := range b.discord.takeRoleChanges() {
@@ -145,7 +146,7 @@ func TestFirstStartWithRanks(t *testing.T) {
 		}
 
 		b.restart(t)
-		b.wantRoleChanges(t, "asked away")
+		b.wantRoleChanges(t)
 		b.wantAdminLog(t)
 	})
 }
@@ -170,12 +171,12 @@ func TestRolesFollowThePoints(t *testing.T) {
 
 		b.command("user", "exit")
 		letSchedulerRun()
-		b.wantRoles(t, "user: Champion")
+		b.wantRoles(t, "user: Champion Emerald") // a rank never drops
 		b.command("user", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Zezima"})
 		letSchedulerRun()
 		b.wantRoles(t, "user: Champion Emerald")
-		if n := len(b.discord.takeRoleChanges()); n != 6 {
-			t.Errorf("%d changes, want only those of the four steps", n)
+		if n := len(b.discord.takeRoleChanges()); n != 4 {
+			t.Errorf("%d changes, want only those of the two corrections", n)
 		}
 	})
 }
@@ -373,7 +374,7 @@ func TestCrashesHalfwayLeaveNothingDoubleOrLost(t *testing.T) {
 					if got := b.discord.roleNames(); !slices.Equal(got, rolesFromTheTop) {
 						t.Errorf("roles from the top = %q", got)
 					}
-					b.wantRoles(t, "a: Legend", "b: Ruby", "user:")
+					b.wantRoles(t, "a: Legend", "b: Ruby", "user: Sapphire")
 					log := strings.Join(b.discord.takeAdminLog(), "\n")
 					if n := strings.Count(log, ranksLine); n != 1 || strings.Contains(log, "⚠️") {
 						t.Errorf("admin log = %s, want the line about the ranks once and no problems", log)
@@ -423,6 +424,108 @@ func TestChangesInTheListChangeTheRoles(t *testing.T) {
 		b.wantRoles(t, "r: Red Ruby")
 		b.restart(t)
 		b.wantRoleChanges(t)
+	})
+}
+
+// An update changes the points of the ranks. The database is from before it.
+func TestOtherPointsInTheListOnlyRaiseRanks(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.skipRanksLine(t)
+		for user, points := range map[string]int{"a": 60_000, "b": 104_000, "c": 118_000, "d": 134_000, "e": 28_000, "f": 980_000, "g": 1_400_000} {
+			b.member(t, user, points)
+		}
+		letSchedulerRun()
+		b.wantRoles(t, "a: Ruby", "b: Diamond", "c: Diamond", "d: Dragonstone", "e: Emerald", "f: Legend", "g: Myth")
+		b.wantRankPosts(t)
+		b.discord.takeRoleChanges()
+
+		b.stop()
+		changeList(t, func(list []ranks.Rank) {
+			for i, points := range []int{0, 10_000, 30_000, 60_000, 100_000, 200_000, 350_000, 600_000, 1_000_000, 2_000_000} {
+				list[i].Points = points
+			}
+		})
+		b.start(t)
+		letSchedulerRun()
+		posts := []string{
+			"⬆️ New rank: Diamond\n<@a> was Ruby\nGive `Acc a` this rank in the game",
+			"⬆️ New rank: Dragonstone\n<@b> was Diamond\nGive `Acc b` this rank in the game",
+			"⬆️ New rank: Dragonstone\n<@c> was Diamond\nGive `Acc c` this rank in the game",
+		}
+		b.wantRankPosts(t, posts...)
+		b.wantRoles(t, "a: Diamond", "b: Dragonstone", "c: Dragonstone", "d: Dragonstone", "e: Emerald", "f: Legend", "g: Myth")
+		b.wantRoleChanges(t, "+Diamond a", "-Ruby a", "+Dragonstone b", "-Diamond b", "+Dragonstone c", "-Diamond c")
+
+		b.restart(t)
+		b.wantRankPosts(t, posts...)
+		b.wantRoleChanges(t)
+	})
+}
+
+// An update puts a new name first, so the names of the first seven ranks move by
+// one place. The roles stay where they are.
+func TestNamesThatMoveInTheListKeepTheRoles(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.discord.hasIcons = true
+		b.skipRanksLine(t)
+		for i, rank := range ranks.All {
+			b.member(t, fmt.Sprintf("m%d", i+1), rank.Points)
+		}
+		letSchedulerRun()
+		b.wantRoles(t, "m1: Sapphire", "m2: Emerald", "m7: Zenyte", "m8: Hero", "m10: Myth")
+		ids := func() (roles []string, members map[string][]string) {
+			for i := range ranks.All {
+				roles = append(roles, b.rankRole(t, i+1).ID)
+			}
+			b.discord.mu.Lock()
+			defer b.discord.mu.Unlock()
+			members = map[string][]string{}
+			for user, has := range b.discord.members {
+				members[user] = slices.Clone(has)
+			}
+			return roles, members
+		}
+		oldRoles, oldMembers := ids()
+		b.discord.takeRoleChanges()
+		b.discord.takeAdminLog()
+
+		b.stop()
+		changeList(t, func(list []ranks.Rank) {
+			old := slices.Clone(list)
+			for i := 1; i < 7; i++ {
+				list[i].Name, list[i].Picture, list[i].Color = old[i-1].Name, old[i-1].Picture, old[i-1].Color
+			}
+			list[0].Name, list[0].Picture, list[0].Color = "Goblin", old[6].Picture, 0xA3CE27
+		})
+		b.start(t)
+		letSchedulerRun()
+		var changes []string
+		for i, name := range []string{"Goblin", "Sapphire", "Emerald", "Ruby", "Diamond", "Dragonstone", "Onyx", "Hero", "Legend", "Myth"} {
+			if got := b.rankRole(t, i+1).Name; got != name {
+				t.Errorf("role %d = %q, want %q", i+1, got, name)
+			}
+			if i < 7 {
+				changes = append(changes, "name "+name, "color "+name, "icon "+name)
+			}
+		}
+		b.wantRoleChanges(t, changes...)
+		b.wantListColors(t)
+		wantSame := func() {
+			t.Helper()
+			roles, members := ids()
+			if diff := cmp.Diff(oldRoles, roles); diff != "" {
+				t.Errorf("IDs of the ten roles (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(oldMembers, members); diff != "" {
+				t.Errorf("roles of the members (-want +got):\n%s", diff)
+			}
+			b.wantAdminLog(t)
+		}
+		wantSame()
+
+		b.restart(t)
+		b.wantRoleChanges(t)
+		wantSame()
 	})
 }
 
@@ -587,7 +690,7 @@ func TestRefusedRolesAreReportedOnceAndWhenSolved(t *testing.T) {
 				}
 				b.restart(t)
 				b.wantWeek(t, 2, "2027-01-03 00:00:00", database.PickedByRandom) // the rest of the bot goes on
-				got := slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool { return strings.Contains(line, "Rollover") })
+				got := slices.DeleteFunc(b.discord.takeAdminLog(), func(line string) bool { return strings.HasPrefix(line, "🔄") })
 				if len(got) != 1 || !strings.Contains(got[0], tt.want) {
 					t.Errorf("admin log = %q, want one message with %q", got, tt.want)
 				}
@@ -648,7 +751,7 @@ func TestRemovedMembersStayRemoved(t *testing.T) {
 		letSchedulerRun()
 		letSchedulerRun()
 		wantNoTestPlayers(t, b)
-		b.wantRoles(t, "user:")
+		b.wantRoles(t, "user: Sapphire")
 		if members, err := b.store.MemberRanks(t.Context(), "g1"); err != nil || len(members) != 0 {
 			t.Errorf("MemberRanks() = %v, %v, want nobody", members, err)
 		}

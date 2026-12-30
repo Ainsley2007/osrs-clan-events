@@ -20,7 +20,7 @@ import (
 
 var (
 	oldTree = []string{"logs", "BOTW", "BOTW/botw-weekly", "BOTW/botw-overall", "SOTW", "SOTW/sotw-weekly", "SOTW/sotw-overall", "PB", "PB/pb-leaderboard", "PB/pb-proofs"}
-	newTree = []string{"logs", "Clan Events", "Clan Events/events", "Clan Events/submissions", "Clan Events/pb-leaderboard"}
+	newTree = []string{"logs", "Clan Events", "Clan Events/weekly-boss-and-skill", "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard"}
 )
 
 // runUpgrade runs test on a server as the version before the Clan Events
@@ -148,7 +148,7 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 		withPolls := append(slices.Clone(newTree), "BOTW", "BOTW/botw-weekly")
 		b.wantTree(t, withPolls...)
 		title, _, _ := strings.Cut(d.weeklyPost(t).content, "\n")
-		if diff := cmp.Diff([]string{"Clan Events", "events", title + strings.TrimPrefix(d.weeklyPost(t).content, title)}, d.made); diff != "" {
+		if diff := cmp.Diff([]string{"Clan Events", "weekly-boss-and-skill", title + strings.TrimPrefix(d.weeklyPost(t).content, title)}, d.made); diff != "" {
 			t.Errorf("made (-want +got):\n%s", diff)
 		}
 		guild := b.guild(t)
@@ -165,8 +165,8 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 		if diff := cmp.Diff(idsBefore, ids); diff != "" {
 			t.Errorf("messages in #pb-leaderboard (-before +after):\n%s", diff)
 		}
-		if got := d.messages(t, "submissions"); len(got) != 1 || got[0].reactions != 2 {
-			t.Errorf("#submissions = %+v, want the waiting proof with its reactions", got)
+		if got := d.messages(t, proofsName); len(got) != 1 || got[0].reactions != 2 {
+			t.Errorf("#pb-and-split-proofs = %+v, want the waiting proof with its reactions", got)
 		}
 		if pending, err := b.store.PendingPBSubmissionByProofMessageID(t.Context(), "g1", proofs.messages[0].id); err != nil || pending == nil {
 			t.Errorf("the waiting proof is gone: %v, %v", pending, err)
@@ -201,8 +201,8 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 		if guild := b.guild(t); guild.BOTWChannelID+guild.BOTWOverallChannelID+guild.SOTWChannelID+guild.SOTWOverallChannelID+guild.BOTWCategoryID+guild.SOTWCategoryID+guild.PBCategoryID != "" {
 			t.Errorf("the guild still has old channels: %+v", guild)
 		}
-		if n := len(d.messages(t, "events")); n != 2 {
-			t.Errorf("%d messages in #events, want the finished card and the new post", n)
+		if n := len(d.messages(t, eventsName)); n != 2 {
+			t.Errorf("%d messages in #weekly-boss-and-skill, want the finished card and the new post", n)
 		}
 		again()
 	})
@@ -262,7 +262,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 		})
 	}
 
-	for what, missing := range map[string]string{"category": "Clan Events", "channel": "events", "weekly post": "# "} {
+	for what, missing := range map[string]string{"category": "Clan Events", "channel": "weekly-boss-and-skill", "weekly post": "# "} {
 		t.Run("while the "+what+" cannot be made", func(t *testing.T) {
 			runUpgrade(t, func(t *testing.T, b *devBot) {
 				b.discord.setFail(func(method, _, name string) (int, string) {
@@ -298,7 +298,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 			if !slices.Contains(b.discord.tree(), "BOTW/botw-weekly") {
 				t.Error("the old channels are gone without a weekly post")
 			}
-			wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
+			wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
 			b.wantTree(t, newTree...)
 		})
 	})
@@ -482,10 +482,88 @@ func TestAChannelNameCanWait(t *testing.T) {
 		if took := time.Since(start); took > time.Minute {
 			t.Errorf("the setup took %v, want it not to wait for the rename", took)
 		}
-		b.wantTree(t, append(slices.DeleteFunc(slices.Clone(newTree), func(s string) bool { return s == "Clan Events/submissions" }), "Clan Events/pb-proofs")...)
+		b.wantTree(t, append(slices.DeleteFunc(slices.Clone(newTree), func(s string) bool { return s == "Clan Events/pb-and-split-proofs" }), "Clan Events/pb-proofs")...)
 
 		b.discord.intercept = nil
 		b.start(t)
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+		b.wantTree(t, newTree...)
+	})
+}
+
+// openWithNames makes the server of the version before this one, where an admin
+// may have renamed the channels. The bot does not run yet, because it would make
+// its own channels at the same time.
+func (b *devBot) openWithNames(t *testing.T, events, proofs string) {
+	t.Helper()
+	b.stop()
+	d := b.discord
+	category := d.add("Clan Events", "", discordgo.ChannelTypeGuildCategory).ID
+	b.changeGuild(t, func(g *database.Guild) {
+		g.EventsCategoryID = category
+		g.EventsChannelID = d.add(events, category, discordgo.ChannelTypeGuildText).ID
+		g.PBProofsChannelID = d.add(proofs, category, discordgo.ChannelTypeGuildText).ID
+		g.PBLeaderboardChannelID = d.add("pb-leaderboard", category, discordgo.ChannelTypeGuildText).ID
+	})
+	for _, id := range []string{b.guild(t).EventsChannelID, b.guild(t).PBProofsChannelID} {
+		channel := d.channel(id)
+		channel.messages = append(channel.messages, &fakeMessage{id: d.newID(), author: "member", content: "old message"})
+		channel.PermissionOverwrites = []*discordgo.PermissionOverwrite{{ID: "admins", Allow: 1}}
+	}
+}
+
+func TestChannelsGetTheirNewNames(t *testing.T) {
+	for _, tt := range []struct{ name, events, proofs, wantEvents, wantProofs string }{
+		{"of the version before", "events", "submissions", eventsName, proofsName},
+		{"of the clan bot", "events", "pb-proofs", eventsName, proofsName},
+		{"chosen by an admin", "weekly", "proof-pics", "weekly", "proof-pics"},
+		{"the old name of the other channel", "submissions", "events", "submissions", "events"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runDevBot(t, func(t *testing.T, b *devBot) {
+				b.openWithNames(t, tt.events, tt.proofs)
+				before := b.guild(t)
+				b.start(t)
+				for range 2 {
+					b.mustInitialize(t)
+					want := []string{"logs", "Clan Events", "Clan Events/" + tt.wantEvents, "Clan Events/" + tt.wantProofs, "Clan Events/pb-leaderboard"}
+					if diff := cmp.Diff(want, b.discord.tree()); diff != "" {
+						t.Errorf("channels (-want +got):\n%s", diff)
+					}
+				}
+				after := b.guild(t)
+				if after.EventsChannelID != before.EventsChannelID || after.PBProofsChannelID != before.PBProofsChannelID {
+					t.Error("a channel was made again")
+				}
+				for _, id := range []string{before.EventsChannelID, before.PBProofsChannelID} {
+					channel := b.discord.channel(id)
+					if channel.messages[0].content != "old message" || len(channel.PermissionOverwrites) != 1 {
+						t.Errorf("#%s lost its message or its rights", channel.Name)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestRefusedNamesHoldUpNothing(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.openWithNames(t, "events", "submissions")
+		b.discord.setFail(func(method, path, _ string) (int, string) {
+			if method == http.MethodPatch && strings.HasPrefix(path, "/channels/") && !strings.Contains(path, "/messages") {
+				return http.StatusForbidden, missingPermissions
+			}
+			return 0, ""
+		})
+		b.start(t)
+		b.mustInitialize(t)
+		b.command("owner", "start")
+		b.wantTree(t, "logs", "Clan Events", "Clan Events/events", "Clan Events/submissions", "Clan Events/pb-leaderboard")
+		if n := len(b.discord.messages(t, "events")); n != 2 {
+			t.Errorf("%d messages in #events, want the weekly post after the old message", n)
+		}
+		b.discord.setFail(nil)
 		time.Sleep(2 * time.Hour)
 		synctest.Wait()
 		b.wantTree(t, newTree...)

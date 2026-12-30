@@ -137,11 +137,11 @@ func hasButton(message *discordgo.Message, customID string) bool {
 
 func rankChangeCard(member *database.MemberRank, accounts []*database.Account) *discordgo.MessageEmbed {
 	from, to := ranks.Get(member.ToldRank), ranks.Get(member.Rank)
-	title, back := "⬆️ New rank: "+to.Name, ""
+	title := "⬆️ New rank: " + to.Name
 	if member.Rank < member.ToldRank {
-		title, back = "⬇️ Rank taken back: "+to.Name, "back "
+		title = "⬇️ Lower rank: " + to.Name
 	}
-	inGame := "set the rank " + to.Name
+	inGame := "Set this rank in the game"
 	if len(accounts) > 0 {
 		var names []string
 		for _, account := range accounts {
@@ -151,13 +151,12 @@ func rankChangeCard(member *database.MemberRank, accounts []*database.Account) *
 		if last := len(names) - 1; last > 0 {
 			list = strings.Join(names[:last], ", ") + " and " + names[last]
 		}
-		inGame = fmt.Sprintf("give %s the rank %s", list, to.Name)
+		inGame = fmt.Sprintf("Give %s this rank in the game", list)
 	}
 	return &discordgo.MessageEmbed{
-		Title: title,
-		Description: truncateRunes(fmt.Sprintf("%s went from %s %sto **%s**.\n**In the game:** %s.",
-			memberLabel(member.DiscordUserID), from.Name, back, to.Name, inGame), 4000),
-		Color: to.Color,
+		Title:       title,
+		Description: truncateRunes(fmt.Sprintf("%s was %s\n%s", memberLabel(member.DiscordUserID), from.Name, inGame), 4000),
+		Color:       to.Color,
 	}
 }
 
@@ -187,7 +186,7 @@ func withoutRefusedPicture(card *discordgo.MessageEmbed, rank ranks.Rank, send f
 // stored, so it also works for old posts.
 func (b *Bot) handleRankDone(s *discordgo.Session, i *discordgo.InteractionCreate, postKey string) {
 	if i.Member == nil || i.Member.User == nil || i.Member.Permissions&discordgo.PermissionAdministrator == 0 {
-		respondSuccess(s, i.Interaction, "❌ Only administrators can use this button.")
+		respondError(s, i.Interaction, errAdminsOnly)
 		return
 	}
 	ctx, cancel := cmdContext()

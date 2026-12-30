@@ -9,6 +9,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"time"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/ranks"
@@ -47,7 +48,7 @@ func (k *rankKeeper) keepRoles(ctx context.Context, guildID string) (roles map[i
 		made = true
 	}
 	if made {
-		k.change(guildID, func(tasks *rankTasks) { tasks.all = true })
+		k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.signedUp = time.Time{}, true })
 		if guild, err = k.guild(ctx, guildID); err != nil {
 			return nil, refusals, err
 		}
@@ -57,7 +58,7 @@ func (k *rankKeeper) keepRoles(ctx context.Context, guildID string) (roles map[i
 		return nil, nil, errors.New("a role was deleted while the bot made the others")
 	}
 
-	for _, step := range []func(context.Context, *discordgo.Guild, map[int]*database.RankRole) error{k.renameRoles, k.setColors, k.setIcons} {
+	for _, step := range []func(context.Context, *discordgo.Guild, map[int]*database.RankRole) error{k.renameRoles, k.groupRoles, k.setColors, k.setIcons} {
 		if err := step(ctx, guild, saved); isRefused(err) && !hasCode(err, discordgo.ErrCodeUnknownRole) {
 			refusals = append(refusals, err)
 		} else if err != nil {
@@ -122,7 +123,7 @@ func (k *rankKeeper) makeRole(ctx context.Context, existing []*discordgo.Role, r
 			Name:        role.Name,
 			Permissions: ptr(int64(0)), // without it the role gets the rights of @everyone
 			Color:       ptr(rank.Color),
-			Hoist:       ptr(false),
+			Hoist:       ptr(true), // a group in the member list
 			Mentionable: ptr(false),
 		})
 		return err
@@ -159,6 +160,27 @@ func (k *rankKeeper) renameRoles(ctx context.Context, guild *discordgo.Guild, sa
 		role.Name = name
 		if err := k.saveRole(ctx, role); err != nil {
 			return err
+		}
+	}
+	return errors.Join(refusals...)
+}
+
+// groupRoles makes the member list show the members of every rank role
+// separately. A refusal for one role does not stop the others.
+func (k *rankKeeper) groupRoles(ctx context.Context, guild *discordgo.Guild, saved map[int]*database.RankRole) error {
+	var refusals []error
+	for number, role := range saved {
+		if slices.ContainsFunc(guild.Roles, func(r *discordgo.Role) bool { return r.ID == role.RoleID && r.Hoist }) {
+			continue
+		}
+		if err := patiently(ctx, func() error {
+			return k.api.editRole(ctx, guild.ID, role.RoleID, discordgo.RoleParams{Hoist: ptr(true)})
+		}); err != nil {
+			err = fmt.Errorf("show the role %s separately in the member list: %w", ranks.Get(number).Name, err)
+			if !isRefused(err) {
+				return err
+			}
+			refusals = append(refusals, err)
 		}
 	}
 	return errors.Join(refusals...)

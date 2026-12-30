@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/devplayers"
 	"osrs-events/internal/ranks"
@@ -22,15 +24,21 @@ const (
 	rankTimeout = time.Minute
 	// memberPause leaves room for the commands, which share Discord's limits.
 	memberPause = 500 * time.Millisecond
+	// everyoneInterval is a bit less than ten minutes, because a round starts
+	// every minute.
+	everyoneInterval = 10*time.Minute - 30*time.Second
+	// listTimeout leaves time in a round for the members with a new rank.
+	listTimeout = 20 * time.Second
 
 	problemRankRights = "rank-roles/rights"
 	problemRankRoles  = "rank-roles"
+	problemMemberList = "member-list"
 	announcedRanks    = "ranks-on"
 )
 
-// rankKeeper gives every member who is signed up the Discord role of their rank,
-// and tells the admins about changes of rank. It implements scheduler.Ranks. It
-// only touches the roles that it made itself.
+// rankKeeper gives everybody in the server the Discord role of their rank, and
+// tells the admins about changes of rank. It implements scheduler.Ranks. It only
+// touches the roles that it made itself.
 type rankKeeper struct {
 	store    rankStore
 	api      api
@@ -44,10 +52,14 @@ type rankKeeper struct {
 // rankTasks is what must be compared with Discord in a guild. It is not stored,
 // because everything is compared after a start.
 type rankTasks struct {
-	roles   bool            // the ten roles
-	all     bool            // every member
-	members map[string]bool // user IDs
+	everyone time.Time       // when to compare the ten roles and everybody in the server, in the real time
+	signedUp bool            // also ask for everyone who is signed up, if the bot can't see who is in the server
+	members  map[string]bool // user IDs of single members
+	have     map[string]bool // not a task: user IDs of those who have the role of their rank
 }
+
+// realNow is the time for what a jump of the bot's clock must not change.
+func realNow() time.Time { return clock.ToReal(clock.Now()) }
 
 type rankStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
@@ -75,10 +87,10 @@ func (k *rankKeeper) Settle(ctx context.Context) error {
 	return k.store.SettleRanks(ctx, ranks.For)
 }
 
-// CheckAll makes the next Publish compare the roles of a guild and of all its
-// members with Discord.
+// CheckAll makes the next Publish compare the roles of a guild and of everybody
+// in it with Discord, also if the last time was less than ten minutes ago.
 func (k *rankKeeper) CheckAll(guildID string) {
-	k.change(guildID, func(tasks *rankTasks) { tasks.roles, tasks.all = true, true })
+	k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.signedUp = time.Time{}, true })
 }
 
 // checkMember makes the next Publish compare the roles of one member with Discord.
@@ -101,7 +113,7 @@ func (k *rankKeeper) change(guildID string, change func(tasks *rankTasks)) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.tasks[guildID] == nil {
-		k.tasks[guildID] = &rankTasks{roles: true, all: true, members: make(map[string]bool)}
+		k.tasks[guildID] = &rankTasks{signedUp: true, members: make(map[string]bool), have: make(map[string]bool)}
 	}
 	change(k.tasks[guildID])
 }
@@ -131,8 +143,8 @@ func (k *rankKeeper) limited(ctx context.Context, guildID, what string, work fun
 	limited, cancel := context.WithTimeout(ctx, rankTimeout)
 	defer cancel()
 	err := work(limited, guildID)
-	if limited.Err() != nil {
-		return // out of time; the next round goes on
+	if limited.Err() != nil || errors.Is(err, errOtherWork) {
+		return // the next round goes on
 	}
 	failure := ""
 	if err != nil {
@@ -143,69 +155,106 @@ func (k *rankKeeper) limited(ctx context.Context, guildID, what string, work fun
 	}
 }
 
-// giveRoles makes the roles of a guild and gives them to its members, as far as
-// there is something to do. It returns an error if it had to stop halfway.
+// giveRoles makes the roles of a guild and gives them to the people in it, as far
+// as there is something to do. It returns an error if it had to stop halfway.
 func (k *rankKeeper) giveRoles(ctx context.Context, guildID string) error {
-	var checkRoles bool
-	k.change(guildID, func(tasks *rankTasks) { checkRoles, tasks.roles = tasks.roles, false })
-	done := false
-	defer func() {
-		if !done {
-			k.change(guildID, func(tasks *rankTasks) { tasks.roles = tasks.roles || checkRoles })
-		}
-	}()
-
-	members, err := k.membersToCheck(ctx, guildID)
+	members, err := k.singleMembers(ctx, guildID)
 	if err != nil {
 		return err
 	}
-	if checkRoles || len(members) > 0 {
-		checkRoles = true
+	if k.everyoneIsDue(guildID) || len(members) > 0 {
 		roles, refusals, err := k.keepRoles(ctx, guildID)
 		if err == nil {
-			members, err = k.membersToCheck(ctx, guildID)
-		}
-		if err == nil {
 			var refused []error
-			refused, err = k.keepMembers(ctx, guildID, members, roles)
+			refused, err = k.keepMembers(ctx, guildID, roles)
 			refusals = append(refusals, refused...)
 		}
 		k.report(ctx, guildID, refusals)
 		if err != nil || len(refusals) > 0 {
+			k.change(guildID, func(tasks *rankTasks) { tasks.everyone = time.Time{} })
 			return err
 		}
 	}
-	done = true
 	k.problems.Solve(ctx, guildID, problemRankRights, "✅ The bot can make and give the rank roles again.")
 	k.problems.Solve(ctx, guildID, problemRankRoles, "✅ The rank roles are up to date again.")
 	k.announce(ctx, guildID)
 	return nil
 }
 
-// membersToCheck returns the members whose roles must be compared.
-func (k *rankKeeper) membersToCheck(ctx context.Context, guildID string) ([]string, error) {
-	var all bool
-	k.change(guildID, func(tasks *rankTasks) { all, tasks.all = tasks.all, false })
+func (k *rankKeeper) everyoneIsDue(guildID string) (due bool) {
+	k.change(guildID, func(tasks *rankTasks) { due = !realNow().Before(tasks.everyone) })
+	return due
+}
+
+// singleMembers returns the members who must be compared without waiting for the
+// check of everybody, such as those with a new rank.
+func (k *rankKeeper) singleMembers(ctx context.Context, guildID string) ([]string, error) {
 	members, err := k.store.MembersWithOtherRole(ctx, guildID)
-	if err == nil && all {
-		var signedUp []*database.MemberRank
-		signedUp, err = k.store.MemberRanks(ctx, guildID)
-		members = append(members, signedUp...)
-	}
 	if err != nil {
-		k.change(guildID, func(tasks *rankTasks) { tasks.all = tasks.all || all })
 		return nil, fmt.Errorf("load the ranks: %w", err)
 	}
-	var userIDs []string
+	return k.addMembers(guildID, members), nil
+}
+
+// addMembers adds single members to the tasks and returns all of them.
+func (k *rankKeeper) addMembers(guildID string, members []*database.MemberRank) (userIDs []string) {
 	k.change(guildID, func(tasks *rankTasks) {
 		for _, member := range members {
 			tasks.members[member.DiscordUserID] = true
 		}
-		for userID := range tasks.members {
-			userIDs = append(userIDs, userID)
-		}
+		userIDs = slices.Collect(maps.Keys(tasks.members))
 	})
-	return userIDs, nil
+	return userIDs
+}
+
+// everyone returns who is in the server, or nobody if Discord does not let the
+// bot see that. Then everyone who is signed up becomes a single member, after a
+// start and a change of the week.
+func (k *rankKeeper) everyone(ctx context.Context, guildID string) ([]*discordgo.Member, error) {
+	limited, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	var everyone []*discordgo.Member
+	for after := "0"; ; {
+		var page []*discordgo.Member
+		err := patiently(limited, func() (err error) {
+			page, err = k.api.membersAfter(limited, guildID, after)
+			return err
+		})
+		if isForbidden(err) {
+			everyone = nil
+			k.problems.Report(ctx, guildID, problemMemberList, "⚠️ The bot can't see who is in the server, so only members with an account have a rank role. "+
+				"Turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. The bot keeps trying.")
+			if err := k.addSignedUp(ctx, guildID); err != nil {
+				return nil, err
+			}
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("load who is in the server: %w", err)
+		}
+		everyone = append(everyone, page...)
+		if len(page) < membersPerPage {
+			k.problems.Solve(ctx, guildID, problemMemberList, "✅ The bot sees everyone in the server now.")
+			break
+		}
+		after = slices.MaxFunc(page, func(a, b *discordgo.Member) int { return compareIDs(a.User.ID, b.User.ID) }).User.ID
+	}
+	k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.signedUp = realNow().Add(everyoneInterval), false })
+	return everyone, nil
+}
+
+func (k *rankKeeper) addSignedUp(ctx context.Context, guildID string) error {
+	var wanted bool
+	k.change(guildID, func(tasks *rankTasks) { wanted = tasks.signedUp })
+	if !wanted {
+		return nil
+	}
+	members, err := k.store.MemberRanks(ctx, guildID)
+	if err != nil {
+		return fmt.Errorf("load the ranks: %w", err)
+	}
+	k.addMembers(guildID, members)
+	return nil
 }
 
 // report tells the admins what Discord does not allow.
@@ -221,18 +270,19 @@ func (k *rankKeeper) report(ctx context.Context, guildID string, refusals []erro
 	}
 }
 
-// announce tells the admins once that everyone has a rank.
+// announce tells the admins once that everyone has the role of their rank.
 func (k *rankKeeper) announce(ctx context.Context, guildID string) {
 	k.problems.withProblems(ctx, guildID, func(ctx context.Context, reported map[string]time.Time) {
 		if _, ok := reported[announcedRanks]; ok {
 			return
 		}
-		members, err := k.store.MemberRanks(ctx, guildID)
-		if err != nil || len(members) == 0 {
+		var members int
+		k.change(guildID, func(tasks *rankTasks) { members = len(tasks.have) })
+		text := fmt.Sprintf("🏅 The ranks are on: %d members got their rank.", members)
+		switch members {
+		case 0:
 			return
-		}
-		text := fmt.Sprintf("🏅 The ranks are on: %d members got their rank.", len(members))
-		if len(members) == 1 {
+		case 1:
 			text = "🏅 The ranks are on: 1 member got their rank."
 		}
 		if k.problems.post(ctx, guildID, text, colorInfo) {
@@ -241,16 +291,55 @@ func (k *rankKeeper) announce(ctx context.Context, guildID string) {
 	})
 }
 
-// errNoRole means that the role of a rank could not be made.
-var errNoRole = errors.New("the role of the rank does not exist")
+var (
+	// errNoRole means that the role of a rank could not be made.
+	errNoRole = errors.New("the role of the rank does not exist")
+	// errOtherWork means that a member got a new rank, which goes first.
+	errOtherWork = errors.New("a new rank goes first")
+)
 
-// keepMembers compares the roles of members and repairs what is wrong. roles has
-// the role IDs by the number of the rank. It goes on after a refusal of Discord,
-// and stops with err after another problem.
-func (k *rankKeeper) keepMembers(ctx context.Context, guildID string, userIDs []string, roles map[int]string) (refusals []error, err error) {
-	refused := make(map[string]error) // by role
+// roleRound is one round of comparing the roles of the people in a guild.
+type roleRound struct {
+	guildID string
+	roles   map[int]string   // role IDs by the number of the rank
+	refused map[string]error // roles that Discord does not let the bot give or take
+	given   int              // people who got a role
+}
+
+// keepMembers compares the roles of the single members, and of everybody if it is
+// time for that, and repairs what is wrong. roles has the role IDs by the number
+// of the rank. It goes on after a refusal of Discord, and stops with err after
+// another problem.
+func (k *rankKeeper) keepMembers(ctx context.Context, guildID string, roles map[int]string) (refusals []error, err error) {
+	var everyone []*discordgo.Member
+	var listErr error // the single members do not wait for the list
+	if k.everyoneIsDue(guildID) {
+		everyone, listErr = k.everyone(ctx, guildID)
+	}
+	userIDs, err := k.singleMembers(ctx, guildID)
+	if err != nil {
+		return nil, err
+	}
+	single := make(map[string]bool)
 	for _, userID := range userIDs {
-		asked, err := k.keepMember(ctx, guildID, userID, roles, refused)
+		single[userID] = true
+	}
+	listed := make(map[string]*discordgo.Member)
+	for _, member := range everyone {
+		listed[member.User.ID] = member
+		if !single[member.User.ID] {
+			userIDs = append(userIDs, member.User.ID)
+		}
+	}
+
+	round := &roleRound{guildID: guildID, roles: roles, refused: make(map[string]error)}
+	defer func() {
+		if round.given > 0 {
+			log.Printf("[Guild %s] Gave a rank role to %d people", guildID, round.given)
+		}
+	}()
+	for _, userID := range userIDs {
+		asked, err := k.keepMember(ctx, round, userID, listed[userID])
 		switch {
 		case err == nil:
 			k.change(guildID, func(tasks *rankTasks) { delete(tasks.members, userID) })
@@ -266,91 +355,115 @@ func (k *rankKeeper) keepMembers(ctx context.Context, guildID string, userIDs []
 			if err := sleep(ctx, memberPause); err != nil {
 				return refusals, err
 			}
+			if len(k.due) > 0 {
+				return refusals, errOtherWork
+			}
 		}
 	}
-	return refusals, nil
+	return refusals, listErr
 }
 
-// keepMember makes sure that a member has the role of their rank and none of the
-// other nine. asked tells whether Discord was needed for that. A role that
-// Discord does not let the bot give or take is added to refused, and then not
-// tried again.
-func (k *rankKeeper) keepMember(ctx context.Context, guildID, userID string, roles map[int]string, refused map[string]error) (asked bool, err error) {
-	saved, err := k.store.MemberRank(ctx, guildID, userID)
+// keepMember makes sure that someone has the role of their rank and none of the
+// other nine. Whoever never signed up has the first rank. member is nil if it is
+// not known yet. asked tells whether Discord was needed.
+func (k *rankKeeper) keepMember(ctx context.Context, round *roleRound, userID string, member *discordgo.Member) (asked bool, err error) {
+	saved, err := k.store.MemberRank(ctx, round.guildID, userID)
 	if errors.Is(err, database.ErrNotFound) {
-		return false, nil
+		saved, err = &database.MemberRank{Rank: 1, RoleRank: 1}, nil // SetRoleRank does nothing for them
 	}
 	if err != nil {
 		return false, err
 	}
-	wanted := saved.WantedRoleRank()
 	setRoleRank := func(roleRank int) error {
 		if saved.RoleRank == roleRank {
 			return nil
 		}
 		saved.RoleRank = roleRank
-		return k.store.SetRoleRank(context.WithoutCancel(ctx), guildID, userID, roleRank)
+		return k.store.SetRoleRank(context.WithoutCancel(ctx), round.guildID, userID, roleRank)
+	}
+	// finish stores that there is nothing to do any more. Someone without a role
+	// gets it when the check of everybody finds that they can have one.
+	finish := func(hasRole bool) error {
+		k.change(round.guildID, func(tasks *rankTasks) {
+			delete(tasks.have, userID)
+			if hasRole {
+				tasks.have[userID] = true
+			}
+		})
+		return setRoleRank(saved.Rank)
 	}
 	if _, isTestPlayer := devplayers.Name(userID); isTestPlayer {
-		return false, setRoleRank(wanted)
+		return false, finish(false)
 	}
-	wantedID := roles[wanted]
-	if wanted != 0 && wantedID == "" {
+	wantedID := round.roles[saved.Rank]
+	if wantedID == "" {
 		return false, errNoRole
 	}
-	if err := refused[wantedID]; err != nil {
-		return false, err
-	}
 
-	var member *discordgo.Member
-	err = patiently(ctx, func() (err error) {
-		member, err = k.api.memberForRanks(ctx, guildID, userID)
-		return err
-	})
-	if isNoMember(err) {
-		return true, setRoleRank(wanted) // they get it when they come back
+	if member == nil {
+		if err := round.refused[wantedID]; err != nil {
+			return false, err
+		}
+		asked = true
+		err = patiently(ctx, func() (err error) {
+			member, err = k.api.memberForRanks(ctx, round.guildID, userID)
+			return err
+		})
+		if isNoMember(err) {
+			return asked, finish(false)
+		}
+		if err != nil {
+			return asked, fmt.Errorf("look up a member: %w", err)
+		}
 	}
-	if err != nil {
-		return true, fmt.Errorf("look up a member: %w", err)
+	if member.Pending || member.User != nil && member.User.Bot {
+		return asked, finish(false)
 	}
 	var others []string
-	for _, roleID := range roles {
+	for _, roleID := range round.roles {
 		if roleID != wantedID && slices.Contains(member.Roles, roleID) {
 			others = append(others, roleID)
 		}
 	}
-	missing := wantedID != "" && !slices.Contains(member.Roles, wantedID)
-	if missing || len(others) > 0 {
-		// After a crash halfway the next check must not trust what is stored.
-		if err := setRoleRank(database.RoleRankUnknown); err != nil {
-			return true, err
-		}
+	missing := !slices.Contains(member.Roles, wantedID)
+	if !missing && len(others) == 0 {
+		return asked, finish(true)
+	}
+	// After a crash halfway the next check must not trust what is stored.
+	if err := setRoleRank(database.RoleRankUnknown); err != nil {
+		return asked, err
 	}
 	if missing {
-		err := patiently(ctx, func() error { return k.api.addRole(ctx, guildID, userID, wantedID) })
+		if err := round.refused[wantedID]; err != nil {
+			return asked, err
+		}
+		asked = true
+		err := patiently(ctx, func() error { return k.api.addRole(ctx, round.guildID, userID, wantedID) })
 		if isNoMember(err) {
-			return true, setRoleRank(wanted)
+			return asked, finish(false)
 		}
 		if err != nil {
 			if isRefused(err) {
-				refused[wantedID] = err
+				round.refused[wantedID] = err
 			}
-			return true, fmt.Errorf("give the role %s: %w", ranks.Get(wanted).Name, err)
+			return asked, fmt.Errorf("give the role %s: %w", ranks.Get(saved.Rank).Name, err)
 		}
+		round.given++
 	}
 	for _, roleID := range others {
-		if err := refused[roleID]; err != nil {
-			return true, err
+		if err := round.refused[roleID]; err != nil {
+			return asked, err
 		}
-		err := patiently(ctx, func() error { return k.api.removeRole(ctx, guildID, userID, roleID) })
+		asked = true
+		err := patiently(ctx, func() error { return k.api.removeRole(ctx, round.guildID, userID, roleID) })
 		if err != nil && !isNoMember(err) && !hasCode(err, discordgo.ErrCodeUnknownRole) {
 			if isRefused(err) {
-				refused[roleID] = err
+				round.refused[roleID] = err
 			}
-			return true, fmt.Errorf("take a rank role away: %w", err)
+			return asked, fmt.Errorf("take a rank role away: %w", err)
 		}
 	}
-	return true, setRoleRank(wanted)
+	return asked, finish(true)
 }
 
 // isNoMember reports whether Discord says that someone is not in the server.

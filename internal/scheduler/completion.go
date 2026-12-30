@@ -345,7 +345,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 			MetricName: prepared[i].MetricName,
 			WeekNumber: prepared[i].Event.WeekNumber,
 			PickedBy:   prepared[i].Event.PickedBy,
-			PickNote:   prepared[i].PickNote,
+			PickNotes:  prepared[i].PickNotes,
 		})
 	}
 

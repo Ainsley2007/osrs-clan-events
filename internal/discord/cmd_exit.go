@@ -11,19 +11,19 @@ func (b *Bot) exitCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:        "exit",
-			Description: "Leave all competitions and stop tracking your accounts",
+			Description: "Stop taking part, with all your accounts",
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:        discordgo.ApplicationCommandOptionUser,
 					Name:        "user",
-					Description: "The user to remove from competitions (admin only)",
+					Description: "Who stops taking part (admins)",
 					Required:    false,
 				},
 			},
 		},
 		Handler: func(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			if i.GuildID == "" {
-				respondError(s, i.Interaction, fmt.Errorf("this command can only be used in a server"))
+				respondError(s, i.Interaction, errNotInServer)
 				return
 			}
 
@@ -35,7 +35,7 @@ func (b *Bot) exitCommand() Command {
 
 			actorID, _ := interactionActorID(i)
 
-			if err := respondDeferred(s, i.Interaction, "⏳ Leaving competitions..."); err != nil {
+			if err := respondDeferred(s, i.Interaction); err != nil {
 				log.Printf("Failed to defer exit interaction: %v", err)
 				return
 			}
@@ -44,16 +44,16 @@ func (b *Bot) exitCommand() Command {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.ExitCompetition(ctx, targetUser, i.GuildID); err != nil {
-					editDeferredFailure(s, i.Interaction, "Failed to leave competitions", err)
+					editDeferredError(s, i.Interaction, "", err)
 					return
 				}
 
 				if isOtherUser {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Removed <@%s> from all competitions.", targetUser))
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> removed <@%s> from competitions", actorID, targetUser))
+					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ <@%s> is out, with all accounts", targetUser))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> took out <@%s>, with all accounts", actorID, targetUser))
 				} else {
-					editDeferredContent(s, i.Interaction, "✅ Left all competitions.")
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> left all competitions", targetUser))
+					editDeferredContent(s, i.Interaction, "✅ You left, with all your accounts")
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("🚪 <@%s> left, with all accounts", targetUser))
 				}
 			})
 		},

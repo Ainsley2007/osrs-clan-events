@@ -17,6 +17,7 @@ import (
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/proofstorage"
+	"osrs-events/internal/usererr"
 )
 
 var (
@@ -94,7 +95,7 @@ func (s *Service) Submit(ctx context.Context, sent Submission) (*database.Split,
 		return nil, fmt.Errorf("load guild settings: %w", err)
 	}
 	if guild.PBProofsChannelID == "" {
-		return nil, errors.New("the channel for submissions is not ready yet, please try again later")
+		return nil, usererr.ChannelsNotReady
 	}
 	split := &database.Split{
 		GuildID:   sent.GuildID,
@@ -119,8 +120,8 @@ func (s *Service) publish(ctx context.Context, channelID string, split *database
 	// The link of a Discord attachment ends after about a day.
 	proofURL, err := s.proofStore.PersistFromURL(ctx, proofName(split.ID), split.ProofURL)
 	if err != nil {
-		log.Printf("Failed to store the screenshot of split %d: %v", split.ID, err)
-		return errors.New("your screenshot could not be saved, please try again")
+		// The reader gets the first text: that of err, if it has one.
+		return fmt.Errorf("split %d: %w: %w", split.ID, err, usererr.ScreenshotNotSaved)
 	}
 	split.ProofURL = proofURL
 	messageID, err := s.proofQueue.PostSplitForReview(channelID, split)

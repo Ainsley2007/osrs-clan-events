@@ -22,13 +22,16 @@ const (
 	// proof. The next click on the post does it after all.
 	postTimeout     = time.Minute
 	reactionTimeout = 10 * time.Second
+
+	colorWaiting = 0xF97316
+	maxCardTitle = 256
 )
 
 // proof is something in the proof queue that an admin approves or rejects.
 type proof interface {
 	status() database.PBSubmissionStatus
-	// describe tells the admins what it is and whose.
-	describe() string
+	// labels name it in the admin log.
+	labels() proofLabels
 	approve(ctx context.Context, adminID string) (*approval, error)
 	reject(ctx context.Context, adminID string) error
 	// reviewer is the ID of who decided.
@@ -37,15 +40,35 @@ type proof interface {
 	approvedEarlier(ctx context.Context) (*approval, error)
 }
 
+type proofLabels struct {
+	kind  string // "PB"
+	name  string // may be empty
+	value string // the time, or what the drop is worth
+	names string // mentions of who took part
+	owner string // mention of who sent it in
+}
+
+// title writes "**PB approved: TFA Duo** · 01:50.00".
+func (l proofLabels) title(what string) string {
+	if l.name != "" {
+		what += ": " + escapeMarkdown(l.name)
+	}
+	return joinParts("**"+what+"**", l.value)
+}
+
 // approval is what an approved proof changes on Discord.
 type approval struct {
-	line   string // replaces the post
-	points string // for the admins: who got how many, or why nobody
+	card   *discordgo.MessageEmbed // replaces the one of the post
+	points string                  // lines for the admins: who got how many, or why nobody
 	award  *database.AwardResult
 }
 
 func (a *approval) isPaid() bool {
-	return slices.ContainsFunc(a.award.Members, func(m database.MemberAward) bool { return m.Points > 0 })
+	return paidAnyone(a.award.Members)
+}
+
+func paidAnyone(members []database.MemberAward) bool {
+	return slices.ContainsFunc(members, func(m database.MemberAward) bool { return m.Points > 0 })
 }
 
 func (b *Bot) messageReactionAdd(s *discordgo.Session, event *discordgo.MessageReactionAdd) {
@@ -98,9 +121,9 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 		return
 	}
 	var approved *approval
-	what := "a post"
+	var labels proofLabels
 	if err == nil {
-		what = proof.describe()
+		labels = proof.labels()
 		if proof.status() != database.PBSubmissionPending {
 			b.finishReview(ctx, guildID, channelID, messageID, proof)
 			return
@@ -116,16 +139,15 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 	case err != nil:
 		log.Printf("[Guild %s] The %s of %s on message %s did not count: %v", guildID, emoji, adminID, messageID, err)
 		b.takeOffReaction(channelID, messageID, emoji, adminID)
-		b.logAction(ctx, guildID, fmt.Sprintf("⚠️ The %s of <@%s> did not count for %s: %s. [Open the post](%s)",
-			emoji, adminID, what, whyNotCounted(err), discordMessageJumpURL(guildID, channelID, messageID)))
+		b.logReview(ctx, guildID, notCountedText(emoji, labels, err, discordMessageJumpURL(guildID, channelID, messageID)), colorProblem)
 	case approved == nil:
 		log.Printf("[Guild %s] %s rejected message %s", guildID, adminID, messageID)
-		if b.logAction(ctx, guildID, rejectedLogLine(adminID, what)) {
+		if b.logReview(ctx, guildID, rejectedText(labels, adminID, false), colorProblem) {
 			b.removePost(channelID, messageID)
 		}
 	default:
 		log.Printf("[Guild %s] %s approved message %s", guildID, adminID, messageID)
-		logged := b.logAction(ctx, guildID, approvedLogLine(adminID, what, approved.points))
+		logged := b.logReview(ctx, guildID, approvedText(labels, approved.points, adminID, false), colorSolved)
 		if approved.award.RankChanged {
 			b.ranks.publishSoon() // after the line about the points, which is the reason for the post
 		}
@@ -133,7 +155,7 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 			b.leaderboardService.refreshSoon(guildID)
 		}
 		if logged {
-			b.shrinkPost(channelID, messageID, approved.line)
+			b.showApproved(channelID, messageID, approved.card)
 		}
 	}
 }
@@ -153,31 +175,48 @@ func (b *Bot) findProof(ctx context.Context, guildID, messageID string) (proof, 
 	return &splitProof{bot: b, split: split}, nil
 }
 
-func whyNotCounted(err error) string {
+func approvedText(proof proofLabels, points, reviewerID string, late bool) string {
+	return fmt.Sprintf("%s %s\n%s\nApproved by %s", pb.ApproveEmoji, proof.title(proof.kind+" approved"), points, reviewerLabel(reviewerID, late))
+}
+
+func rejectedText(proof proofLabels, reviewerID string, late bool) string {
+	return fmt.Sprintf("%s %s\n%s\nRejected by %s", pb.RejectEmoji, proof.title(proof.kind+" rejected"), proof.names, reviewerLabel(reviewerID, late))
+}
+
+// notCountedText tells why the click of an admin changed nothing. proof is empty
+// if the bot could not find out what the post is about.
+func notCountedText(emoji string, proof proofLabels, err error, postURL string) string {
+	what := "Not approved"
+	if emoji == pb.RejectEmoji {
+		what = "Not rejected"
+	}
+	if proof.name == "" {
+		proof.name = proof.kind
+	}
+	return fmt.Sprintf("⚠️ %s\n%s\n[Open the post](%s)", proof.title(what), whyNotCounted(err, proof.owner), postURL)
+}
+
+func whyNotCounted(err error, owner string) string {
 	switch {
 	case pb.IsAlreadyReviewed(err):
-		return "it was reviewed already"
+		return "It was reviewed already"
 	case pb.IsSubmissionNotImproving(err):
-		return "the time is not faster any more than the PB they have now. Reject it with " + pb.RejectEmoji
+		return owner + " has a faster PB already. Reject it with " + pb.RejectEmoji
 	case errors.Is(err, proofstorage.ErrUnavailableProof):
-		return "the screenshot could not be stored. Try again later, or reject it with " + pb.RejectEmoji
+		return "The screenshot could not be stored. Try again later, or reject it with " + pb.RejectEmoji
 	}
-	return "something went wrong in the bot. Try again"
+	return "Something went wrong in the bot. Try again"
 }
 
-func approvedLogLine(adminID, what, points string) string {
-	return fmt.Sprintf("✅ %s approved %s: %s.", reviewerLabel(adminID), what, points)
-}
-
-func rejectedLogLine(adminID, what string) string {
-	return fmt.Sprintf("❌ %s rejected %s.", reviewerLabel(adminID), what)
-}
-
-func reviewerLabel(id string) string {
-	if id == "" || id == database.SystemReviewerID {
-		return "The bot"
+func reviewerLabel(id string, late bool) string {
+	label := "the bot"
+	if id != "" && id != database.SystemReviewerID {
+		label = "<@" + id + ">"
 	}
-	return "<@" + id + ">"
+	if late {
+		label += ", earlier"
+	}
+	return label
 }
 
 // finishReview does what is left of an earlier decision, if the post still looks
@@ -195,14 +234,13 @@ func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID st
 		}
 		return
 	}
-	const late = " This line comes late."
 	if proof.status() == database.PBSubmissionRejected {
-		if b.logAction(ctx, guildID, rejectedLogLine(proof.reviewer(), proof.describe())+late) {
+		if b.logReview(ctx, guildID, rejectedText(proof.labels(), proof.reviewer(), true), colorProblem) {
 			b.removePost(channelID, messageID)
 		}
 		return
 	}
-	if len(message.Embeds) == 0 {
+	if showsApproved(message) {
 		if hasOwnReviewReaction(message) { // clearing them failed
 			b.clearReactions(channelID, messageID)
 		}
@@ -213,9 +251,23 @@ func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID st
 		log.Printf("Failed to load an approved proof for message %s: %v", messageID, err)
 		return
 	}
-	if b.logAction(ctx, guildID, approvedLogLine(proof.reviewer(), proof.describe(), approved.points)+late) {
-		b.shrinkPost(channelID, messageID, approved.line)
+	if b.logReview(ctx, guildID, approvedText(proof.labels(), approved.points, proof.reviewer(), true), colorSolved) {
+		b.showApproved(channelID, messageID, approved.card)
 	}
+}
+
+// oldApprovedTitle is the title that the first version gave to the card of an
+// approved PB.
+const oldApprovedTitle = "PB Submission Reviewed"
+
+// showsApproved reports whether a post in the proof queue is that of an approved
+// proof, in the look of any version. One version left a line without a card.
+func showsApproved(message *discordgo.Message) bool {
+	if len(message.Embeds) == 0 {
+		return true
+	}
+	title := message.Embeds[0].Title
+	return title == oldApprovedTitle || strings.HasPrefix(title, pb.ApproveEmoji)
 }
 
 // hasOwnReviewReaction reports whether the ✅ or ❌ of the bot is on a message.
@@ -236,16 +288,16 @@ func (b *Bot) removePost(channelID, messageID string) {
 	}
 }
 
-// shrinkPost replaces the post of an approved proof by one line without
-// reactions.
-func (b *Bot) shrinkPost(channelID, messageID, line string) {
+// showApproved gives the post of an approved proof its last card and takes the
+// reactions off.
+func (b *Bot) showApproved(channelID, messageID string, card *discordgo.MessageEmbed) {
 	ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
 	defer cancel()
 	err := b.insist(ctx, discordgo.EndpointChannelMessage(channelID, ""), func() error {
-		return b.api.edit(ctx, channelID, messageID, line, nil)
+		return b.api.edit(ctx, channelID, messageID, "", []*discordgo.MessageEmbed{card}, nil)
 	})
 	if err != nil {
-		log.Printf("Failed to shrink approved proof message %s: %v", messageID, err)
+		log.Printf("Failed to change approved proof message %s: %v", messageID, err)
 		return
 	}
 	b.clearReactions(channelID, messageID)
@@ -273,20 +325,30 @@ func (b *Bot) takeOffReaction(channelID, messageID, emoji, userID string) {
 	}
 }
 
-// approvedProofLine is what stays in the proof queue: the title and the parts
-// that are not empty.
-func approvedProofLine(title, proofURL string, parts ...string) string {
-	line := []string{"✅ **" + title + "**"}
-	for _, part := range parts {
-		if part != "" {
-			line = append(line, part)
-		}
+// waitingCard is the card of a proof that an admin has to look at.
+func waitingCard(title, text, screenshotURL string) *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{
+		Title:       truncateRunes("⏳ "+title, maxCardTitle),
+		Description: text,
+		Color:       colorWaiting,
+		Image:       &discordgo.MessageEmbedImage{URL: screenshotURL},
+		Footer:      &discordgo.MessageEmbedFooter{Text: fmt.Sprintf("Admins: %s approves, %s rejects", pb.ApproveEmoji, pb.RejectEmoji)},
 	}
-	if proofURL != "" {
-		// The angle brackets keep Discord from showing the picture under the line.
-		line = append(line, "[screenshot](<"+proofURL+">)")
+}
+
+// approvedCard replaces it after the approval. points is empty if nobody got any.
+func approvedCard(title, names, points, screenshotURL string) *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{
+		Title:       truncateRunes(pb.ApproveEmoji+" "+title, maxCardTitle),
+		Description: joinParts(names, points),
+		Color:       colorSolved,
+		Image:       &discordgo.MessageEmbedImage{URL: screenshotURL},
 	}
-	return strings.Join(line, " · ")
+}
+
+// joinParts puts a dot between the parts that are not empty.
+func joinParts(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), " · ")
 }
 
 // derefString returns *p, or "" when p is nil.
@@ -306,8 +368,14 @@ type pbProof struct {
 
 func (p *pbProof) status() database.PBSubmissionStatus { return p.submission.Status }
 
-func (p *pbProof) describe() string {
-	return fmt.Sprintf("the PB **%s** · %s of %s", p.category.DisplayName, derefString(p.submission.TimeText), mentions(pb.Members(p.submission)))
+func (p *pbProof) labels() proofLabels {
+	return proofLabels{
+		kind:  "PB",
+		name:  p.category.DisplayName,
+		value: derefString(p.submission.TimeText),
+		names: mentions(pb.Members(p.submission)),
+		owner: memberLabel(p.submission.DiscordUserID),
+	}
 }
 
 func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error) {
@@ -317,21 +385,25 @@ func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error
 	}
 	p.submission = result.Submission
 	p.bot.pbBoard.refreshSoon(p.submission.GuildID)
-	return &approval{line: p.line(result.Place, result.Award.Members), points: p.pointsForAdmins(result), award: result.Award}, nil
+	return &approval{card: p.card(result.Place, result.Award.Members), points: p.pointsForAdmins(result), award: result.Award}, nil
 }
 
 func (p *pbProof) pointsForAdmins(result *pb.ModerationResult) string {
+	names := mentions(pb.Members(p.submission))
 	switch {
 	case !result.Pays:
-		return p.bot.whyBeforeStart()
+		return names + ": " + p.bot.whyBeforeStart()
 	case competition.PBPoints(result.Place) == 0:
-		return "no points, because it is not in the top 3"
+		return names + ": no points, not in the top 3"
 	}
-	points := adminPoints(result.Award.Members)
-	if pb.HasUnknownTeammates(p.submission) {
-		points += ". The teammates get nothing, because the bot did not store who they are when this was sent in"
+	return adminPoints(result.Award.Members) + p.unknownTeammates()
+}
+
+func (p *pbProof) unknownTeammates() string {
+	if !pb.HasUnknownTeammates(p.submission) {
+		return ""
 	}
-	return points
+	return "\nThe teammates get nothing: the bot did not store who they are"
 }
 
 func (p *pbProof) reject(ctx context.Context, adminID string) error {
@@ -346,14 +418,25 @@ func (p *pbProof) approvedEarlier(ctx context.Context) (*approval, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &approval{line: p.line(0, paid), points: earlierPoints(paid)}, nil // the place of that moment is not stored
+	earlier := &approval{card: p.card(0, paid), points: earlierPoints(paid)} // the place of that moment is not stored
+	if paidAnyone(paid) {
+		earlier.points += p.unknownTeammates()
+	}
+	return earlier, nil
 }
 
-func (p *pbProof) line(place int, paid []database.MemberAward) string {
+func (p *pbProof) card(place int, paid []database.MemberAward) *discordgo.MessageEmbed {
 	points := publicPoints(paid, !pb.HasUnknownTeammates(p.submission))
 	if points != "" && place != 0 {
 		points = pbPlaceMedal(place) + " " + points
 	}
-	return approvedProofLine(p.category.DisplayName, p.submission.ProofURL,
-		escapeMarkdown(pb.SubmissionLeaderboardDisplayName(p.submission)), derefString(p.submission.TimeText), points)
+	return approvedCard(pbTitle(p.submission, p.category), pbNames(p.submission), points, p.submission.ProofURL)
+}
+
+func pbTitle(submission *database.PBSubmission, category *database.PBCategory) string {
+	return joinParts(category.DisplayName, derefString(submission.TimeText))
+}
+
+func pbNames(submission *database.PBSubmission) string {
+	return escapeMarkdown(pb.SubmissionLeaderboardDisplayName(submission))
 }

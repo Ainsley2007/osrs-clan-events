@@ -1,8 +1,13 @@
 package discord
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"strings"
+
+	"osrs-events/internal/competition"
+	"osrs-events/internal/usererr"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -11,19 +16,19 @@ func (b *Bot) removeCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:        "remove",
-			Description: "Remove an OSRS account from tracking",
+			Description: "Take out one of your accounts",
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:         discordgo.ApplicationCommandOptionString,
 					Name:         "rsn",
-					Description:  "The RuneScape username to remove",
+					Description:  "The account to take out",
 					Required:     true,
 					Autocomplete: true,
 				},
 				{
 					Type:        discordgo.ApplicationCommandOptionUser,
 					Name:        "user",
-					Description: "The user to remove the account from (admin only)",
+					Description: "Whose account it is (admins)",
 					Required:    false,
 				},
 			},
@@ -32,7 +37,7 @@ func (b *Bot) removeCommand() Command {
 			data := i.ApplicationCommandData()
 
 			if i.GuildID == "" {
-				respondError(s, i.Interaction, fmt.Errorf("this command can only be used in a server"))
+				respondError(s, i.Interaction, errNotInServer)
 				return
 			}
 
@@ -52,7 +57,7 @@ func (b *Bot) removeCommand() Command {
 
 			actorID, _ := interactionActorID(i)
 
-			if err := respondDeferred(s, i.Interaction, "⏳ Removing account..."); err != nil {
+			if err := respondDeferred(s, i.Interaction); err != nil {
 				log.Printf("Failed to defer remove interaction: %v", err)
 				return
 			}
@@ -60,19 +65,31 @@ func (b *Bot) removeCommand() Command {
 			b.wg.Go(func() {
 				ctx, cancel := cmdContext()
 				defer cancel()
-				if err := b.accountService.RemoveAccount(ctx, targetUser, i.GuildID, rsn); err != nil {
-					editDeferredFailure(s, i.Interaction, "Failed to remove account", err)
+				removed, err := b.accountService.RemoveAccount(ctx, targetUser, i.GuildID, rsn)
+				if err != nil {
+					editDeferredError(s, i.Interaction, "Not removed", withAccountOwner(err, rsn, targetUser, isOtherUser))
 					return
 				}
+				editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ `%s`%s is removed", removed, ofMember(targetUser, isOtherUser)))
 
 				if isOtherUser {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Removed RSN `%s` from <@%s>.", rsn, targetUser))
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s` from <@%s>", actorID, rsn, targetUser))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s` from <@%s>", actorID, removed, targetUser))
 				} else {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Removed RSN `%s`.", rsn))
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s`", targetUser, rsn))
+					b.logAction(ctx, i.GuildID, fmt.Sprintf("➖ <@%s> removed account `%s`", targetUser, removed))
 				}
 			})
 		},
 	}
+}
+
+// withAccountOwner tells who does not have the account, if that is what went wrong.
+func withAccountOwner(err error, rsn, userID string, isOtherUser bool) error {
+	rsn = strings.TrimSpace(rsn)
+	switch {
+	case !errors.Is(err, competition.ErrAccountNotFound):
+		return err
+	case isOtherUser:
+		return usererr.New("<@%s> has no account `%s` here", userID, rsn)
+	}
+	return usererr.New("you have no account `%s` here", rsn)
 }

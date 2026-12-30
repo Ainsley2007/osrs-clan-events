@@ -1,6 +1,7 @@
 package pb
 
 import (
+	"regexp"
 	"strings"
 
 	"osrs-events/internal/database"
@@ -43,4 +44,17 @@ func Members(submission *database.PBSubmission) []database.ProofMember {
 // before the bot stored who they are.
 func HasUnknownTeammates(submission *database.PBSubmission) bool {
 	return len(submission.Teammates) == 0 && SubmissionLeaderboardDisplayName(submission) != strings.TrimSpace(submission.DisplayName)
+}
+
+// teamSize finds the size of a team in the name of a category.
+var teamSize = regexp.MustCompile(`(?i)\b(duo|trio|[2-9]-man)\b`)
+
+// IsTeamCategory reports whether a category is for a team, according to its name.
+func IsTeamCategory(category *database.PBCategory) bool {
+	return teamSize.MatchString(category.DisplayName)
+}
+
+// MissesTeammates reports whether a submission for a team names nobody else.
+func MissesTeammates(submission *database.PBSubmission, category *database.PBCategory) bool {
+	return IsTeamCategory(category) && len(submission.Teammates) == 0 && !HasUnknownTeammates(submission)
 }

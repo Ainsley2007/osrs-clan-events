@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -66,7 +67,7 @@ var troubles = []trouble{
 		for _, rsn := range []string{"Player 3", "Player 21", "Zezima"} {
 			b.hiscores.errs[rsn] = &osrs.PlayerNotFoundError{RSN: rsn}
 		}
-	}, "the hiscores gave no usable answer for Player 7 (hiscores HTTP 503).", 0},
+	}, "the hiscores gave no usable answer for Player 7 (hiscores HTTP 503)", 0},
 	{"slow hiscores", func(b *devBot) { b.hiscores.delay = 9 * time.Second }, "it took too long", 0},
 	{"no turn before the time limit", func(b *devBot) {
 		for range 285 {
@@ -140,32 +141,33 @@ func TestStartWithManyAccounts(t *testing.T) {
 				reply := b.command("owner", "start")
 				wantContains(t, "first reply", b.discord.replies[0], "can take a few minutes")
 				b.wantRunning(t, tt.found)
-				by := "Started by: <@owner>"
+				by := "Started by <@owner>"
 				if tt.why != "" {
-					by = "Requested by: <@owner>"
+					by = "Requested by <@owner>"
 				}
-				title, text, _ := strings.Cut(strings.TrimPrefix(reply, "**"), "**\n")
-				if got, want := b.lastAdminLog(), title+" "+text+"\n\n"+by; got != want {
+				if got, want := b.lastAdminLog(), " "+reply+"\n\n"+by; got != want {
 					t.Errorf("admin log = %q, want the same as the reply: %q", got, want)
 				}
-				_, names, _ := strings.Cut(reply, "**Not found on the hiscores")
-				_, names, _ = strings.Cut(names, ":** ")
+				_, names, _ := strings.Cut(reply, "**Not found on the hiscores:** ")
+				if tt.why == "" {
+					_, names, _ = strings.Cut(strings.ReplaceAll(reply, "`", ""), "\n\n⚠️ Not on the hiscores, so without a start value yet: ")
+				}
 				names, _, _ = strings.Cut(names, "\n")
 				if want := strings.Join(notFound, ", "); names != want {
 					t.Errorf("reply = %q, want it to name the accounts that were not found: %q", reply, want)
 				}
 				if tt.why == "" {
-					wantContains(t, "reply", reply, "Competitions Started", "Drawn at random, without the vote or `/force-next`")
+					wantContains(t, "reply", reply, "✅ **The week started**", "\nEnds <t:1798934400:R>. Picked at random")
 					b.wantOneCallPerAccount(t)
 					return
 				}
-				wantContains(t, "reply", reply, "Competitions Not Started", "Nothing was started, because "+tt.why, "try `/start` again")
+				wantContains(t, "reply", reply, "⚠️ **The week did not start:** "+tt.why, "ry `/start` again")
 				fixNames := strings.Contains(reply, "fix it with `/rename` or `/remove`") && strings.Contains(reply, "try again later")
 				if tooFew := len(notFound) == manyAccounts/2; fixNames != tooFew {
 					t.Errorf("reply = %q, tells to check the names: %v, want %v", reply, fixNames, tooFew)
 				}
 				b.endTrouble()
-				wantContains(t, "second reply", b.command("owner", "start"), "Competitions Started")
+				wantContains(t, "second reply", b.command("owner", "start"), "✅ **The week started**")
 				b.wantRunning(t, manyAccounts)
 				b.wantOneCallPerAccount(t)
 			})
@@ -195,10 +197,10 @@ func TestShutdownDuringStart(t *testing.T) {
 	runManyAccounts(t, func(t *testing.T, b *devBot) {
 		b.shutDownDuring(t, "start")
 		b.wantRunning(t, 0)
-		wantContains(t, "reply", b.discord.replies[len(b.discord.replies)-1], "Nothing was started", "the bot is restarting")
-		wantContains(t, "admin log", b.lastAdminLog(), "Nothing was started", "the bot is restarting", "Requested by: <@owner>")
+		wantContains(t, "reply", b.discord.replies[len(b.discord.replies)-1], "⚠️ **The week did not start:** the bot is restarting. Try `/start` again")
+		wantContains(t, "admin log", b.lastAdminLog(), "⚠️ **The week did not start:** the bot is restarting. Try `/start` again\n\nRequested by <@owner>")
 		b.start(t)
-		wantContains(t, "reply after the restart", b.command("owner", "start"), "Competitions Started")
+		wantContains(t, "reply after the restart", b.command("owner", "start"), "✅ **The week started**")
 		b.wantRunning(t, manyAccounts)
 	})
 }
@@ -221,8 +223,25 @@ func TestShutdownWhileStartSaves(t *testing.T) {
 		if b.running.Err() == nil {
 			t.Fatal("the bot was not stopped")
 		}
-		wantContains(t, "reply", reply, "Competitions Started")
+		wantContains(t, "reply", reply, "✅ **The week started**")
 		b.wantRunning(t, manyAccounts)
+	})
+}
+
+// cannotSaveWeek is a store on which /start fails when it saves.
+type cannotSaveWeek struct{ *database.SQLiteStore }
+
+func (cannotSaveWeek) CreateEventsWithSnapshots(context.Context, []*database.EventWithSnapshots) error {
+	return errors.New("disk full")
+}
+
+func TestStartWithATechnicalError(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.eventService = competition.NewEventService(cannotSaveWeek{b.store}, b.snapshotService, b.metrics)
+		b.wantAnswer(t, "❌ Something went wrong in the bot. Try again in a minute", "owner", "start")
+		if got, want := b.lastAdminLog(), " ⚠️ **The week did not start:** something went wrong in the bot. Try `/start` again\n\nRequested by <@owner>"; got != want {
+			t.Errorf("admin log = %q, want %q", got, want)
+		}
 	})
 }
 
@@ -239,8 +258,8 @@ func TestTwoStartsAtOnce(t *testing.T) {
 		if len(results) != 2 {
 			t.Fatalf("results = %q, want one for each command", results)
 		}
-		wantContains(t, "first result", results[0], "Competitions Started")
-		wantContains(t, "second result", results[1], "are already running, until <t:1798934400:F>")
+		wantContains(t, "first result", results[0], "✅ **The week started**")
+		wantContains(t, "second result", results[1], "⏰ This week runs already. It ends <t:1798934400:R>")
 	})
 }
 
@@ -263,9 +282,9 @@ func TestStartWhenOnlyOneRuns(t *testing.T) {
 
 				reply := b.command("owner", "start")
 				for what, text := range map[string]string{"reply": reply, "admin log": b.lastAdminLog()} {
-					wantContains(t, what, text, "Competitions Started", "**"+strings.ToUpper(string(missing))+":** ", "(Week 2)")
-					if strings.Contains(text, "**"+strings.ToUpper(string(other))+":**") {
-						t.Errorf("%s = %q names the competition that was already running", what, text)
+					wantContains(t, what, text, "✅ **The week started**", eventEmoji(missing)+" ")
+					if strings.Contains(text, eventEmoji(other)) {
+						t.Errorf("%s = %q names the one that was already running", what, text)
 					}
 				}
 				if got := b.event(t, missing); !got.EndTime.Equal(before.EndTime) || !got.StartTime.Equal(time.Now()) {
@@ -276,7 +295,7 @@ func TestStartWhenOnlyOneRuns(t *testing.T) {
 				}
 
 				logs := len(b.discord.adminLog)
-				wantContains(t, "reply when both run", b.command("owner", "start"), "already running", fmt.Sprintf("until <t:%d:F>", before.EndTime.Unix()))
+				wantContains(t, "reply when both run", b.command("owner", "start"), fmt.Sprintf("⏰ This week runs already. It ends <t:%d:R>", before.EndTime.Unix()))
 				if len(b.discord.adminLog) != logs {
 					t.Errorf("admin log = %q, want nothing new when both run", b.lastAdminLog())
 				}
@@ -300,17 +319,18 @@ func TestStartThatPassesTheEndOfTheWeek(t *testing.T) {
 	})
 }
 
+// The countdowns are for the clock of Discord, which does not jump.
 func TestStartWhenTheWeekIsOver(t *testing.T) {
 	for closed, want := range map[database.EventType]string{
-		database.EventTypeBOTW: "The Boss of the Week is already running, until <t:1799539200:F>. The Skill of the Week ended <t:1798934400:F>, and the bot starts the next one by itself.",
-		database.EventTypeSOTW: "The Skill of the Week is already running, until <t:1799539200:F>. The Boss of the Week ended <t:1798934400:F>, and the bot starts the next one by itself.",
+		database.EventTypeBOTW: "The Boss of the Week is already running, and ends <t:1799236800:R>. The Skill of the Week ended <t:1798632000:R>, and the bot starts the next one by itself.",
+		database.EventTypeSOTW: "The Skill of the Week is already running, and ends <t:1799236800:R>. The Boss of the Week ended <t:1798632000:R>, and the bot starts the next one by itself.",
 	} {
 		t.Run(string(closed), func(t *testing.T) {
 			runWithBoards(t, func(t *testing.T, b *devBot) {
 				b.command("owner", "start")
 				b.stop() // no week change
 				b.jump("owner", "sunday")
-				wantContains(t, "reply", b.command("owner", "start"), "ended <t:1798934400:F>", "starts the next ones by itself")
+				wantContains(t, "reply", b.command("owner", "start"), "ended <t:1798632000:R>", "starts the next ones by itself")
 
 				// A week change that broke off closed only one of the two.
 				if err := b.store.DeactivateEvent(t.Context(), b.event(t, closed).ID); err != nil {

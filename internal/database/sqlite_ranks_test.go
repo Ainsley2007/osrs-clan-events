@@ -64,8 +64,14 @@ func TestRanksNeverDropExceptByACorrection(t *testing.T) {
 	if err := store.DeleteParticipant(ctx, "u1", "g1"); err != nil {
 		t.Fatal(err)
 	}
+	if members, err := store.MembersWithOtherRole(ctx, "g1"); err != nil || len(members) != 1 || members[0].Rank != 6 {
+		t.Errorf("MembersWithOtherRole() = %v, %v, want the former member, who keeps rank 6", members, err)
+	}
+	if err := store.SetRoleRank(ctx, "g1", "u1", 6); err != nil {
+		t.Fatal(err)
+	}
 	if members, err := store.MembersWithOtherRole(ctx, "g1"); err != nil || len(members) != 0 {
-		t.Errorf("MembersWithOtherRole() = %v, %v, want nobody: a former member without a role is right", members, err)
+		t.Errorf("MembersWithOtherRole() = %v, %v, want nobody: the former member has their role", members, err)
 	}
 	mustSaveParticipant(t, store, "u1", "g1")
 	if err := store.SettleNewMemberRank(ctx, "g1", "u1", rankPer(1)); err != nil {
