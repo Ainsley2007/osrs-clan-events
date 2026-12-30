@@ -5,11 +5,16 @@ package proofstorage
 import (
 	"context"
 	"errors"
+
+	"osrs-events/internal/usererr"
 )
 
 // ErrUnavailableProof is returned when a proof image could not be downloaded
 // or stored.
 var ErrUnavailableProof = errors.New("proof media could not be persisted")
+
+// ErrTooBig is returned, with ErrUnavailableProof, for an image over maxProofBytes.
+const ErrTooBig = usererr.Error("the picture is too big, at most 10 MB")
 
 // Store keeps durable copies of proof images. The name of a proof must be unique:
 // a PB and a drop split can have the same submission number.

@@ -44,11 +44,15 @@ func (b *devBot) wantLogLines(t *testing.T, lines ...string) {
 type brokenStorage struct {
 	proofstorage.OriginalLinks
 	broken bool
+	tooBig bool
 }
 
 func (s *brokenStorage) Owns(string) bool { return false }
 
 func (s *brokenStorage) PersistFromURL(ctx context.Context, name, url string) (string, error) {
+	if s.tooBig {
+		return "", fmt.Errorf("%w: %w", proofstorage.ErrUnavailableProof, proofstorage.ErrTooBig)
+	}
 	if s.broken {
 		return "", proofstorage.ErrUnavailableProof
 	}

@@ -146,6 +146,16 @@ func TestAnswersToASentInSplit(t *testing.T) {
 	})
 }
 
+func TestAnswersToAPictureThatIsTooBig(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.useStorage(t, &brokenStorage{tooBig: true})
+		const want = "❌ Not sent in: the picture is too big, at most 10 MB"
+		b.wantAnswer(t, want, ada, "submit-pb", textOption("category", "vorkath"), screenshotOption(), textOption("time", "01:00.00"))
+		b.wantAnswer(t, want, ada, "submit-split", textOption("value", "45m"), screenshotOption())
+		b.wantNothingSentIn(t)
+	})
+}
+
 func TestAnswersToForceNext(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		b.wantAnswer(t, "❌ Choose a boss, a skill or both", "owner", "force-next")

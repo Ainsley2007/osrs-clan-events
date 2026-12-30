@@ -120,7 +120,8 @@ func (s *Service) publish(ctx context.Context, channelID string, split *database
 	// The link of a Discord attachment ends after about a day.
 	proofURL, err := s.proofStore.PersistFromURL(ctx, proofName(split.ID), split.ProofURL)
 	if err != nil {
-		return fmt.Errorf("%w: split %d: %w", usererr.ScreenshotNotSaved, split.ID, err)
+		// The reader gets the first text: that of err, if it has one.
+		return fmt.Errorf("split %d: %w: %w", split.ID, err, usererr.ScreenshotNotSaved)
 	}
 	split.ProofURL = proofURL
 	messageID, err := s.proofQueue.PostSplitForReview(channelID, split)

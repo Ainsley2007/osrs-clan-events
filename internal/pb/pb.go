@@ -245,7 +245,8 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 	proofURL, err := s.proofStore.PersistFromURL(ctx, proofName(submission.ID), input.ProofURL)
 	if err != nil {
 		s.abandonSubmission(ctx, submission.ID)
-		return nil, nil, fmt.Errorf("%w: %w", usererr.ScreenshotNotSaved, err)
+		// The reader gets the first text: that of err, if it has one.
+		return nil, nil, fmt.Errorf("%w: %w", err, usererr.ScreenshotNotSaved)
 	}
 	if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, now); err != nil {
 		s.abandonSubmission(ctx, submission.ID)
