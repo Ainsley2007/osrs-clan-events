@@ -430,17 +430,17 @@ func TestChangesInTheListChangeTheRoles(t *testing.T) {
 func TestOtherPointsInTheListOnlyRaiseRanks(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.skipRanksLine(t)
-		for user, points := range map[string]int{"a": 60_000, "b": 104_000, "c": 118_000, "d": 134_000, "e": 28_000, "f": 690_000, "g": 1_400_000} {
+		for user, points := range map[string]int{"a": 60_000, "b": 104_000, "c": 118_000, "d": 134_000, "e": 28_000, "f": 980_000, "g": 1_400_000} {
 			b.member(t, user, points)
 		}
 		letSchedulerRun()
-		b.wantRoles(t, "a: Ruby", "b: Diamond", "c: Diamond", "d: Dragonstone", "e: Emerald", "f: Hero", "g: Myth")
+		b.wantRoles(t, "a: Ruby", "b: Diamond", "c: Diamond", "d: Dragonstone", "e: Emerald", "f: Legend", "g: Myth")
 		b.wantRankPosts(t)
 		b.discord.takeRoleChanges()
 
 		b.stop()
 		changeList(t, func(list []ranks.Rank) {
-			for i, points := range []int{0, 10_000, 30_000, 60_000, 100_000, 200_000, 350_000, 700_000, 1_000_000, 2_000_000} {
+			for i, points := range []int{0, 10_000, 30_000, 60_000, 100_000, 200_000, 350_000, 600_000, 1_000_000, 2_000_000} {
 				list[i].Points = points
 			}
 		})
@@ -452,7 +452,7 @@ func TestOtherPointsInTheListOnlyRaiseRanks(t *testing.T) {
 			"⬆️ New rank: Dragonstone\n<@c> was Diamond\nGive `Acc c` this rank in the game",
 		}
 		b.wantRankPosts(t, posts...)
-		b.wantRoles(t, "a: Diamond", "b: Dragonstone", "c: Dragonstone", "d: Dragonstone", "e: Emerald", "f: Hero", "g: Myth")
+		b.wantRoles(t, "a: Diamond", "b: Dragonstone", "c: Dragonstone", "d: Dragonstone", "e: Emerald", "f: Legend", "g: Myth")
 		b.wantRoleChanges(t, "+Diamond a", "-Ruby a", "+Dragonstone b", "-Diamond b", "+Dragonstone c", "-Diamond c")
 
 		b.restart(t)
