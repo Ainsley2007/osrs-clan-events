@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -224,6 +225,23 @@ func TestShutdownWhileStartSaves(t *testing.T) {
 		}
 		wantContains(t, "reply", reply, "✅ **The week started**")
 		b.wantRunning(t, manyAccounts)
+	})
+}
+
+// cannotSaveWeek is a store on which /start fails when it saves.
+type cannotSaveWeek struct{ *database.SQLiteStore }
+
+func (cannotSaveWeek) CreateEventsWithSnapshots(context.Context, []*database.EventWithSnapshots) error {
+	return errors.New("disk full")
+}
+
+func TestStartWithATechnicalError(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.eventService = competition.NewEventService(cannotSaveWeek{b.store}, b.snapshotService, b.metrics)
+		b.wantAnswer(t, "❌ Something went wrong in the bot. Try again in a minute", "owner", "start")
+		if got, want := b.lastAdminLog(), " ⚠️ **The week did not start:** something went wrong in the bot. Try `/start` again\nRequested by <@owner>"; got != want {
+			t.Errorf("admin log = %q, want %q", got, want)
+		}
 	})
 }
 

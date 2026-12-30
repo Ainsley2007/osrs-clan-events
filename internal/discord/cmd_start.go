@@ -64,12 +64,14 @@ func (b *Bot) runStartAndReport(s *discordgo.Session, i *discordgo.InteractionCr
 	if err != nil {
 		log.Printf("[Guild %s] No admin log for /start: %v", i.GuildID, err)
 	} else {
+		by := "\n\nRequested by"
+		if started != nil {
+			by = "\n\nStarted by"
+		} else if report == somethingWrong { // the admin log has no command above it
+			report, by = "⚠️ **The week did not start:** something went wrong in the bot. Try `/start` again", "\nRequested by"
+		}
 		if actor, ok := interactionActor(i); ok {
-			by := "Requested by"
-			if started != nil {
-				by = "Started by"
-			}
-			report += fmt.Sprintf("\n\n%s <@%s>", by, actor.ID)
+			report += fmt.Sprintf("%s <@%s>", by, actor.ID)
 		}
 		sendStartLog(s, guild.LogChannelID, report, color)
 	}
