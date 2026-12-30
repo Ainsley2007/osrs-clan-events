@@ -461,6 +461,73 @@ func TestOtherPointsInTheListOnlyRaiseRanks(t *testing.T) {
 	})
 }
 
+// An update puts a new name first, so the names of the first seven ranks move by
+// one place. The roles stay where they are.
+func TestNamesThatMoveInTheListKeepTheRoles(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.discord.hasIcons = true
+		b.skipRanksLine(t)
+		for i, rank := range ranks.All {
+			b.member(t, fmt.Sprintf("m%d", i+1), rank.Points)
+		}
+		letSchedulerRun()
+		b.wantRoles(t, "m1: Sapphire", "m2: Emerald", "m7: Zenyte", "m8: Hero", "m10: Myth")
+		ids := func() (roles []string, members map[string][]string) {
+			for i := range ranks.All {
+				roles = append(roles, b.rankRole(t, i+1).ID)
+			}
+			b.discord.mu.Lock()
+			defer b.discord.mu.Unlock()
+			members = map[string][]string{}
+			for user, has := range b.discord.members {
+				members[user] = slices.Clone(has)
+			}
+			return roles, members
+		}
+		oldRoles, oldMembers := ids()
+		b.discord.takeRoleChanges()
+		b.discord.takeAdminLog()
+
+		b.stop()
+		changeList(t, func(list []ranks.Rank) {
+			old := slices.Clone(list)
+			for i := 1; i < 7; i++ {
+				list[i].Name, list[i].Picture, list[i].Color = old[i-1].Name, old[i-1].Picture, old[i-1].Color
+			}
+			list[0].Name, list[0].Picture, list[0].Color = "Goblin", old[6].Picture, 0xA3CE27
+		})
+		b.start(t)
+		letSchedulerRun()
+		var changes []string
+		for i, name := range []string{"Goblin", "Sapphire", "Emerald", "Ruby", "Diamond", "Dragonstone", "Onyx", "Hero", "Legend", "Myth"} {
+			if got := b.rankRole(t, i+1).Name; got != name {
+				t.Errorf("role %d = %q, want %q", i+1, got, name)
+			}
+			if i < 7 {
+				changes = append(changes, "name "+name, "color "+name, "icon "+name)
+			}
+		}
+		b.wantRoleChanges(t, changes...)
+		b.wantListColors(t)
+		wantSame := func() {
+			t.Helper()
+			roles, members := ids()
+			if diff := cmp.Diff(oldRoles, roles); diff != "" {
+				t.Errorf("IDs of the ten roles (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(oldMembers, members); diff != "" {
+				t.Errorf("roles of the members (-want +got):\n%s", diff)
+			}
+			b.wantAdminLog(t)
+		}
+		wantSame()
+
+		b.restart(t)
+		b.wantRoleChanges(t)
+		wantSame()
+	})
+}
+
 func (b *devBot) wantListColors(t *testing.T) {
 	t.Helper()
 	for i, rank := range ranks.All {

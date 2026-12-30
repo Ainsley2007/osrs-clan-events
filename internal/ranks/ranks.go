@@ -9,16 +9,17 @@ import (
 )
 
 // All is the one list of ranks, from low to high. The number of a rank is its
-// place in this list, from 1; the database stores only that number, so the order
-// must never change. The rest can: the bot changes the roles at its next start.
+// place in this list, from 1; the database stores only that number, so no line may
+// come in between or go. What is in a line can change, also its name: the bot
+// changes the roles at its next start.
 var All = []Rank{
-	{"Sapphire", 0, "01-Sapphire.png", 0x5580F5},
-	{"Emerald", 10_000, "02-Emerald.png", 0x17E74E},
-	{"Ruby", 30_000, "03-Ruby.png", 0xF84A2B},
-	{"Diamond", 60_000, "04-Diamond.png", 0x9EE7FF},
-	{"Dragonstone", 100_000, "05-Dragonstone.png", 0xD45FE8},
-	{"Onyx", 200_000, "06-Onyx.png", 0x8C8C8C},
-	{"Zenyte", 350_000, "07-Zenyte.png", 0xE47A1A},
+	{"Goblin", 0, "01-Goblin.png", 0xA3CE27}, // a new member has this rank in the game already
+	{"Sapphire", 10_000, "02-Sapphire.png", 0x5580F5},
+	{"Emerald", 30_000, "03-Emerald.png", 0x17E74E},
+	{"Ruby", 60_000, "04-Ruby.png", 0xF84A2B},
+	{"Diamond", 100_000, "05-Diamond.png", 0x9EE7FF},
+	{"Dragonstone", 200_000, "06-Dragonstone.png", 0xD45FE8},
+	{"Onyx", 350_000, "07-Onyx.png", 0x8C8C8C},
 	{"Hero", 600_000, "08-Hero.png", 0x9B6BFF},
 	{"Legend", 1_000_000, "09-Legend.png", 0xC2CFA5},
 	{"Myth", 2_000_000, "10-Myth.png", 0x1E9BEA},
