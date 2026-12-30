@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/google/go-cmp/cmp"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
@@ -275,6 +276,65 @@ func TestColorsOfReviews(t *testing.T) {
 			t.Errorf("colors = %#x, want %#x", b.discord.colors, want)
 		}
 	})
+}
+
+// finishedLooks are what the posts of approved proofs look like in every version
+// that ran on a server. Whoever changes the look adds the one before to this list.
+var finishedLooks = map[string]struct {
+	content string
+	card    *discordgo.MessageEmbed
+}{
+	"first version, a card": {card: &discordgo.MessageEmbed{
+		Title: "PB Submission Reviewed",
+		Description: "**Status:** Reviewed (Accepted)\n**Result:** Accepted and applied as fastest PB.\n\n**Category:** Vorkath\n**Players:** Ada\n" +
+			"**Time:** 01:00.00\n**Submission ID:** `1`\n**Reviewed by:** admin",
+		Color:  0x22C55E,
+		Footer: &discordgo.MessageEmbedFooter{Text: "Review finalized"},
+		Image:  &discordgo.MessageEmbedImage{URL: screenshot},
+	}},
+	"one line without a card": {content: "✅ **Vorkath** · 01:00.00 · Ada · 🥇 +3,000 points"},
+	"this version":            {card: approvedCard("Vorkath · 01:00.00", "Ada", "🥇 +3,000 points", screenshot)},
+}
+
+func TestClickOnAFinishedPostOfEveryVersion(t *testing.T) {
+	for name, look := range finishedLooks {
+		for _, emoji := range []string{pb.ApproveEmoji, pb.RejectEmoji} {
+			t.Run(name+" "+emoji, func(t *testing.T) {
+				runProofs(t, func(t *testing.T, b *devBot) {
+					post := b.sendPB(t, ada, "vorkath", "01:00.00")
+					if _, err := b.pbService.HandleApproval(t.Context(), "g1", post, "owner"); err != nil {
+						t.Fatal(err)
+					}
+					var cards []*discordgo.MessageEmbed
+					if look.card != nil {
+						cards = append(cards, look.card)
+					}
+					b.setPost(post, look.content, cards...)
+					b.discord.mu.Lock()
+					b.discord.channelNamed(proofsName).messages[0].reactions = 0
+					changes := len(b.discord.changes)
+					b.discord.mu.Unlock()
+					b.discord.takeAdminLog()
+
+					b.react(t, "owner", emoji, post)
+					b.wantLogLines(t)
+					b.wantTotals(t, map[string]int{ada: 3000})
+					got := b.discord.messages(t, proofsName)
+					if len(got) != 1 || got[0].content != look.content {
+						t.Fatalf("posts = %+v, want the finished one as it was", got)
+					}
+					if diff := cmp.Diff(cards, got[0].embeds); diff != "" {
+						t.Errorf("card (-want +got):\n%s", diff)
+					}
+					b.discord.mu.Lock()
+					defer b.discord.mu.Unlock()
+					if changed := b.discord.changes[changes:]; len(changed) != 0 {
+						t.Errorf("changes on Discord = %q, want none", changed)
+					}
+				})
+			})
+		}
+	}
 }
 
 func TestReviewTexts(t *testing.T) {

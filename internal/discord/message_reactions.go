@@ -256,10 +256,18 @@ func (b *Bot) finishReview(ctx context.Context, guildID, channelID, messageID st
 	}
 }
 
+// oldApprovedTitle is the title that the first version gave to the card of an
+// approved PB.
+const oldApprovedTitle = "PB Submission Reviewed"
+
 // showsApproved reports whether a post in the proof queue is that of an approved
-// proof. Earlier versions left one line without a card.
+// proof, in the look of any version. One version left a line without a card.
 func showsApproved(message *discordgo.Message) bool {
-	return len(message.Embeds) == 0 || strings.HasPrefix(message.Embeds[0].Title, pb.ApproveEmoji)
+	if len(message.Embeds) == 0 {
+		return true
+	}
+	title := message.Embeds[0].Title
+	return title == oldApprovedTitle || strings.HasPrefix(title, pb.ApproveEmoji)
 }
 
 // hasOwnReviewReaction reports whether the ✅ or ❌ of the bot is on a message.
