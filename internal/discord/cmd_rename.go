@@ -11,25 +11,25 @@ func (b *Bot) renameCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:        "rename",
-			Description: "Rename a tracked OSRS account",
+			Description: "Change the name of an account",
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:         discordgo.ApplicationCommandOptionString,
 					Name:         "current-rsn",
-					Description:  "The current RuneScape username",
+					Description:  "The name that the bot has now",
 					Required:     true,
 					Autocomplete: true,
 				},
 				{
 					Type:        discordgo.ApplicationCommandOptionString,
 					Name:        "new-rsn",
-					Description: "The new RuneScape username",
+					Description: "The new name in the game",
 					Required:    true,
 				},
 				{
 					Type:        discordgo.ApplicationCommandOptionUser,
 					Name:        "user",
-					Description: "The user whose account to rename (admin only)",
+					Description: "Whose account it is (admins)",
 					Required:    false,
 				},
 			},
@@ -38,7 +38,7 @@ func (b *Bot) renameCommand() Command {
 			data := i.ApplicationCommandData()
 
 			if i.GuildID == "" {
-				respondError(s, i.Interaction, fmt.Errorf("this command can only be used in a server"))
+				respondError(s, i.Interaction, errNotInServer)
 				return
 			}
 
@@ -60,7 +60,7 @@ func (b *Bot) renameCommand() Command {
 
 			actorID, _ := interactionActorID(i)
 
-			if err := respondDeferred(s, i.Interaction, "⏳ Renaming account..."); err != nil {
+			if err := respondDeferred(s, i.Interaction); err != nil {
 				log.Printf("Failed to defer rename interaction: %v", err)
 				return
 			}
@@ -69,15 +69,15 @@ func (b *Bot) renameCommand() Command {
 				ctx, cancel := cmdContext()
 				defer cancel()
 				if err := b.accountService.RenameAccount(ctx, targetUser, i.GuildID, currentRSN, newRSN); err != nil {
-					editDeferredFailure(s, i.Interaction, "Failed to rename account", err)
+					editDeferredError(s, i.Interaction, "Not renamed", withAccountOwner(err, currentRSN, targetUser, isOtherUser))
 					return
 				}
 
 				if isOtherUser {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s` for <@%s>.", currentRSN, newRSN, targetUser))
+					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s` for <@%s>", currentRSN, newRSN, targetUser))
 					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s` for <@%s>", actorID, currentRSN, newRSN, targetUser))
 				} else {
-					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s`.", currentRSN, newRSN))
+					editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Renamed `%s` to `%s`", currentRSN, newRSN))
 					b.logAction(ctx, i.GuildID, fmt.Sprintf("✏️ <@%s> renamed account `%s` → `%s`", targetUser, currentRSN, newRSN))
 				}
 			})

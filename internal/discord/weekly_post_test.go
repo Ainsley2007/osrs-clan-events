@@ -361,13 +361,13 @@ func TestSetupLoggingChannel(t *testing.T) {
 			}
 			return 0, ""
 		})
-		wantContains(t, "refused reply", choose(closed), "no access to <#"+closed+">", "stays as it was", "Missing Access")
+		wantContains(t, "refused reply", choose(closed), "❌ The bot has no access to <#"+closed+">, so nothing changed: ", "Missing Access")
 		if got := b.guild(t).LogChannelID; got != "logs" {
 			t.Errorf("log channel = %q, want the old one", got)
 		}
 
 		admins := b.discord.add("admins", "", discordgo.ChannelTypeGuildText)
-		wantContains(t, "reply", choose(admins.ID), "✅ Logging channel set to")
+		wantContains(t, "reply", choose(admins.ID), "✅ Admin messages go to <#"+admins.ID+"> now")
 		if got := b.guild(t).LogChannelID; got != admins.ID || len(admins.messages) != 1 {
 			t.Errorf("log channel = %q with %d messages, want %q with the test message", got, len(admins.messages), admins.ID)
 		}

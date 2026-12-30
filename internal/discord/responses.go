@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log"
 
+	"osrs-events/internal/usererr"
+
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -29,21 +31,33 @@ func interactionLabel(i *discordgo.Interaction) string {
 	return fmt.Sprintf("command=%s guild=%s user=%s", command, i.GuildID, userID)
 }
 
-// respondError logs err and shows it to the user as an ephemeral reply.
-func respondError(s *discordgo.Session, i *discordgo.Interaction, err error) {
-	log.Printf("Command failed (%s): %v", interactionLabel(i), err)
-	if respondErr := s.InteractionRespond(i, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{
-			Content: fmt.Sprintf("❌ An error occurred: %v", err),
-			Flags:   discordgo.MessageFlagsEphemeral,
-		},
-	}); respondErr != nil {
-		log.Printf("Failed to send error response: %v", respondErr)
+const (
+	errAdminsOnly  = usererr.Error("Only admins can do that")
+	errNotInServer = usererr.Error("This works in a server only")
+
+	somethingWrong = "❌ Something went wrong in the bot. Try again in a minute"
+)
+
+// errorText tells the reader why something did not work. Only an error that is
+// written for them is shown; "what" can stand before it, such as "Not added".
+func errorText(what string, err error) string {
+	text, ok := usererr.Text(err)
+	if !ok {
+		return somethingWrong
 	}
+	if what != "" {
+		text = what + ": " + text
+	}
+	return "❌ " + text
 }
 
-func respondSuccess(s *discordgo.Session, i *discordgo.Interaction, message string) {
+// respondError logs err and tells the user about it in an ephemeral reply.
+func respondError(s *discordgo.Session, i *discordgo.Interaction, err error) {
+	log.Printf("Command failed (%s): %v", interactionLabel(i), err)
+	respondEphemeral(s, i, errorText("", err))
+}
+
+func respondEphemeral(s *discordgo.Session, i *discordgo.Interaction, message string) {
 	if err := s.InteractionRespond(i, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
@@ -57,33 +71,30 @@ func respondSuccess(s *discordgo.Session, i *discordgo.Interaction, message stri
 
 // respondDeferred sends a deferred response (use within 3s) so the work can continue async.
 // Call editDeferredContent afterwards to update with the final result.
-func respondDeferred(s *discordgo.Session, i *discordgo.Interaction, loadingMessage string) error {
+func respondDeferred(s *discordgo.Session, i *discordgo.Interaction) error {
 	return s.InteractionRespond(i, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
-			Content: loadingMessage,
-			Flags:   discordgo.MessageFlagsEphemeral,
+			Flags: discordgo.MessageFlagsEphemeral,
 		},
 	})
 }
 
-// editDeferredWithError logs err and shows it in the deferred reply.
-func editDeferredWithError(s *discordgo.Session, i *discordgo.Interaction, err error) {
-	editDeferredFailure(s, i, "An error occurred", err)
+// editDeferredError logs err and tells the user about it in the deferred reply,
+// after what did not happen.
+func editDeferredError(s *discordgo.Session, i *discordgo.Interaction, what string, err error) {
+	log.Printf("Command failed (%s): %v", interactionLabel(i), err)
+	editDeferredContent(s, i, errorText(what, err))
 }
 
-// editDeferredFailure logs err and replaces the deferred reply with
-// "❌ <summary>: <err>".
-func editDeferredFailure(s *discordgo.Session, i *discordgo.Interaction, summary string, err error) {
-	log.Printf("Command failed (%s): %s: %v", interactionLabel(i), summary, err)
-	content := fmt.Sprintf("❌ %s: %v", summary, err)
-	if _, e := s.InteractionResponseEdit(i, &discordgo.WebhookEdit{Content: &content}); e != nil {
-		log.Printf("Failed to edit deferred error response (%s): %v", interactionLabel(i), e)
+func editDeferredCard(s *discordgo.Session, i *discordgo.Interaction, card *discordgo.MessageEmbed) {
+	if _, err := s.InteractionResponseEdit(i, &discordgo.WebhookEdit{Embeds: &[]*discordgo.MessageEmbed{card}}); err != nil {
+		log.Printf("Failed to edit deferred response (%s): %v", interactionLabel(i), err)
 	}
 }
 
 func editDeferredContent(s *discordgo.Session, i *discordgo.Interaction, content string) {
 	if _, err := s.InteractionResponseEdit(i, &discordgo.WebhookEdit{Content: &content}); err != nil {
-		log.Printf("Failed to edit deferred response: %v", err)
+		log.Printf("Failed to edit deferred response (%s): %v", interactionLabel(i), err)
 	}
 }

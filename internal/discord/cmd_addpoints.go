@@ -3,9 +3,9 @@ package discord
 import (
 	"errors"
 	"fmt"
-	"strconv"
 
 	"osrs-events/internal/competition"
+	"osrs-events/internal/usererr"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -14,19 +14,19 @@ func (b *Bot) addPointsCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:                     "addpoints",
-			Description:              "Add points to a participant (admin only)",
+			Description:              "Give a member points (admins)",
 			DefaultMemberPermissions: ptr(int64(discordgo.PermissionAdministrator)),
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:        discordgo.ApplicationCommandOptionUser,
 					Name:        "user",
-					Description: "The user to add points to",
+					Description: "Who gets the points",
 					Required:    true,
 				},
 				{
 					Type:        discordgo.ApplicationCommandOptionInteger,
 					Name:        "amount",
-					Description: "Points to add (negative to subtract)",
+					Description: "How many points; below zero takes them away",
 					Required:    true,
 				},
 			},
@@ -36,10 +36,6 @@ func (b *Bot) addPointsCommand() Command {
 }
 
 func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if i.GuildID == "" {
-		respondError(s, i.Interaction, errors.New("this command can only be used in a server"))
-		return
-	}
 	actor, ok := requireAdmin(s, i)
 	if !ok {
 		return
@@ -66,18 +62,20 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	rankChanged, err := b.pointsService.AddCorrection(ctx, i.GuildID, targetUserID, actor.ID, amount)
 	if err != nil {
 		if errors.Is(err, competition.ErrParticipantNotFound) {
-			respondError(s, i.Interaction, errors.New("that user is not a participant in this server"))
+			respondError(s, i.Interaction, usererr.New("<@%s> does not take part yet. They join with `/add`", targetUserID))
 			return
 		}
 		respondError(s, i.Interaction, err)
 		return
 	}
 
-	respondSuccess(s, i.Interaction, fmt.Sprintf("✅ Added %s points to <@%s>.", formatPoints(int64(amount)), targetUserID))
+	reply := fmt.Sprintf("✅ <@%s> got %s", targetUserID, pointsText(amount))
 	logMsg := fmt.Sprintf("➕ <@%s> gave <@%s> %s", actor.ID, targetUserID, pointsText(amount))
 	if amount < 0 {
+		reply = fmt.Sprintf("✅ <@%s> lost %s", targetUserID, pointsText(-amount))
 		logMsg = fmt.Sprintf("➖ <@%s> took %s from <@%s>", actor.ID, pointsText(-amount), targetUserID)
 	}
+	respondEphemeral(s, i.Interaction, reply)
 	b.wg.Go(func() {
 		b.logAction(ctx, i.GuildID, logMsg)
 		if rankChanged {
@@ -86,8 +84,4 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	})
 
 	b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)
-}
-
-func formatPoints(n int64) string {
-	return strconv.FormatInt(n, 10)
 }

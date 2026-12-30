@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/usererr"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -50,25 +51,33 @@ func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw st
 
 	ids := parseDiscordMentionIDs(raw)
 	if len(ids) == 0 {
-		return nil, fmt.Errorf("no valid teammate mentions found; use @ to tag clan members")
+		return nil, usererr.Error("tag your teammates with @")
 	}
 	if len(ids) > MaxPBTeammates {
-		return nil, fmt.Errorf("maximum %d teammates allowed", MaxPBTeammates)
+		return nil, usererr.New("at most %d teammates", MaxPBTeammates)
 	}
 
 	seen := map[string]struct{}{submitterID: {}}
 	teammates := make([]database.ProofMember, 0, len(ids))
 	for _, id := range ids {
 		if _, dup := seen[id]; dup {
-			return nil, fmt.Errorf("duplicate teammate mention")
+			return nil, usererr.Error("you tagged somebody twice")
 		}
 		seen[id] = struct{}{}
 
 		member, err := session.GuildMember(guildID, id)
+		if isNoMemberErr(err) {
+			return nil, usererr.New("<@%s> is not in this server", id)
+		}
 		if err != nil {
-			return nil, fmt.Errorf("teammate <@%s> is not a member of this server", id)
+			return nil, fmt.Errorf("load teammate %s: %w", id, err)
 		}
 		teammates = append(teammates, database.ProofMember{DiscordUserID: id, DisplayName: guildMemberDisplayName(member)})
 	}
 	return teammates, nil
+}
+
+// isNoMemberErr reports whether Discord says that a user is not in the server.
+func isNoMemberErr(err error) bool {
+	return hasCode(err, discordgo.ErrCodeUnknownMember, discordgo.ErrCodeUnknownUser)
 }

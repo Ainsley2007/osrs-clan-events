@@ -12,12 +12,12 @@ func (b *Bot) trackedCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:        "tracked",
-			Description: "View tracked OSRS accounts",
+			Description: "Show your accounts",
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:        discordgo.ApplicationCommandOptionUser,
 					Name:        "user",
-					Description: "The user to view accounts for (admin only)",
+					Description: "Whose accounts to show (admins)",
 					Required:    false,
 				},
 			},
@@ -27,7 +27,7 @@ func (b *Bot) trackedCommand() Command {
 			defer cancel()
 
 			if i.GuildID == "" {
-				respondError(s, i.Interaction, fmt.Errorf("this command can only be used in a server"))
+				respondError(s, i.Interaction, errNotInServer)
 				return
 			}
 
@@ -43,51 +43,31 @@ func (b *Bot) trackedCommand() Command {
 				return
 			}
 
-			var title string
+			title, empty := "Your accounts", "None yet. Join with `/add`"
 			if isOtherUser {
-				user, _ := s.User(targetUser)
-				title = fmt.Sprintf("Tracked Accounts for %s", user.Username)
-			} else {
-				title = "Your Tracked Accounts"
-			}
-
-			if len(accounts) == 0 {
-				embed := &discordgo.MessageEmbed{
-					Title:       title,
-					Description: "No accounts tracked",
-					Color:       0x5865F2,
+				name, err := b.memberName(i.GuildID, targetUser)
+				if err != nil {
+					respondError(s, i.Interaction, err)
+					return
 				}
-				if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-					Type: discordgo.InteractionResponseChannelMessageWithSource,
-					Data: &discordgo.InteractionResponseData{
-						Embeds: []*discordgo.MessageEmbed{embed},
-						Flags:  discordgo.MessageFlagsEphemeral,
-					},
-				}); err != nil {
-					log.Printf("Failed to respond to interaction: %v", err)
-				}
-				return
+				title, empty = "Accounts of "+escapeMarkdown(name), "None yet"
 			}
-
-			var rsnList []string
-			for _, acc := range accounts {
-				status := "✅"
-				if !acc.IsActive {
-					status = "❌"
+			var lines []string
+			for _, account := range accounts {
+				if account.IsActive {
+					lines = append(lines, fmt.Sprintf("✅ `%s`", account.RSN))
+				} else {
+					lines = append(lines, fmt.Sprintf("⚠️ `%s` · not on the hiscores", account.RSN))
 				}
-				rsnList = append(rsnList, fmt.Sprintf("%s `%s`", status, acc.RSN))
 			}
-
-			embed := &discordgo.MessageEmbed{
-				Title:       title,
-				Description: strings.Join(rsnList, "\n"),
-				Color:       0x5865F2,
+			if len(lines) == 0 {
+				lines = []string{empty}
 			}
 
 			if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 				Type: discordgo.InteractionResponseChannelMessageWithSource,
 				Data: &discordgo.InteractionResponseData{
-					Embeds: []*discordgo.MessageEmbed{embed},
+					Embeds: []*discordgo.MessageEmbed{{Title: title, Description: strings.Join(lines, "\n"), Color: colorInfo}},
 					Flags:  discordgo.MessageFlagsEphemeral,
 				},
 			}); err != nil {
@@ -95,4 +75,21 @@ func (b *Bot) trackedCommand() Command {
 			}
 		},
 	}
+}
+
+// memberName returns the name of a user in a guild, also if they are not in it
+// any more.
+func (b *Bot) memberName(guildID, userID string) (string, error) {
+	member, err := b.session.GuildMember(guildID, userID)
+	if err == nil {
+		return guildMemberDisplayName(member), nil
+	}
+	if !isNoMemberErr(err) {
+		return "", fmt.Errorf("load member %s: %w", userID, err)
+	}
+	user, err := b.session.User(userID)
+	if err != nil {
+		return "", fmt.Errorf("load user %s: %w", userID, err)
+	}
+	return user.Username, nil
 }

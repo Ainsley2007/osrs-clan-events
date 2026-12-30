@@ -298,7 +298,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 			if !slices.Contains(b.discord.tree(), "BOTW/botw-weekly") {
 				t.Error("the old channels are gone without a weekly post")
 			}
-			wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
+			wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
 			b.wantTree(t, newTree...)
 		})
 	})

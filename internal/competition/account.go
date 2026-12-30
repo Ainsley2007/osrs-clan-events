@@ -10,7 +10,13 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/ranks"
+	"osrs-events/internal/usererr"
 )
+
+// ErrAccountNotFound is returned when a member has no account with a name.
+var ErrAccountNotFound = errors.New("account not found")
+
+const errNameEmpty = usererr.Error("the name is empty")
 
 // LeaderboardRefresher redraws a guild's leaderboards after its accounts
 // change. Package discord implements it.
@@ -45,7 +51,7 @@ type AddAccountResult struct {
 func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID, rsn string) (*AddAccountResult, error) {
 	rsn = strings.TrimSpace(rsn)
 	if rsn == "" {
-		return nil, fmt.Errorf("RSN cannot be empty")
+		return nil, errNameEmpty
 	}
 
 	existing, err := s.store.AccountByRSN(ctx, rsn, discordUserID)
@@ -150,12 +156,12 @@ func (s *AccountService) createSnapshotsForActiveEvents(ctx context.Context, acc
 func (s *AccountService) RemoveAccount(ctx context.Context, discordUserID, guildID, rsn string) error {
 	rsn = strings.TrimSpace(rsn)
 	if rsn == "" {
-		return fmt.Errorf("RSN cannot be empty")
+		return errNameEmpty
 	}
 
 	account, err := s.store.AccountByRSN(ctx, rsn, discordUserID)
 	if errors.Is(err, database.ErrNotFound) {
-		return fmt.Errorf("account not found")
+		return ErrAccountNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("look up account %s: %w", rsn, err)
@@ -176,12 +182,12 @@ func (s *AccountService) RenameAccount(ctx context.Context, discordUserID, guild
 	newRSN = strings.TrimSpace(newRSN)
 
 	if oldRSN == "" || newRSN == "" {
-		return fmt.Errorf("RSN cannot be empty")
+		return errNameEmpty
 	}
 
 	account, err := s.store.AccountByRSN(ctx, oldRSN, discordUserID)
 	if errors.Is(err, database.ErrNotFound) {
-		return fmt.Errorf("account not found")
+		return ErrAccountNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("look up account %s: %w", oldRSN, err)

@@ -25,10 +25,10 @@ func TestAddPoints(t *testing.T) {
 				t.Errorf("/addpoints still has the option %q", option.Name)
 			}
 		}
-		wantContains(t, "reply", add("owner", "user", 1500), "Added 1500 points to <@user>")
-		wantContains(t, "reply", add("owner", "user", -300), "Added -300 points to <@user>")
-		wantContains(t, "reply for a stranger", add("owner", "stranger", 5), "not a participant")
-		wantContains(t, "reply for a member", add("user", "user", 5), "you must be an administrator")
+		wantContains(t, "reply", add("owner", "user", 1500), "✅ <@user> got 1,500 points")
+		wantContains(t, "reply", add("owner", "user", -300), "✅ <@user> lost 300 points")
+		wantContains(t, "reply for a stranger", add("owner", "stranger", 5), "❌ <@stranger> does not take part yet. They join with `/add`")
+		wantContains(t, "reply for a member", add("user", "user", 5), "❌ Only admins can do that")
 		if total, err := b.store.TotalPoints(t.Context(), "g1", "user"); err != nil || total != 1200 {
 			t.Errorf("total = %d, %v, want 1200", total, err)
 		}

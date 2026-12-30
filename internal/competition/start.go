@@ -12,6 +12,7 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/usererr"
 )
 
 // WeekChangeTimeout limits how long the week change and StartWeek may
@@ -35,12 +36,12 @@ type WeekRunningError struct {
 }
 
 func (e *WeekRunningError) Error() string {
-	return "the weekly competitions are already running"
+	return "the Boss and the Skill of the Week are already running"
 }
 
 // ErrTooFewFound means that so many accounts are not on the hiscores that
 // either their names are wrong or the hiscores have a problem.
-var ErrTooFewFound = errors.New("too few accounts were found on the hiscores")
+var ErrTooFewFound error = usererr.Error("too few accounts were found on the hiscores")
 
 // StartRefusedError is returned by StartWeek if it cannot start after the lookup.
 type StartRefusedError struct {
@@ -88,7 +89,7 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedW
 		return nil, refused(err)
 	}
 	if len(result.FetchedStats) == 0 {
-		return nil, errors.New("there are no accounts to look up")
+		return nil, usererr.Error("there are no accounts to look up")
 	}
 
 	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
@@ -112,7 +113,7 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedW
 		starts = append(starts, &database.EventWithSnapshots{Event: event, Snapshots: snapshots})
 	}
 	if err := s.store.CreateEventsWithSnapshots(commit, starts); err != nil {
-		return nil, refused(fmt.Errorf("save the competitions: %w", err))
+		return nil, refused(fmt.Errorf("save the week: %w", err))
 	}
 	return &StartedWeek{Events: events, NotFound: notFoundRSNs(result)}, nil
 }
@@ -158,18 +159,18 @@ func (s *EventService) runningEvents(ctx context.Context, guildID string) ([]*da
 // It returns nil if it can.
 func FetchProblem(ctx context.Context, guildID string, result *UpdateSnapshotsForEventsResult, err error) error {
 	if errors.Is(ctx.Err(), context.Canceled) {
-		return errors.New("the bot is restarting")
+		return usererr.Error("the bot is restarting")
 	}
 	outOfTime := func(f FailedAccountUpdate) bool { return errors.Is(f.Error, osrs.ErrOutOfTime) }
 	if ctx.Err() != nil || result != nil && slices.ContainsFunc(result.FailedUpdates, outOfTime) {
-		return errors.New("it took too long to get every account from the hiscores")
+		return usererr.Error("it took too long to get every account from the hiscores")
 	}
 	if err != nil {
 		return err
 	}
 	switch ClassifyFailuresByGuild(result)[guildID] {
 	case FetchFailed:
-		return errors.New("the hiscores gave no usable answer for " + failedAccounts(result.FailedUpdates))
+		return usererr.Error("the hiscores gave no usable answer for " + failedAccounts(result.FailedUpdates))
 	case FetchTooFewFound:
 		return ErrTooFewFound
 	}

@@ -376,7 +376,7 @@ func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 		time.Sleep(5 * time.Second)
 		synctest.Wait()
 		b.discord.mu.Lock()
-		if got := b.discord.replies[len(b.discord.replies)-1]; got != "✅ Added RSN `Second`." {
+		if got := b.discord.replies[len(b.discord.replies)-1]; got != "✅ `Second` takes part now" {
 			t.Errorf("answer while the log channel is slow = %q", got)
 		}
 		b.discord.mu.Unlock()

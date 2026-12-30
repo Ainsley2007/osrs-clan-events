@@ -1,14 +1,15 @@
 package discord
 
 import (
-	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/usererr"
 )
 
 const maxAutocompleteChoices = 25 // Discord's limit
@@ -17,19 +18,19 @@ func (b *Bot) forceNextCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:                     "force-next",
-			Description:              "Choose next week's boss or skill yourself; this beats the poll (admin only)",
+			Description:              "Choose next week's boss or skill (admins)",
 			DefaultMemberPermissions: ptr(int64(discordgo.PermissionAdministrator)),
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:         discordgo.ApplicationCommandOptionString,
 					Name:         "boss",
-					Description:  "Next Boss of the Week",
+					Description:  "The next Boss of the Week",
 					Autocomplete: true,
 				},
 				{
 					Type:         discordgo.ApplicationCommandOptionString,
 					Name:         "skill",
-					Description:  "Next Skill of the Week",
+					Description:  "The next Skill of the Week",
 					Autocomplete: true,
 				},
 			},
@@ -47,20 +48,16 @@ func forceNextEventType(option string) database.EventType {
 }
 
 func (b *Bot) handleForceNext(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if i.GuildID == "" {
-		respondError(s, i.Interaction, errors.New("this command can only be used in a server"))
-		return
-	}
 	actor, ok := requireAdmin(s, i)
 	if !ok {
 		return
 	}
 	options := i.ApplicationCommandData().Options
 	if len(options) == 0 {
-		respondError(s, i.Interaction, errors.New("choose a boss, a skill or both"))
+		respondError(s, i.Interaction, usererr.Error("Choose a boss, a skill or both"))
 		return
 	}
-	if err := respondDeferred(s, i.Interaction, "⏳ Saving..."); err != nil {
+	if err := respondDeferred(s, i.Interaction); err != nil {
 		log.Printf("Failed to defer force-next interaction: %v", err)
 		return
 	}
@@ -74,13 +71,13 @@ func (b *Bot) handleForceNext(s *discordgo.Session, i *discordgo.InteractionCrea
 			forced, err := b.voteService.ForceNext(ctx, i.GuildID, eventType, opt.StringValue())
 			if err != nil {
 				log.Printf("Command failed (%s): force %s: %v", interactionLabel(i.Interaction), opt.Name, err)
-				lines = append(lines, fmt.Sprintf("❌ %s: %v", eventDisplayName(eventType), err))
+				lines = append(lines, errorText(eventDisplayName(eventType), err))
 				continue
 			}
-			lines = append(lines, fmt.Sprintf("✅ Next %s: **%s**, starting <t:%d:F>", eventDisplayName(eventType), forced.MetricJSONID, forced.WeekStart.Unix()))
+			lines = append(lines, fmt.Sprintf("✅ Next %s: **%s**, starts %s", eventDisplayName(eventType), forced.MetricJSONID, countdown(forced.WeekStart)))
 			logged = append(logged, fmt.Sprintf("👑 <@%s> picked the next %s: **%s**", actor.ID, eventDisplayName(eventType), forced.MetricJSONID))
 		}
-		editDeferredContent(s, i.Interaction, strings.Join(lines, "\n"))
+		editDeferredContent(s, i.Interaction, strings.Join(slices.Compact(lines), "\n"))
 		for _, line := range logged {
 			b.logAction(ctx, i.GuildID, line)
 		}

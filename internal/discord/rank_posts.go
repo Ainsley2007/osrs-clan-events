@@ -186,7 +186,7 @@ func withoutRefusedPicture(card *discordgo.MessageEmbed, rank ranks.Rank, send f
 // stored, so it also works for old posts.
 func (b *Bot) handleRankDone(s *discordgo.Session, i *discordgo.InteractionCreate, postKey string) {
 	if i.Member == nil || i.Member.User == nil || i.Member.Permissions&discordgo.PermissionAdministrator == 0 {
-		respondSuccess(s, i.Interaction, "❌ Only admins can do that")
+		respondError(s, i.Interaction, errAdminsOnly)
 		return
 	}
 	ctx, cancel := cmdContext()

@@ -56,7 +56,7 @@ func (b *devBot) split(user, value, drop string) string {
 // sendSplit sends in a split that is accepted, and returns the ID of the post.
 func (b *devBot) sendSplit(t *testing.T, user, value, drop string) string {
 	t.Helper()
-	wantContains(t, "/submit-split answer", b.split(user, value, drop), "✅ Your split waits for an admin.")
+	wantContains(t, "/submit-split answer", b.split(user, value, drop), "⏳ Your split waits for an admin\n")
 	return b.lastProof(t)
 }
 
@@ -77,8 +77,8 @@ func TestSubmitSplitFields(t *testing.T) {
 			got = append(got, fmt.Sprintf("%s, required %t: %s", option.Name, option.Required, option.Description))
 		}
 		want := []string{
-			"value, required true: Total value of the drop, like 45m or 1.2b",
-			"attachment, required true: Screenshot that shows the drop and who you shared it with",
+			"value, required true: The total value of the drop, like 45m or 1.2b",
+			"attachment, required true: Screenshot that shows the drop and the split",
 			"drop, required false: What the drop was, like Twisted bow",
 		}
 		if !slices.Equal(got, want) {
@@ -90,7 +90,7 @@ func TestSubmitSplitFields(t *testing.T) {
 func TestSubmitSplit(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		answer := b.split(ada, "45m", "**Twisted bow** <@12>")
-		if want := "✅ Your split waits for an admin.\n**Drop split: Twisted bow 12** · 45M (45,000,000 gp)\nAfter an admin approves, you get **+1,000 points**."; answer != want {
+		if want := "⏳ Your split waits for an admin\n**Twisted bow 12** · 45M (45,000,000 gp) · +1,000 points"; answer != want {
 			t.Errorf("answer = %q, want %q", answer, want)
 		}
 		posts := b.discord.messages(t, proofsName)
@@ -188,7 +188,7 @@ func TestSplitsThatWereSentInWithTags(t *testing.T) {
 func TestSubmitSplitRefusals(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		for _, test := range []struct{ value, want string }{
-			{"45", "❌ Not sent in: the bot does not understand that value. Write the total value like `45m`, `1.2b` or `45,000,000`"},
+			{"45", "❌ Not sent in: write the total value like `45m`, `1.2b` or `45,000,000`"},
 			{"1200b", "like `45m`"},
 			{"999,999", "a split starts at 1M"},
 		} {
@@ -206,22 +206,28 @@ func TestSubmitSplitWithAFileThatIsNotAPicture(t *testing.T) {
 		file := func(name string) *discordgo.ApplicationCommandInteractionDataOption {
 			return &discordgo.ApplicationCommandInteractionDataOption{Name: "attachment", Type: discordgo.ApplicationCommandOptionAttachment, Value: name}
 		}
-		if got := b.command(ada, "submit-split", textOption("value", "45m"), file("video")); got != "❌ Not sent in: that file is not a picture. Attach a screenshot of the drop and the split" {
+		if got := b.command(ada, "submit-split", textOption("value", "45m"), file("video")); got != "❌ Not sent in: that file is not a picture" {
 			t.Errorf("answer to a video = %q", got)
 		}
 		b.wantNothingSentIn(t)
-		wantContains(t, "answer to a picture", b.command(ada, "submit-split", textOption("value", "45m"), file("picture")), "✅")
-		wantContains(t, "/submit-pb with a video", b.command(ada, "submit-pb", textOption("category", "vorkath"), file("video"), textOption("time", "01:00.00")), "queued")
+		wantContains(t, "answer to a picture", b.command(ada, "submit-split", textOption("value", "45m"), file("picture")), "⏳")
+		pbWith := func(name string) string {
+			return b.command(ada, "submit-pb", textOption("category", "vorkath"), file(name), textOption("time", "01:00.00"))
+		}
+		if got := pbWith("video"); got != "❌ Not sent in: that file is not a picture" {
+			t.Errorf("answer to a PB with a video = %q", got)
+		}
+		wantContains(t, "answer to a PB with a picture", pbWith("picture"), "⏳")
 	})
 }
 
 func TestSubmitSplitBeforeThePointsStart(t *testing.T) {
 	runProofsFrom(t, time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC), func(t *testing.T, b *devBot) {
-		wantContains(t, "answer", b.split(ada, "45m", ""), "Splits pay points, and those have not started yet. Points start <t:")
+		wantContains(t, "answer", b.split(ada, "45m", ""), "❌ Not sent in: splits give points, and those start <t:1798934400:R>")
 		b.wantNothingSentIn(t)
 	})
 	runProofsFrom(t, time.Time{}, func(t *testing.T, b *devBot) {
-		wantContains(t, "answer without a date", b.split(ada, "45m", ""), "Points start later.")
+		wantContains(t, "answer without a date", b.split(ada, "45m", ""), "❌ Not sent in: splits give points, and those have not started yet")
 		b.wantNothingSentIn(t)
 	})
 }
@@ -229,7 +235,7 @@ func TestSubmitSplitBeforeThePointsStart(t *testing.T) {
 func TestSplitThatCannotBePosted(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		b.useStorage(t, &brokenStorage{broken: true})
-		wantContains(t, "answer", b.split(ada, "45m", ""), "your screenshot could not be saved")
+		wantContains(t, "answer", b.split(ada, "45m", ""), "❌ Not sent in: the screenshot could not be saved. Try again")
 		b.wantNothingSentIn(t)
 
 		storage := &memoryStorage{map[string]bool{}}
@@ -240,7 +246,7 @@ func TestSplitThatCannotBePosted(t *testing.T) {
 			}
 			return 0, ""
 		})
-		wantContains(t, "answer", b.split(ada, "45m", ""), "the bot could not post it for the admins: Missing Permissions")
+		wantContains(t, "answer", b.split(ada, "45m", ""), somethingWrong)
 		b.discord.setFail(nil)
 		b.wantNothingSentIn(t)
 		if len(storage.stored) != 0 {

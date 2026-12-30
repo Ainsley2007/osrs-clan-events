@@ -18,6 +18,7 @@ import (
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/proofstorage"
+	"osrs-events/internal/usererr"
 )
 
 // ErrSubmissionNotImproving is returned when an approved time does not beat
@@ -40,8 +41,11 @@ const (
 	ApproveEmoji = "✅"
 	// RejectEmoji is the reaction moderators add to reject a submission.
 	RejectEmoji = "❌"
+)
 
-	pbTimeFormatUserMessage = "Invalid time. Use MM:SS.xx or H:MM:SS.xx (e.g. 59:12.34 or 1:05:07.08)."
+const (
+	errUnclearTime     = usererr.Error("write the time like `01:23.40` or `1:02:03.40`")
+	errUnknownCategory = usererr.Error("pick a category from the list")
 )
 
 var pbTimePattern = regexp.MustCompile(`^(?:(\d+):)?([0-5]?\d):([0-5]\d)\.(\d{2})$`)
@@ -179,11 +183,14 @@ func FormatTimeCentiseconds(total int64) string {
 // to the proof queue for review.
 func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*database.PBSubmission, *database.PBCategory, error) {
 	category, err := s.store.PBCategoryBySlug(ctx, input.CategorySlug)
+	if errors.Is(err, database.ErrNotFound) {
+		return nil, nil, errUnknownCategory
+	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("unknown PB category")
+		return nil, nil, fmt.Errorf("load pb category: %w", err)
 	}
 	if !category.IsActive {
-		return nil, nil, fmt.Errorf("that PB category is not active yet")
+		return nil, nil, errUnknownCategory
 	}
 
 	guild, err := s.store.Guild(ctx, input.GuildID)
@@ -191,7 +198,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 		return nil, nil, fmt.Errorf("load guild settings: %w", err)
 	}
 	if guild.PBProofsChannelID == "" {
-		return nil, nil, fmt.Errorf("PB channels are not initialized yet")
+		return nil, nil, usererr.ChannelsNotReady
 	}
 
 	leaderboardDisplayName := formatLeaderboardDisplayName(input.DisplayName, input.Teammates)
@@ -210,13 +217,13 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 		UpdatedAt:              now,
 	}
 
-	if input.TimeText == nil || strings.TrimSpace(*input.TimeText) == "" {
-		return nil, nil, fmt.Errorf("time is required")
+	if input.TimeText == nil {
+		return nil, nil, errUnclearTime
 	}
 	timeCS, normalized, parseErr := ParseTimeStrict(*input.TimeText)
 	if parseErr != nil {
 		log.Printf("submit-pb time parse failed: raw=%q err=%v", *input.TimeText, parseErr)
-		return nil, nil, fmt.Errorf("%s", pbTimeFormatUserMessage)
+		return nil, nil, errUnclearTime
 	}
 	submission.TimeText = &normalized
 	submission.TimeCentiseconds = &timeCS
@@ -238,7 +245,7 @@ func (s *Service) SubmitPB(ctx context.Context, input *SubmissionInput) (*databa
 	proofURL, err := s.proofStore.PersistFromURL(ctx, proofName(submission.ID), input.ProofURL)
 	if err != nil {
 		s.abandonSubmission(ctx, submission.ID)
-		return nil, nil, fmt.Errorf("could not save your proof image, please try again (%w)", err)
+		return nil, nil, fmt.Errorf("%w: %w", usererr.ScreenshotNotSaved, err)
 	}
 	if err := s.store.UpdatePBSubmissionProofURL(ctx, submission.ID, proofURL, now); err != nil {
 		s.abandonSubmission(ctx, submission.ID)
@@ -377,7 +384,7 @@ func (s *Service) validateImprovingSubmission(ctx context.Context, guildID, cate
 		if forApproval {
 			return fmt.Errorf("%w: submission is no longer improving; reject it", ErrSubmissionNotImproving)
 		}
-		return fmt.Errorf("%w: your current PB is %s — this time is not faster", ErrSubmissionNotImproving, existing.TimeText)
+		return fmt.Errorf("%w: %w", ErrSubmissionNotImproving, usererr.New("your PB is %s already", existing.TimeText))
 	}
 	return nil
 }

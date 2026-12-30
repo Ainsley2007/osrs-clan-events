@@ -280,7 +280,7 @@ func wantNoTestPlayers(t *testing.T, b *devBot) {
 
 func TestDevPlayersIsAdminOnly(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
-		wantContains(t, "reply", b.players("user", "add"), "you must be an administrator")
+		wantContains(t, "reply", b.players("user", "add"), "❌ Only admins can do that")
 		letSchedulerRun() // the start makes the channels
 		wantNoTestPlayers(t, b)
 	})
@@ -289,7 +289,7 @@ func TestDevPlayersIsAdminOnly(t *testing.T) {
 func TestTestPlayersJoinBeforeAWeekRuns(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		wantContains(t, "reply", b.players("owner", "add"), "12 test players")
-		wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
+		wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		if scores, err := b.store.QuarterScores(t.Context(), "g1", "2026-Q4"); err != nil || len(scores) == 0 {

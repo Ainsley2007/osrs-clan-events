@@ -1,7 +1,6 @@
 package splits
 
 import (
-	"errors"
 	"fmt"
 	"math/big"
 	"regexp"
@@ -9,14 +8,15 @@ import (
 	"strings"
 
 	"osrs-events/internal/competition"
+	"osrs-events/internal/usererr"
 )
 
 // maxValue is far above any drop in the game, so more is a typing mistake.
 const maxValue = 10_000_000_000
 
-var (
-	errUnclearValue = errors.New("the bot does not understand that value. Write the total value like `45m`, `1.2b` or `45,000,000`")
+const errUnclearValue = usererr.Error("write the total value like `45m`, `1.2b` or `45,000,000`")
 
+var (
 	shortValue  = regexp.MustCompile(`^([0-9]+)(?:[.,]([0-9]+))?\s*([kmb])$`)
 	fullValue   = regexp.MustCompile(`^[0-9]+$`)
 	groupsValue = regexp.MustCompile(`^[1-9][0-9]{0,2}(?:(?:,[0-9]{3})+|(?:\.[0-9]{3})+|(?: [0-9]{3})+)$`)
@@ -31,7 +31,7 @@ func ParseValue(text string) (int64, error) {
 		return 0, errUnclearValue
 	}
 	if value < competition.SplitMinimum {
-		return 0, fmt.Errorf("a split starts at %s, and this is %s", FormatValue(competition.SplitMinimum), FormatValue(value))
+		return 0, usererr.New("a split starts at %s, and this is %s", FormatValue(competition.SplitMinimum), FormatValue(value))
 	}
 	return value, nil
 }

@@ -7,9 +7,7 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"time"
 
-	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/scheduler"
 
@@ -39,15 +37,14 @@ func (n *SessionNotifier) SendAccountNotFoundDM(ctx context.Context, discordUser
 		return nil
 	}
 
+	server := "your server"
+	if guild, err := n.api.session.State.Guild(guildID); err == nil && guild.Name != "" {
+		server = "**" + escapeMarkdown(guild.Name) + "**"
+	}
 	embed := &discordgo.MessageEmbed{
-		Title: "Action Required: OSRS Account Not Found",
-		Description: fmt.Sprintf(
-			"We couldn't fetch stats for **%s** in one of your competitions.\n\nThis usually means the account was renamed or removed from Hiscores.\nPlease use `/rename` in your server to update this account name.\n\nServer ID: `%s`",
-			rsn,
-			guildID,
-		),
-		Color:     0xFF9900,
-		Timestamp: clock.Now().Format(time.RFC3339),
+		Title:       truncateRunes(rsn+" is not on the hiscores", maxCardTitle),
+		Description: fmt.Sprintf("Did you change the name? Type `/rename` in %s. Until then its kills and XP do not count.", server),
+		Color:       0xFF9900,
 	}
 
 	return classifyDMError(n.api.directMessage(ctx, discordUserID, embed))

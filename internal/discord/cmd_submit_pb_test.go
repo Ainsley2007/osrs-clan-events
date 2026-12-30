@@ -10,26 +10,19 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestGetAttachmentOptionValue(t *testing.T) {
+func TestScreenshotOf(t *testing.T) {
 	data := discordgo.ApplicationCommandInteractionData{
+		Options: []*discordgo.ApplicationCommandInteractionDataOption{{Name: "attachment", Type: discordgo.ApplicationCommandOptionAttachment, Value: "att-1"}},
 		Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
-			Attachments: map[string]*discordgo.MessageAttachment{
-				"att-1": {ID: "att-1", URL: "https://example.com/proof.png"},
-			},
+			Attachments: map[string]*discordgo.MessageAttachment{"att-1": {ID: "att-1", URL: "https://example.com/proof.png"}},
 		},
 	}
-	opt := &discordgo.ApplicationCommandInteractionDataOption{
-		Name:  "attachment",
-		Type:  discordgo.ApplicationCommandOptionAttachment,
-		Value: "att-1",
-	}
-
-	attachment, err := getAttachmentOptionValue(data, opt)
+	screenshot, err := screenshotOf(data)
 	if err != nil {
-		t.Fatalf("getAttachmentOptionValue() error = %v", err)
+		t.Fatalf("screenshotOf() error = %v", err)
 	}
-	if want := "https://example.com/proof.png"; attachment.URL != want {
-		t.Errorf("getAttachmentOptionValue().URL = %q, want %q", attachment.URL, want)
+	if want := "https://example.com/proof.png"; screenshot.URL != want {
+		t.Errorf("screenshotOf().URL = %q, want %q", screenshot.URL, want)
 	}
 }
 

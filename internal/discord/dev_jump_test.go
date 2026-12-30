@@ -264,7 +264,7 @@ func wantContains(t *testing.T, what, got string, wants ...string) {
 
 func TestDevJumpPlaysAWholeRound(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		wantContains(t, "/start reply", b.command("owner", "start"), "Competitions Started")
+		wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
 		first := map[database.EventType]string{
 			database.EventTypeBOTW: b.event(t, database.EventTypeBOTW).MetricJSONID,
 			database.EventTypeSOTW: b.event(t, database.EventTypeSOTW).MetricJSONID,
@@ -377,7 +377,7 @@ func TestDevJumpIsAdminOnly(t *testing.T) {
 		if perms := b.handlers["dev-jump"].Definition.DefaultMemberPermissions; perms == nil || *perms != discordgo.PermissionAdministrator {
 			t.Error("/dev-jump is not limited to administrators")
 		}
-		wantContains(t, "reply", b.jump("user", "friday"), "you must be an administrator")
+		wantContains(t, "reply", b.jump("user", "friday"), "❌ Only admins can do that")
 		if !clock.Now().Equal(time.Now()) {
 			t.Error("the clock jumped for a member who is not an admin")
 		}

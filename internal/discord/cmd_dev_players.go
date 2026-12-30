@@ -1,7 +1,6 @@
 package discord
 
 import (
-	"errors"
 	"fmt"
 	"log"
 
@@ -31,7 +30,7 @@ func (b *Bot) devPlayersCommand() Command {
 
 func (b *Bot) handleDevPlayers(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if i.GuildID == "" {
-		respondError(s, i.Interaction, errors.New("this command can only be used in a server"))
+		respondError(s, i.Interaction, errNotInServer)
 		return
 	}
 	actor, ok := requireAdmin(s, i)
@@ -44,7 +43,7 @@ func (b *Bot) handleDevPlayers(s *discordgo.Session, i *discordgo.InteractionCre
 		run = b.devPlayers.Remove
 		done, logged = "✅ Removed %d test players, with everything stored about them.", "🧪 <@%s> removed the test players."
 	}
-	if err := respondDeferred(s, i.Interaction, "⏳ Working on the test players..."); err != nil {
+	if err := respondDeferred(s, i.Interaction); err != nil {
 		log.Printf("Failed to defer dev-players interaction: %v", err)
 		return
 	}
@@ -54,7 +53,7 @@ func (b *Bot) handleDevPlayers(s *discordgo.Session, i *discordgo.InteractionCre
 		defer cancel()
 		count, err := run(ctx, i.GuildID)
 		if err != nil {
-			editDeferredWithError(s, i.Interaction, err)
+			editDeferredError(s, i.Interaction, "", err)
 			return
 		}
 		b.leaderboardService.RefreshLeaderboards(ctx, i.GuildID)

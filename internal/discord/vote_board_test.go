@@ -154,7 +154,7 @@ func TestForceNextIsAdminOnly(t *testing.T) {
 	}})
 	b.wg.Wait()
 
-	if last := fake.requests[len(fake.requests)-1]; !strings.Contains(last, "you must be an administrator") {
+	if last := fake.requests[len(fake.requests)-1]; !strings.Contains(last, "❌ Only admins can do that") {
 		t.Errorf("reply = %q, want a refusal", last)
 	}
 	if _, err := store.ForcedMetric(t.Context(), "g1", database.EventTypeBOTW); !errors.Is(err, database.ErrNotFound) {

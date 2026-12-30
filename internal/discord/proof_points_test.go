@@ -80,7 +80,7 @@ func (b *devBot) sendPB(t *testing.T, user, category, timeText string, teammates
 	if len(teammates) > 0 {
 		options = append(options, textOption("teammates", tags(teammates...)))
 	}
-	wantContains(t, "/submit-pb reply", b.command(user, "submit-pb", options...), "queued for review")
+	wantContains(t, "/submit-pb reply", b.command(user, "submit-pb", options...), "⏳ Your PB waits for an admin\n")
 	return b.lastProof(t)
 }
 

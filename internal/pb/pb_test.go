@@ -10,6 +10,7 @@ import (
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/proofstorage"
+	"osrs-events/internal/usererr"
 )
 
 func TestParsePBTimeStrict(t *testing.T) {
@@ -168,8 +169,8 @@ func TestSubmitPB_InvalidTimeReturnsCanonicalMessage(t *testing.T) {
 		ProofURL:     "https://example.com/proof.png",
 		TimeText:     &invalidTime,
 	})
-	if err == nil || err.Error() != pbTimeFormatUserMessage {
-		t.Errorf("SubmitPB(invalid time) error = %v, want %q", err, pbTimeFormatUserMessage)
+	if err == nil || !errors.Is(err, errUnclearTime) {
+		t.Errorf("SubmitPB(invalid time) error = %v, want %q", err, errUnclearTime)
 	}
 	if store.created {
 		t.Error("SubmitPB(invalid time) stored a submission, want none")
@@ -188,8 +189,8 @@ func TestSubmitPB_RequiresDeclaredTime(t *testing.T) {
 		CategorySlug: "inferno",
 		ProofURL:     "https://example.com/proof.png",
 	})
-	if err == nil || !strings.Contains(err.Error(), "time is required") {
-		t.Errorf("SubmitPB(no time) error = %v, want a \"time is required\" error", err)
+	if !errors.Is(err, errUnclearTime) {
+		t.Errorf("SubmitPB(no time) error = %v, want %q", err, errUnclearTime)
 	}
 	if store.created {
 		t.Error("SubmitPB(no time) stored a submission, want none")
@@ -217,7 +218,7 @@ func TestSubmitPB_RejectsNonImprovingSubmission(t *testing.T) {
 		ProofURL:      "https://example.com/proof.png",
 		TimeText:      &slower,
 	})
-	if !IsSubmissionNotImproving(err) {
+	if text, _ := usererr.Text(err); !IsSubmissionNotImproving(err) || text != "your PB is 01:00.00 already" {
 		t.Errorf("SubmitPB(slower time) error = %v, want ErrSubmissionNotImproving", err)
 	}
 	if store.created {

@@ -17,7 +17,7 @@ func (b *Bot) rankCommand() Command {
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:        "rank",
-			Description: "Show your own rank and points; only you see the answer",
+			Description: "Show your rank and points (only you see it)",
 		},
 		Handler: func(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			b.showRank(s, i, "You are not signed up yet. Join with `/add`.")
@@ -28,11 +28,11 @@ func (b *Bot) rankCommand() Command {
 // showRank answers a command or a button with the rank of who used it. Someone
 // who does not take part gets the text notSignedUp.
 func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate, notSignedUp string) {
-	userID, ok := interactionActorID(i)
-	if i.GuildID == "" || !ok {
-		respondError(s, i.Interaction, errors.New("this command can only be used in a server"))
+	actor, ok := requireGuildActor(s, i)
+	if !ok {
 		return
 	}
+	userID := actor.ID
 	defer b.ranks.checkMember(i.GuildID, userID)
 
 	ctx, cancel := cmdContext()
@@ -40,7 +40,7 @@ func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate, not
 	week := competition.WeekOf(clock.Now())
 	standing, err := b.pointsService.MemberStanding(ctx, i.GuildID, userID, week.Quarter())
 	if errors.Is(err, competition.ErrParticipantNotFound) {
-		respondSuccess(s, i.Interaction, notSignedUp)
+		respondEphemeral(s, i.Interaction, notSignedUp)
 		return
 	}
 	if err != nil {
@@ -72,17 +72,12 @@ func rankCard(standing competition.MemberStanding, quarter string) *discordgo.Me
 	progress := "You have the highest rank"
 	if standing.Rank < len(ranks.All) {
 		next := ranks.Get(standing.Rank + 1)
-		need := next.Points - standing.Points
-		points := "points"
-		if need == 1 {
-			points = "point"
-		}
-		progress = fmt.Sprintf("%s\n**Next rank: %s** at %s points\nYou need %s more %s",
-			progressBar(standing.Points-rank.Points, next.Points-rank.Points), next.Name, formatNumber(int64(next.Points)), formatNumber(int64(need)), points)
+		progress = fmt.Sprintf("%s\n%s to go to **%s**",
+			progressBar(standing.Points-rank.Points, next.Points-rank.Points), formatNumber(int64(next.Points-standing.Points)), next.Name)
 	}
 	return &discordgo.MessageEmbed{
 		Title:       "Your rank: " + rank.Name,
-		Description: fmt.Sprintf("**%s** in total\n\n%s\n\n%s", pointsText(standing.Points), progress, quarter),
+		Description: fmt.Sprintf("**%s**\n%s\n\n%s", pointsText(standing.Points), progress, quarter),
 		Color:       rank.Color,
 	}
 }
@@ -96,11 +91,11 @@ func progressBar(done, all int) string {
 }
 
 func quarterLine(quarter competition.Quarter, standing competition.QuarterStanding) string {
-	title := fmt.Sprintf("🏆 **Quarter %d:** ", quarter.Number)
+	title := fmt.Sprintf("🏆 Quarter %d: ", quarter.Number)
 	if standing.Place == 0 {
 		return title + "no points yet"
 	}
-	return title + ordinal(standing.Place) + " place with " + pointsText(standing.Points)
+	return title + ordinal(standing.Place) + " place, " + pointsText(standing.Points)
 }
 
 func pointsText(points int) string {

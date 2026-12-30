@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/usererr"
 )
 
 const (
@@ -537,7 +538,7 @@ func (s *VoteService) MetricNames(ctx context.Context, eventType database.EventT
 func (s *VoteService) ForceNext(ctx context.Context, guildID string, eventType database.EventType, name string) (*database.ForcedMetric, error) {
 	current, err := s.store.ActiveEvent(ctx, guildID, eventType)
 	if errors.Is(err, database.ErrNoActiveEvent) {
-		return nil, fmt.Errorf("no %s is running, so there is no next week to force", strings.ToUpper(string(eventType)))
+		return nil, usererr.Error("no week runs, so there is no next one to choose for")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load this week's event: %w", err)
@@ -548,7 +549,7 @@ func (s *VoteService) ForceNext(ctx context.Context, guildID string, eventType d
 	}
 	i := slices.IndexFunc(pool, func(n string) bool { return strings.EqualFold(n, strings.TrimSpace(name)) })
 	if i < 0 {
-		return nil, fmt.Errorf("%q: %w", name, ErrMetricNotInPool)
+		return nil, fmt.Errorf("%w: %w", ErrMetricNotInPool, usererr.New("%s is not in the list of %s", name, metricPool(eventType)))
 	}
 	forced := &database.ForcedMetric{GuildID: guildID, Type: eventType, WeekStart: current.EndTime, MetricJSONID: pool[i]}
 	if err := s.store.SaveForcedMetric(ctx, forced); err != nil {
