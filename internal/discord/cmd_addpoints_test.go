@@ -43,11 +43,10 @@ func TestAddPoints(t *testing.T) {
 func TestLinesOfCommandsInTheAdminLog(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		b.command("owner", "start")
+		b.pay(t, ada, 40_000) // so that no command changes the rank, which gives a post of its own
 		b.startOfMinute(t)
-		b.addPoints(ada, 60_000)
-		b.wantLogLines(t, "➕ <@owner> gave <@11> 60,000 points")
-		letSchedulerRun() // the post about the new rank
-		b.discord.takeAdminLog()
+		b.addPoints(ada, 10_000)
+		b.wantLogLines(t, "➕ <@owner> gave <@11> 10,000 points")
 		b.addPoints(ada, 1)
 		b.wantLogLines(t, "➕ <@owner> gave <@11> 1 point")
 		b.addPoints(ada, -5_000)
