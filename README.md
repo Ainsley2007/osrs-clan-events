@@ -34,9 +34,9 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 ### Ranks
 
-- The total points of a member, over all quarters, give one of ten ranks. The names, points and colors are in `internal/ranks/ranks.go`. Everyone who signs up starts with the first.
+- The total points of a member, over all quarters, give one of ten ranks. The names, points and colors are in `internal/ranks/ranks.go`. Everyone starts with the first, also without an account.
 - A rank never drops, except when an admin takes points away with `/addpoints`.
-- **Rank roles** — the bot makes ten Discord roles and gives every member who signed up the one of their rank, within about a minute. After `/addpoints` or an approved PB or split it takes a few seconds. It compares all members with Discord at every start and after every week change. It never touches a role that it did not make itself. The roles have the colors of the list. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
+- **Rank roles** — the bot makes ten Discord roles, and everybody in the server has exactly one of them. Whoever never signed up has the first, and whoever left with `/exit` keeps the one they had. Bots get none, and people who still have to accept the rules of the server get theirs after that. A new rank shows within about a minute, after `/addpoints` or an approved PB or split within a few seconds. The bot looks at everybody at every start and then about every 10 minutes, so someone new gets a role, and a rank role that was changed by hand is put right. It never touches a role that it did not make itself. The roles have the colors of the list. The member list shows the members of each rank role separately, in the order that the roles have in the server settings; the bot turns that on again if it is off. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
 - **Rank-up posts** — the log channel gets a post for every change of rank, just as fast, with the account names to give the rank in the game. An admin clicks **Updated in game** when that is done.
 - Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
 
@@ -69,7 +69,7 @@ On a schedule the bot:
 - **Rollover** — completes expired weeks, pays points, and starts the next BOTW/SOTW together (Sunday 00:00 UTC).
 - **Quarter bonus** — pays the top 3 after the last week of a quarter is paid.
 - **Weekly polls** — posts the polls on Friday, ends them on Sunday 00:00 UTC and reads the final votes.
-- **Ranks** — gives members the role of their new rank and posts rank-ups in the log channel.
+- **Ranks** — gives everybody in the server the role of their rank and posts rank-ups in the log channel.
 - **Hourly snapshots** — refreshes hiscore data for active competitions and updates the weekly post.
 - **Pending starts** — creates initial snapshots when a competition's start time arrives.
 - **Admin messages** — tells the log channel about problems in red, once per problem and once when it is solved, and reminds admins once a day of proofs that wait longer than 24 hours.
@@ -92,6 +92,8 @@ The channel for admin messages is the one that admins choose with `/setup-loggin
 A channel or message that was deleted by hand is made again. If Discord gives another error, the bot leaves it and tries again later.
 
 The bot needs these permissions: Manage Channels, Add Reactions, View Channels, Send Messages, Manage Messages (to remove the messages Discord posts about poll results), Embed Links, Attach Files, Read Message History, Manage Roles and Send Polls. Its own role must be above the ten rank roles in the server settings.
+
+It also needs **Server Members Intent**, a switch in the [developer portal](https://discord.com/developers/applications) on the page **Bot** of the application. Without it the bot can't see who is in the server: it still works, but only members with an account get a rank role, and the log channel says so.
 
 **Updating from a version with BOTW and SOTW channels:** `#pb-leaderboard` moves into the new category, and `pb-proofs` moves too and becomes `#pb-and-split-proofs`; both keep their messages. Once the new channels and the weekly post are there, the bot deletes `botw-weekly`, `botw-overall`, `sotw-weekly` and `sotw-overall`, and then the old categories if they are empty. A channel with a poll that is still needed stays until the new week starts.
 

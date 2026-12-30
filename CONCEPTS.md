@@ -207,11 +207,11 @@ The points for the top 3 of a Quarter among members with at least 4 Joined Weeks
 _Avoid_: Season prize
 
 **Rank**:
-One of ten steps that a participant reaches with their total points over all Quarters. It never drops, except when an admin correction takes points away.
+One of ten steps that a participant reaches with their total points over all Quarters. Whoever never signed up counts as the first. It never drops, except when an admin correction takes points away.
 _Avoid_: Level, tier, PB Leaderboard Place
 
 **Rank Role**:
-The Discord role of a Rank, made by the bot. A participant has exactly one; other roles with the name of a Rank are not Rank Roles.
+The Discord role of a Rank, made by the bot. Everybody in the server has exactly one, except bots and people who did not accept the rules of the server yet; someone who left with `/exit` keeps theirs. The member list is grouped by them. Other roles with the name of a Rank are not Rank Roles.
 _Avoid_: Clan rank, in-game rank
 
 **Rank-up Post**:
