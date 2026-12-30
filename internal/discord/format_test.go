@@ -72,7 +72,7 @@ func TestRolloverCompleteEmbed(t *testing.T) {
 	)
 	want := "**Completed Competitions:**\n- Boss of the Week: Vorkath (Week 3)\n  - Points: 8 members got points\n\n" +
 		"**New Competitions Started:**\n- Boss of the Week: Zulrah (Week 4)\n" +
-		"  - Picked by: 🎲 Random draw\n  - ⚠️ no poll was posted\n\n" +
+		"  - Picked by: Picked at random\n  - ⚠️ no poll was posted\n\n" +
 		"Competitions rolled over automatically." +
 		"\n\n**Unresolved Missing Accounts:** 1\n\nRenamed"
 	if diff := cmp.Diff(want, embed.Description); diff != "" {

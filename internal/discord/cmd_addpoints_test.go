@@ -34,7 +34,7 @@ func TestAddPoints(t *testing.T) {
 		}
 		wantContains(t, "board", b.card(t, "🏆 Most points in Quarter 4").Description, "🥇 **<@user>** · 1,200 points")
 		add("owner", "user", -5000) // more than the member has
-		if got := b.card(t, "🏆").Description; strings.Contains(got, "<@user>") || !strings.Contains(got, "Nobody has points in this quarter yet.") {
+		if got := b.card(t, "🏆").Description; strings.Contains(got, "<@user>") || !strings.Contains(got, "Nobody has points yet") {
 			t.Errorf("board = %q, want nobody with a score below zero", got)
 		}
 	})

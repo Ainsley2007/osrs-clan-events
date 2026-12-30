@@ -55,12 +55,12 @@ func (b *devBot) card(t *testing.T, prefix string) *discordgo.MessageEmbed {
 	return nil
 }
 
-// board returns the lines of a card that give points to a member.
+// board returns the lines of a card about a member with points.
 func (b *devBot) board(t *testing.T, title string) []string {
 	t.Helper()
 	var lines []string
 	for line := range strings.Lines(b.card(t, title).Description) {
-		if line = strings.TrimSpace(line); strings.HasSuffix(line, " points") {
+		if line = strings.TrimSpace(line); strings.Contains(line, " · ") && strings.HasSuffix(line, " points") {
 			lines = append(lines, line)
 		}
 	}

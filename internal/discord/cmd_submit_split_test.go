@@ -344,7 +344,7 @@ func TestWholeRoundWithPBAndSplit(t *testing.T) {
 		b.wantTotals(t, map[string]int{ada: 13_000, bram: 8000, cleo: 5000})
 		b.wantRankPosts(t, emeraldPost(ada, "Acc 11"))
 		b.wantRoles(t, "11: Emerald", "12: Sapphire", "13: Sapphire")
-		wantContains(t, "weekly post", b.card(t, "🏆").Description, "🥇 **<@11>** · 13,000 points\n🥈 **<@12>** · 8,000 points\n🥉 **<@13>** · 5,000 points", "or a drop split with `/submit-split`")
+		wantContains(t, "weekly post", b.card(t, "🏆").Description, "🥇 **<@11>** · 13,000 points\n🥈 **<@12>** · 8,000 points\n🥉 **<@13>** · 5,000 points", "or a drop split (`/submit-split`)")
 		wantContains(t, "rules", b.discord.messages(t, "pb-leaderboard")[0].embeds[0].Description, "**8.** Once the points have started, a PB in the clan top 3 pays 3,000 / 2,000 / 1,000 points")
 
 		b.jump("owner", "sunday")

@@ -108,8 +108,8 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 			"📚 **Mining** · 🥇 Bram · 🥈 Ada · 🥉 Cleo and Dirk",
 			"8 members reached a goal")
 		fresh := b.discord.weeklyPost(t)
-		wantContains(t, "new post", render(fresh), "🥇 Last week: **Ada** won Vorkath and **Bram** won Mining",
-			"🎯 Boss of the Week: Vorkath", "Picked by vote: Run it back, 3 of 4 votes", "🏆 Most points in Quarter 1")
+		wantContains(t, "new post", render(fresh), "🥇 Last week: **Ada** got the most Vorkath kills, **Bram** the most Mining XP",
+			"🎯 Boss of the Week: Vorkath", "Run it back, 3 of 4 votes", "🏆 Most points in Quarter 1")
 		t.Logf("after the week change:\n%s\n\n%s", render(finished), render(fresh))
 		restart()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
@@ -135,6 +135,9 @@ func render(m fakeMessage) string {
 	lines := []string{m.content}
 	for _, card := range m.embeds {
 		lines = append(lines, "", card.Title, card.Description)
+		if card.Footer != nil {
+			lines = append(lines, card.Footer.Text)
+		}
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
