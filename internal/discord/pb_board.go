@@ -383,7 +383,11 @@ func (b *pbBoard) groupActiveCategories(ctx context.Context) ([]*pbCategoryGroup
 }
 
 func (b *pbBoard) buildSubmissionProofEmbed(submission *database.PBSubmission, category *database.PBCategory) *discordgo.MessageEmbed {
-	return waitingCard(pbTitle(submission, category), pbNames(submission), submission.ProofURL)
+	text := pbNames(submission)
+	if pb.MissesTeammates(submission, category) {
+		text += "\n⚠️ No teammates tagged"
+	}
+	return waitingCard(pbTitle(submission, category), text, submission.ProofURL)
 }
 
 func pbPlaceMedal(place int) string {

@@ -31,15 +31,16 @@ type fakeDiscord struct {
 	colors   []int          // of the embeds in adminLog
 	dms      int
 
-	roles       []*discordgo.Role   // without @everyone
-	names       map[string]string   // display names by user ID; without one it is the ID
-	members     map[string][]string // role IDs; someone who is not in it has none
-	gone        map[string]bool     // users who are not in the server
-	roleIcons   map[string]string   // data URI by role ID
-	hasIcons    bool                // the server has ROLE_ICONS
-	cards       []fakeReplyData     // the answers to commands and buttons
-	windows     []string            // the answers that open a window
-	roleChanges []string            // "+role user", "-role user" and what was done to a role itself
+	roles       []*discordgo.Role         // without @everyone
+	names       map[string]string         // display names by user ID; without one it is the ID
+	members     map[string][]string       // role IDs; someone who is not in it has none
+	gone        map[string]bool           // users who are not in the server
+	roleIcons   map[string]string         // data URI by role ID
+	hasIcons    bool                      // the server has ROLE_ICONS
+	cards       []fakeReplyData           // the answers to commands and buttons
+	windows     []string                  // the answers that open a window
+	answers     []*discordgo.MessageEmbed // the cards in answers that came later
+	roleChanges []string                  // "+role user", "-role user" and what was done to a role itself
 
 	// gateway is what the bot knows from the gateway. It hears about new channels,
 	// but not in time about those that it moves or deletes itself.
@@ -254,7 +255,12 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 		d.cards = append(d.cards, sent.Data)
 		return http.StatusOK, `{}`
 	case "webhooks":
-		d.replies = append(d.replies, sent.Content)
+		reply := sent.Content
+		for _, card := range sent.Embeds {
+			reply += card.Title + "\n" + card.Description
+			d.answers = append(d.answers, card)
+		}
+		d.replies = append(d.replies, reply)
 		return http.StatusOK, `{}`
 	}
 	if d.fail != nil {

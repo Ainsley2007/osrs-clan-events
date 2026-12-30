@@ -117,6 +117,9 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 		category.DisplayName,
 		submission.ID,
 	)
+	if pb.MissesTeammates(submission, category) {
+		content += "\n⚠️ No teammates tagged, so only you get points. Forgot them? Send it in again"
+	}
 	editDeferredContent(s, i.Interaction, content)
 }
 
