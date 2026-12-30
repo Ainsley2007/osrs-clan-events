@@ -167,7 +167,7 @@ func (b *eventBoard) finishPost(ctx context.Context, post *database.WeeklyPost, 
 	if err != nil {
 		return err
 	}
-	err = b.api.edit(ctx, post.ChannelID, post.MessageID, "", []*discordgo.MessageEmbed{card})
+	err = b.api.edit(ctx, post.ChannelID, post.MessageID, "", []*discordgo.MessageEmbed{card}, nil)
 	if err != nil && !isGoneErr(err) {
 		return fmt.Errorf("finish the post of last week: %w", err)
 	}
@@ -182,7 +182,7 @@ func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts 
 	}
 	if i := slices.IndexFunc(posts, func(p *database.WeeklyPost) bool { return p.WeekStart.Equal(week.Start) }); i >= 0 {
 		post := posts[i]
-		err := b.api.edit(ctx, post.ChannelID, post.MessageID, content, cards)
+		err := b.api.edit(ctx, post.ChannelID, post.MessageID, content, cards, weeklyPostButtons())
 		if err == nil && post.Finished {
 			post.Finished = false
 			return b.savePost(ctx, post)
@@ -198,7 +198,7 @@ func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts 
 		return err
 	}
 	if messageID == "" {
-		message, err := b.api.send(ctx, guild.EventsChannelID, &discordgo.MessageSend{Content: content, Embeds: cards})
+		message, err := b.api.send(ctx, guild.EventsChannelID, &discordgo.MessageSend{Content: content, Embeds: cards, Components: weeklyPostButtons()})
 		if err != nil {
 			return err
 		}

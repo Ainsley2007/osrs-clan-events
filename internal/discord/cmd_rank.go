@@ -19,11 +19,15 @@ func (b *Bot) rankCommand() Command {
 			Name:        "rank",
 			Description: "Show your own rank and points; only you see the answer",
 		},
-		Handler: b.handleRank,
+		Handler: func(s *discordgo.Session, i *discordgo.InteractionCreate) {
+			b.showRank(s, i, "You are not signed up yet. Join with `/add`.")
+		},
 	}
 }
 
-func (b *Bot) handleRank(s *discordgo.Session, i *discordgo.InteractionCreate) {
+// showRank answers a command or a button with the rank of who used it. Someone
+// who does not take part gets the text notSignedUp.
+func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate, notSignedUp string) {
 	userID, ok := interactionActorID(i)
 	if i.GuildID == "" || !ok {
 		respondError(s, i.Interaction, errors.New("this command can only be used in a server"))
@@ -36,7 +40,7 @@ func (b *Bot) handleRank(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	week := competition.WeekOf(clock.Now())
 	standing, err := b.pointsService.MemberStanding(ctx, i.GuildID, userID, week.Quarter())
 	if errors.Is(err, competition.ErrParticipantNotFound) {
-		respondSuccess(s, i.Interaction, "You are not signed up yet. Join with `/add`.")
+		respondSuccess(s, i.Interaction, notSignedUp)
 		return
 	}
 	if err != nil {

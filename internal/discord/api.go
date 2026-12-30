@@ -230,14 +230,18 @@ func (a api) sendEmbed(ctx context.Context, channelID string, embed *discordgo.M
 	return err
 }
 
-// edit replaces the text and the embeds of a message, and pings nobody.
-func (a api) edit(ctx context.Context, channelID, messageID, content string, embeds []*discordgo.MessageEmbed) error {
+// edit replaces the text, the cards and the buttons of a message, and pings nobody.
+func (a api) edit(ctx context.Context, channelID, messageID, content string, embeds []*discordgo.MessageEmbed, buttons []discordgo.MessageComponent) error {
 	if embeds == nil {
 		embeds = []*discordgo.MessageEmbed{}
+	}
+	if buttons == nil {
+		buttons = []discordgo.MessageComponent{}
 	}
 	return a.call(ctx, http.MethodPatch, discordgo.EndpointChannelMessage(channelID, messageID), discordgo.EndpointChannelMessage(channelID, ""), &discordgo.MessageEdit{
 		Content:         &content,
 		Embeds:          &embeds,
+		Components:      &buttons,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}, nil)
 }

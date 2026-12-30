@@ -49,42 +49,47 @@ func (b *Bot) addAccountCommand() Command {
 				return
 			}
 
-			actorID, _ := interactionActorID(i)
-
-			if err := respondDeferred(s, i.Interaction, "⏳ Adding account..."); err != nil {
-				log.Printf("Failed to defer add interaction: %v", err)
-				return
-			}
-
-			b.wg.Go(func() {
-				ctx, cancel := cmdContext()
-				defer cancel()
-				result, err := b.accountService.AddAccount(ctx, targetUser, i.GuildID, rsn)
-				if err != nil {
-					editDeferredFailure(s, i.Interaction, "Failed to add account", err)
-					return
-				}
-
-				if result.JoinedGuild {
-					if isOtherUser {
-						editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Account `%s` was already linked to <@%s>. They're now participating in this server's competitions.", rsn, targetUser))
-					} else {
-						editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Account `%s` was already linked to you. You're now participating in this server's competitions.", rsn))
-					}
-				} else {
-					if isOtherUser {
-						editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Added RSN `%s` for <@%s>.", rsn, targetUser))
-					} else {
-						editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Added RSN `%s`.", rsn))
-					}
-				}
-
-				if isOtherUser {
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s` for <@%s>", actorID, rsn, targetUser))
-				} else {
-					b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s`", targetUser, rsn))
-				}
-			})
+			b.addAccount(s, i, targetUser, isOtherUser, rsn)
 		},
 	}
+}
+
+// addAccount answers the command or the window with which someone adds an account.
+func (b *Bot) addAccount(s *discordgo.Session, i *discordgo.InteractionCreate, targetUser string, isOtherUser bool, rsn string) {
+	actorID, _ := interactionActorID(i)
+
+	if err := respondDeferred(s, i.Interaction, "⏳ Adding account..."); err != nil {
+		log.Printf("Failed to defer add interaction: %v", err)
+		return
+	}
+
+	b.wg.Go(func() {
+		ctx, cancel := cmdContext()
+		defer cancel()
+		result, err := b.accountService.AddAccount(ctx, targetUser, i.GuildID, rsn)
+		if err != nil {
+			editDeferredFailure(s, i.Interaction, "Failed to add account", err)
+			return
+		}
+
+		if result.JoinedGuild {
+			if isOtherUser {
+				editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Account `%s` was already linked to <@%s>. They're now participating in this server's competitions.", rsn, targetUser))
+			} else {
+				editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Account `%s` was already linked to you. You're now participating in this server's competitions.", rsn))
+			}
+		} else {
+			if isOtherUser {
+				editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Added RSN `%s` for <@%s>.", rsn, targetUser))
+			} else {
+				editDeferredContent(s, i.Interaction, fmt.Sprintf("✅ Added RSN `%s`.", rsn))
+			}
+		}
+
+		if isOtherUser {
+			b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s` for <@%s>", actorID, rsn, targetUser))
+		} else {
+			b.logAction(ctx, i.GuildID, fmt.Sprintf("➕ <@%s> added account `%s`", targetUser, rsn))
+		}
+	})
 }

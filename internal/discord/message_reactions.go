@@ -251,7 +251,7 @@ func (b *Bot) showApproved(channelID, messageID string, card *discordgo.MessageE
 	ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
 	defer cancel()
 	err := b.insist(ctx, discordgo.EndpointChannelMessage(channelID, ""), func() error {
-		return b.api.edit(ctx, channelID, messageID, "", []*discordgo.MessageEmbed{card})
+		return b.api.edit(ctx, channelID, messageID, "", []*discordgo.MessageEmbed{card}, nil)
 	})
 	if err != nil {
 		log.Printf("Failed to change approved proof message %s: %v", messageID, err)
