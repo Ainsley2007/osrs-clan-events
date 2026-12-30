@@ -286,6 +286,8 @@ func TestReviewTexts(t *testing.T) {
 		{rejectedText(named, "13", false), "❌ **Drop split rejected: Bow\\_\\*** · 45M\n<@11>\nRejected by <@13>"},
 		{notCountedText(pb.RejectEmoji, split, database.ErrPBSubmissionNotPending, "link"), "⚠️ **Not rejected: Drop split** · 45M\nIt was reviewed already\n[Open the post](link)"},
 		{notCountedText(pb.ApproveEmoji, proofLabels{}, errors.New("disk full"), "link"), "⚠️ **Not approved**\nSomething went wrong in the bot. Try again\n[Open the post](link)"},
+		{earlierPoints([]database.MemberAward{{ProofMember: database.ProofMember{DiscordUserID: "11"}}, {ProofMember: database.ProofMember{DiscordUserID: "12"}}}), "<@11>, <@12>: no points"},
+		{proofReminderText(&database.Guild{GuildID: "g1", PBProofsChannelID: "c"}, []waitingProof{{title: "COX Trio", messageID: "m"}}), "📋 **1 proof waits for an admin**\n- [COX Trio](https://discord.com/channels/g1/c/m)\n"},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("got %q, want %q", tt.got, tt.want)
