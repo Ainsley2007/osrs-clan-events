@@ -102,7 +102,7 @@ func TestStopWhileDiscordGivesNoAnswer(t *testing.T) {
 					if i%2 == 0 {
 						post = *b.addProofOf(t, user, time.Now()).ProofMessageID
 					} else {
-						post = b.sendSplit(t, user, "200m", "", nora)
+						post = b.sendSplit(t, user, "200m", "")
 					}
 					if i < 12 {
 						approve = append(approve, post)
@@ -191,13 +191,13 @@ func TestLineIsTriedAgain(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			runProofs(t, func(t *testing.T, b *devBot) {
-				approved, rejected := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendSplit(t, ada, "1b", "", bram)
+				approved, rejected := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendSplit(t, ada, "1b", "")
 				trouble(b)
 				b.react(t, "owner", pb.ApproveEmoji, approved)
 				b.wantLogLines(t, "✅ <@owner> approved the PB **Vorkath** · 01:00.00 of <@11>: +3,000 points for <@11>.")
 				trouble(b)
 				b.react(t, "owner", pb.RejectEmoji, rejected)
-				b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 1B of <@11>, <@12>.")
+				b.wantLogLines(t, "❌ <@owner> rejected the **Drop split** · 1B of <@11>.")
 				if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
 					t.Errorf("#submissions = %+v, want one line", posts)
 				}
@@ -218,7 +218,7 @@ func TestLogChannelThatRefusesHoldsNothingUp(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			runProofs(t, func(t *testing.T, b *devBot) {
-				approved, rejected := b.sendSplit(t, ada, "1b", "", bram), b.sendPB(t, ada, "vorkath", "01:00.00")
+				approved, rejected := b.sendSplit(t, ada, "1b", ""), b.sendPB(t, ada, "vorkath", "01:00.00")
 				trouble(t, b)
 				start := time.Now()
 				b.react(t, "owner", pb.ApproveEmoji, approved)
@@ -239,7 +239,7 @@ func TestPostStaysUntilTheLineIsThere(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		b.pay(t, ada, 11_000)
 		b.startOfMinute(t)
-		approved, rejected := b.sendPB(t, ada, "vorkath", "01:00.00", nora), b.sendSplit(t, ada, "1b", "Bow", bram)
+		approved, rejected := b.sendPB(t, ada, "vorkath", "01:00.00", nora), b.sendSplit(t, ada, "1b", "Bow")
 		b.failLines(http.StatusInternalServerError, "", -1)
 		b.react(t, "owner", pb.ApproveEmoji, approved)
 		b.react(t, "owner", pb.RejectEmoji, rejected)
@@ -259,7 +259,7 @@ func TestPostStaysUntilTheLineIsThere(t *testing.T) {
 		b.react(t, "owner", pb.ApproveEmoji, rejected)
 		b.wantLogLines(t,
 			"✅ <@owner> approved the PB **Vorkath** · 01:00.00 of <@11>, <@19>: +3,000 points for <@11>, nothing for <@19>. This line comes late.",
-			"❌ <@owner> rejected the **Drop split: Bow** · 1B of <@11>, <@12>. This line comes late.")
+			"❌ <@owner> rejected the **Drop split: Bow** · 1B of <@11>. This line comes late.")
 		if posts := b.discord.messages(t, submissionsName); len(posts) != 1 || len(posts[0].embeds) != 0 {
 			t.Errorf("#submissions = %+v, want one line", posts)
 		}
@@ -271,7 +271,7 @@ func TestClickAfterAStopRightAfterTheDecision(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		ctx := t.Context()
 		approvedPB, rejectedPB, closedPB := b.sendPB(t, ada, "vorkath", "01:00.00"), b.sendPB(t, bram, "vorkath", "01:00.00"), b.addProofOf(t, cleo, time.Now())
-		approvedSplit, rejectedSplit := b.sendSplit(t, ada, "1b", "", bram), b.sendSplit(t, ada, "1b", "", cleo)
+		approvedSplit, rejectedSplit := b.sendSplit(t, ada, "1b", ""), b.sendSplit(t, ada, "1b", "")
 		if _, err := b.pbService.HandleApproval(ctx, "g1", approvedPB, "boss"); err != nil {
 			t.Fatal(err)
 		}
@@ -300,8 +300,8 @@ func TestClickAfterAStopRightAfterTheDecision(t *testing.T) {
 			approvedPB:               "✅ <@boss> approved the PB **Vorkath** · 01:00.00 of <@11>: +3,000 points for <@11>. This line comes late.",
 			rejectedPB:               "❌ <@boss> rejected the PB **Vorkath** · 01:00.00 of <@12>. This line comes late.",
 			*closedPB.ProofMessageID: "❌ The bot rejected the PB **Vorkath** · 1:02.40 of <@13>. This line comes late.",
-			approvedSplit:            "✅ <@boss> approved the **Drop split** · 1B of <@11>, <@12>: +5,000 points for <@11> and <@12>. This line comes late.",
-			rejectedSplit:            "❌ <@boss> rejected the **Drop split** · 1B of <@11>, <@13>. This line comes late.",
+			approvedSplit:            "✅ <@boss> approved the **Drop split** · 1B of <@11>: +5,000 points for <@11>. This line comes late.",
+			rejectedSplit:            "❌ <@boss> rejected the **Drop split** · 1B of <@11>. This line comes late.",
 		} {
 			b.clickAll(t, pb.ApproveEmoji, post)
 			b.clickAll(t, pb.RejectEmoji, post)
@@ -311,7 +311,7 @@ func TestClickAfterAStopRightAfterTheDecision(t *testing.T) {
 		if got := b.discord.messages(t, submissionsName); len(got) != 2 || len(b.waitingPosts(t)) != 0 {
 			t.Errorf("#submissions = %+v, want two lines", got)
 		}
-		b.wantTotals(t, map[string]int{ada: 8000, bram: 5000, cleo: 0})
+		b.wantTotals(t, map[string]int{ada: 8000, bram: 0, cleo: 0})
 	})
 }
 

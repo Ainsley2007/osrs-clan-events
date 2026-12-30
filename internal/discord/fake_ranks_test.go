@@ -201,7 +201,7 @@ func (d *fakeDiscord) takeRoleChanges() []string {
 }
 
 func (d *fakeDiscord) user(id string) *discordgo.User {
-	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id), Bot: d.bots[id]}
+	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id)}
 }
 
 func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) {

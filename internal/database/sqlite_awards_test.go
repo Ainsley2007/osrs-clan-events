@@ -141,7 +141,7 @@ func TestPBTeammatesAreStored(t *testing.T) {
 
 func newPendingSplit(t *testing.T, store *SQLiteStore, messageID string) *Split {
 	t.Helper()
-	split := &Split{GuildID: "g1", DropName: "Twisted bow", Value: 1_600_000_000, Members: []ProofMember{{"u2", "Bram"}, {"u1", "Ada"}},
+	split := &Split{GuildID: "g1", DropName: "Twisted bow", Value: 1_600_000_000, Member: ProofMember{"u2", "Bram"},
 		ProofURL: "https://cdn.example/shot.png", Status: PBSubmissionPending, CreatedAt: time.Now().UTC()}
 	if err := store.CreateSplit(t.Context(), split); err != nil {
 		t.Fatalf("CreateSplit: %v", err)
@@ -164,7 +164,7 @@ func TestSplitApprovalAndPointsHappenTogether(t *testing.T) {
 		t.Errorf("SplitByProofMessageID in another server = %v, want ErrNotFound", err)
 	}
 	approve := func() error {
-		_, err := store.ApproveSplit(ctx, split, "admin", time.Now().UTC(), awardOf(PointSourceSplit, split.ID, "", ProofMember{"u1", "Ada"}, ProofMember{"u2", "Bram"}))
+		_, err := store.ApproveSplit(ctx, split, "admin", time.Now().UTC(), awardOf(PointSourceSplit, split.ID, "", split.Member))
 		return err
 	}
 	repair := failSecondPayout(t, store)
@@ -193,7 +193,7 @@ func TestSplitApprovalAndPointsHappenTogether(t *testing.T) {
 			t.Errorf("approve: %v", err)
 		}
 	}
-	if total, err := store.TotalPoints(ctx, "g1", "u1"); approved != 1 || err != nil || total != 3000 {
+	if total, err := store.TotalPoints(ctx, "g1", "u2"); approved != 1 || err != nil || total != 3000 {
 		t.Errorf("%d approvals and %d points, %v, want 1 and 3000", approved, total, err)
 	}
 	if err := store.RejectSplit(ctx, split.ID, "admin", time.Now().UTC()); err != ErrPBSubmissionNotPending {

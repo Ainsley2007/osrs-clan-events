@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// CreateSplit inserts a split with its members and sets its ID.
+// CreateSplit inserts a split with who sent it in and sets its ID.
 func (s *SQLiteStore) CreateSplit(ctx context.Context, split *Split) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -24,7 +24,7 @@ func (s *SQLiteStore) CreateSplit(ctx context.Context, split *Split) error {
 	if err != nil {
 		return fmt.Errorf("read split id: %w", err)
 	}
-	if err := splitMembers.save(ctx, tx, id, split.Members); err != nil {
+	if err := splitMembers.save(ctx, tx, id, []ProofMember{split.Member}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -47,20 +47,22 @@ func (s *SQLiteStore) SaveSplitProof(ctx context.Context, splitID int64, proofUR
 // about, or ErrNotFound.
 func (s *SQLiteStore) SplitByProofMessageID(ctx context.Context, guildID, messageID string) (*Split, error) {
 	split := &Split{GuildID: guildID, ProofMessageID: messageID}
-	err := s.db.QueryRowContext(ctx, `SELECT id, drop_name, value, proof_url, status, COALESCE(reviewed_by_discord_id, ''), created_at FROM drop_splits WHERE guild_id = ? AND proof_message_id = ?`,
-		guildID, messageID).Scan(&split.ID, &split.DropName, &split.Value, &split.ProofURL, &split.Status, &split.ReviewedBy, &split.CreatedAt)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT s.id, s.drop_name, s.value, s.proof_url, s.status, COALESCE(s.reviewed_by_discord_id, ''), s.created_at, m.discord_user_id, m.display_name
+		FROM drop_splits s JOIN split_members m ON m.submission_id = s.id AND m.position = 0 -- earlier versions stored tagged members after it
+		WHERE s.guild_id = ? AND s.proof_message_id = ?`,
+		guildID, messageID).Scan(&split.ID, &split.DropName, &split.Value, &split.ProofURL, &split.Status, &split.ReviewedBy, &split.CreatedAt, &split.Member.DiscordUserID, &split.Member.DisplayName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load the split of message %s: %w", messageID, err)
 	}
-	split.Members, err = splitMembers.load(ctx, s.db, split.ID)
-	return split, err
+	return split, nil
 }
 
 // PendingSplits returns the splits in the proof queue that wait for review,
-// oldest first, without their members.
+// oldest first, without who sent them in.
 func (s *SQLiteStore) PendingSplits(ctx context.Context, guildID string) ([]*Split, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, drop_name, value, proof_url, proof_message_id, created_at FROM drop_splits
