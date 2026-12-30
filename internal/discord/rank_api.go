@@ -39,6 +39,18 @@ func (a api) memberForRanks(ctx context.Context, guildID, userID string) (*disco
 	return &member, a.call(ctx, http.MethodGet, discordgo.EndpointGuildMember(guildID, userID), rankBucket(discordgo.EndpointGuildMember(guildID, "")), nil, &member)
 }
 
+const membersPerPage = 1000 // the most that Discord allows
+
+// membersAfter returns up to membersPerPage people in the server, those with the
+// lowest IDs after userID. Discord refuses it with 403 if Server Members Intent is
+// off in the developer portal.
+func (a api) membersAfter(ctx context.Context, guildID, userID string) ([]*discordgo.Member, error) {
+	var members []*discordgo.Member
+	endpoint := discordgo.EndpointGuildMembers(guildID)
+	query := url.Values{"limit": {strconv.Itoa(membersPerPage)}, "after": {userID}}
+	return members, a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), rankBucket(endpoint), nil, &members)
+}
+
 func (a api) addRole(ctx context.Context, guildID, userID, roleID string) error {
 	return a.changeMemberRole(ctx, http.MethodPut, guildID, userID, roleID)
 }

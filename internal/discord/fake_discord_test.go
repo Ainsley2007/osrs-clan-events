@@ -35,6 +35,9 @@ type fakeDiscord struct {
 	names       map[string]string         // display names by user ID; without one it is the ID
 	members     map[string][]string       // role IDs; someone who is not in it has none
 	gone        map[string]bool           // users who are not in the server
+	people      map[string]string         // who is in the list of members: "", "bot" or "pending"
+	noList      bool                      // Server Members Intent is off
+	listed      int                       // requests for the list of members
 	roleIcons   map[string]string         // data URI by role ID
 	hasIcons    bool                      // the server has ROLE_ICONS
 	cards       []fakeReplyData           // the answers to commands and buttons
@@ -96,7 +99,7 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, members: map[string][]string{}, gone: map[string]bool{}, roleIcons: map[string]string{}}
+	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, members: map[string][]string{}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }
@@ -285,6 +288,8 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 		return http.StatusOK, fmt.Sprintf(`{"id":%q}`, parts[1])
 	case path == "/guilds/g1":
 		return http.StatusOK, d.guildJSON()
+	case path == "/guilds/g1/members":
+		return d.answerMembers(r.URL.Query())
 	case strings.HasPrefix(path, "/guilds/g1/members/"):
 		return d.answerMember(r.Method, parts[3:])
 	case strings.HasPrefix(path, "/guilds/g1/roles"):

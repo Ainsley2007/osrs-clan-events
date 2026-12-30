@@ -33,6 +33,7 @@ func (b *devBot) skipRanksLine(t *testing.T) {
 // member signs up a member with one account and points.
 func (b *devBot) member(t *testing.T, user string, points int) {
 	t.Helper()
+	b.discord.join("", user)
 	if err := b.store.EnsureParticipant(t.Context(), user, "g1"); err != nil {
 		t.Fatalf("EnsureParticipant: %v", err)
 	}
@@ -127,15 +128,15 @@ func TestFirstStartWithRanks(t *testing.T) {
 		letSchedulerRun()
 
 		b.wantRoles(t, "user: Sapphire", "rich: Goblin Myth Ruby", "edge: Emerald", "under: Sapphire")
-		b.wantAdminLog(t, ranksLine+"17 members got their rank.")
+		b.wantAdminLog(t, ranksLine+"4 members got their rank.")
 		got := b.discord.roleNames()
 		want := append([]string{"Ruby", "Goblin"}, rolesFromTheTop...)
 		if !slices.Equal(got, want) && !slices.Equal(got, append([]string{"Goblin", "Ruby"}, rolesFromTheTop...)) {
 			t.Errorf("roles from the top = %q, want %q", got, want)
 		}
 		for number := range ranks.All {
-			if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != ranks.Get(number+1).Color || role.Hoist || role.Mentionable {
-				t.Errorf("role = %+v, want no rights, the color of the list, not listed separately and no pings", role)
+			if role := b.rankRole(t, number+1); role.Permissions != 0 || role.Color != ranks.Get(number+1).Color || !role.Hoist || role.Mentionable {
+				t.Errorf("role = %+v, want no rights, the color of the list, listed separately and no pings", role)
 			}
 		}
 		for _, change := range b.discord.takeRoleChanges() {
@@ -145,7 +146,7 @@ func TestFirstStartWithRanks(t *testing.T) {
 		}
 
 		b.restart(t)
-		b.wantRoleChanges(t, "asked away")
+		b.wantRoleChanges(t)
 		b.wantAdminLog(t)
 	})
 }
@@ -170,12 +171,12 @@ func TestRolesFollowThePoints(t *testing.T) {
 
 		b.command("user", "exit")
 		letSchedulerRun()
-		b.wantRoles(t, "user: Champion")
+		b.wantRoles(t, "user: Champion Emerald") // a rank never drops
 		b.command("user", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Zezima"})
 		letSchedulerRun()
 		b.wantRoles(t, "user: Champion Emerald")
-		if n := len(b.discord.takeRoleChanges()); n != 6 {
-			t.Errorf("%d changes, want only those of the four steps", n)
+		if n := len(b.discord.takeRoleChanges()); n != 4 {
+			t.Errorf("%d changes, want only those of the two corrections", n)
 		}
 	})
 }
@@ -373,7 +374,7 @@ func TestCrashesHalfwayLeaveNothingDoubleOrLost(t *testing.T) {
 					if got := b.discord.roleNames(); !slices.Equal(got, rolesFromTheTop) {
 						t.Errorf("roles from the top = %q", got)
 					}
-					b.wantRoles(t, "a: Legend", "b: Ruby", "user:")
+					b.wantRoles(t, "a: Legend", "b: Ruby", "user: Sapphire")
 					log := strings.Join(b.discord.takeAdminLog(), "\n")
 					if n := strings.Count(log, ranksLine); n != 1 || strings.Contains(log, "⚠️") {
 						t.Errorf("admin log = %s, want the line about the ranks once and no problems", log)
@@ -750,7 +751,7 @@ func TestRemovedMembersStayRemoved(t *testing.T) {
 		letSchedulerRun()
 		letSchedulerRun()
 		wantNoTestPlayers(t, b)
-		b.wantRoles(t, "user:")
+		b.wantRoles(t, "user: Sapphire")
 		if members, err := b.store.MemberRanks(t.Context(), "g1"); err != nil || len(members) != 0 {
 			t.Errorf("MemberRanks() = %v, %v, want nobody", members, err)
 		}

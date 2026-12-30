@@ -62,6 +62,12 @@ func isRefused(err error) bool {
 	return errors.As(err, &restErr) && restErr.Response != nil && restErr.Response.StatusCode >= 400 && restErr.Response.StatusCode < 500
 }
 
+// isForbidden reports whether Discord said that the bot may not do that.
+func isForbidden(err error) bool {
+	var restErr *discordgo.RESTError
+	return errors.As(err, &restErr) && restErr.Response != nil && restErr.Response.StatusCode == http.StatusForbidden
+}
+
 // hasCode reports whether Discord refused a request with one of the codes.
 func hasCode(err error, codes ...int) bool {
 	var restErr *discordgo.RESTError

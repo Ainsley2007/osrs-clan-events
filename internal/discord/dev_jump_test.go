@@ -122,6 +122,7 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 			t.Fatalf("SaveAccount: %v", err)
 		}
 		b := &devBot{store: store, discord: newFakeDiscord(), hiscores: &fakeHiscores{}, clock: filepath.Join(dir, "dev-clock.txt")}
+		b.discord.join("", "user")
 		b.start(t)
 		defer func() { b.stop() }()
 		test(t, b)
