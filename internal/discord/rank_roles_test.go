@@ -440,7 +440,7 @@ func TestOtherPointsInTheListOnlyRaiseRanks(t *testing.T) {
 
 		b.stop()
 		changeList(t, func(list []ranks.Rank) {
-			for i, points := range []int{0, 10_000, 30_000, 60_000, 100_000, 200_000, 350_000, 700_000, 1_100_000, 1_900_000} {
+			for i, points := range []int{0, 10_000, 30_000, 60_000, 100_000, 200_000, 350_000, 700_000, 1_000_000, 2_000_000} {
 				list[i].Points = points
 			}
 		})

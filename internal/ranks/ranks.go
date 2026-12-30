@@ -20,8 +20,8 @@ var All = []Rank{
 	{"Onyx", 200_000, "06-Onyx.png", 0x8C8C8C},
 	{"Zenyte", 350_000, "07-Zenyte.png", 0xE47A1A},
 	{"Hero", 700_000, "08-Hero.png", 0x9B6BFF},
-	{"Legend", 1_100_000, "09-Legend.png", 0xC2CFA5},
-	{"Myth", 1_900_000, "10-Myth.png", 0x1E9BEA},
+	{"Legend", 1_000_000, "09-Legend.png", 0xC2CFA5},
+	{"Myth", 2_000_000, "10-Myth.png", 0x1E9BEA},
 }
 
 // Rank is one line of the list.
