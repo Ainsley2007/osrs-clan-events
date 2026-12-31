@@ -76,13 +76,6 @@ var troubles = []trouble{
 	}, "it took too long to get every account from the hiscores", 0},
 }
 
-func (b *devBot) endTrouble() {
-	b.hiscores.errs, b.hiscores.delay = nil, 0
-	time.Sleep(10 * time.Minute)
-	synctest.Wait()
-	b.hiscores.calls = nil
-}
-
 // wantOneCallPerAccount also resets the count.
 func (b *devBot) wantOneCallPerAccount(t *testing.T) {
 	t.Helper()
@@ -113,13 +106,4 @@ func (b *devBot) wantRunning(t *testing.T, startValues int) {
 			t.Errorf("%s has %d start values, %v, want %d", eventType, len(snapshots), err, startValues)
 		}
 	}
-}
-
-func (b *devBot) lastAdminLog() string {
-	b.discord.mu.Lock()
-	defer b.discord.mu.Unlock()
-	if len(b.discord.adminLog) == 0 {
-		return ""
-	}
-	return b.discord.adminLog[len(b.discord.adminLog)-1]
 }
