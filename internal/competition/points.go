@@ -109,9 +109,6 @@ type WeekStanding struct {
 	minimum, top3 int // points; 0 if the event does not pay
 }
 
-// Points returns what the member gets if the event ends now.
-func (w WeekStanding) Points() int { return w.minimum + w.top3 }
-
 // AccountGain is one account's share of a member's gain.
 type AccountGain struct {
 	RSN  string

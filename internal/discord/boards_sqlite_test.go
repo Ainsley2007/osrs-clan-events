@@ -98,159 +98,121 @@ var (
 	weekSeven   = time.Date(2027, 2, 14, 0, 0, 0, 0, time.UTC) // of 13 in Quarter 1
 )
 
+// wantCard checks everything that members read on a card.
+func wantCard(t *testing.T, what string, card *discordgo.MessageEmbed, small, title, footer string, lines ...string) {
+	t.Helper()
+	got := []string{"", card.Title, ""}
+	if card.Author != nil {
+		got[0] = card.Author.Name
+	}
+	if card.Footer != nil {
+		got[2] = card.Footer.Text
+	}
+	wantText(t, what, strings.Join(append(got, card.Description), "\n"), append([]string{small, title, footer}, lines...)...)
+}
+
+const (
+	bossSmall, bossFooter   = "🎯 Boss of the Week", "Top 3 extra: 3,000 / 2,000 / 1,000"
+	skillSmall, skillFooter = "📚 Skill of the Week", "Top 3 extra: 1,500 / 1,000 / 500"
+)
+
 func TestBossCard(t *testing.T) {
 	store := newBoardStore(t)
 	event := addEvent(t, store, database.EventTypeBOTW, "Zulrah", weekSeven)
-	addMember(t, store, "multi", event.ID, map[string]int64{"Main": 44, "Alt": 20, "Shrunk": -40}) // a drop counts as 0
+	const goal = "**Goal: 10 kills** for 5,000 points"
+	wantCard(t, "nobody yet", eventCard(t, store, pointsStart, event), bossSmall, "Zulrah", bossFooter, goal, "", "Nobody has kills yet")
+
+	addMember(t, store, "low", event.ID, map[string]int64{"Low": 7})
+	addMember(t, store, "down", event.ID, map[string]int64{"Down": -5})
+	wantCard(t, "nobody reached the goal", eventCard(t, store, pointsStart, event), bossSmall, "Zulrah", bossFooter, goal, "", "▫️ <@low> · 7 kills")
+
+	addMember(t, store, "multi", event.ID, map[string]int64{"Main": 1200, "Alt": 4, "Shrunk": -40}) // a drop counts as 0
 	addMember(t, store, "tie-b", event.ID, map[string]int64{"Bee": 15})
 	addMember(t, store, "tie-a", event.ID, map[string]int64{"Ay": 15})
-	addMember(t, store, "fourth", event.ID, map[string]int64{"Four": 10})
-	for i, gain := range []int64{7, 1, 1, 1, 1, 1} {
-		addMember(t, store, fmt.Sprintf("low%d", i), event.ID, map[string]int64{fmt.Sprintf("Low %d", i): gain})
-	}
-	addMember(t, store, "down", event.ID, map[string]int64{"Down": -5})
-
 	card := eventCard(t, store, pointsStart, event)
-	if card.Title != "🎯 Boss of the Week: Zulrah" {
-		t.Errorf("title = %q", card.Title)
-	}
+	four := []string{goal, "", "🥇 <@multi> · 1,204 kills", "🥈 <@tie-a> · 15 kills", "🥈 <@tie-b> · 15 kills", "▫️ <@low> · 7 kills"}
+	wantCard(t, "a shared place", card, bossSmall, "Zulrah", bossFooter, four...)
 	if want := "https://oldschool.runescape.wiki/images/thumb/Zulrah_%28serpentine%29.png/280px-Zulrah_%28serpentine%29.png"; card.Thumbnail == nil || card.Thumbnail.URL != want {
 		t.Errorf("picture = %+v, want %s", card.Thumbnail, want)
 	}
-	wantText(t, "Boss card", card.Description,
-		"**Goal: 10 kills** for 5,000 points", "Top 3 extra: 3,000 / 2,000 / 1,000", "",
-		"🥇 **<@multi>** · 64 kills · +8,000 points",
-		"🥈 **<@tie-a>** · 15 kills · +7,000 points",
-		"🥈 **<@tie-b>** · 15 kills · +7,000 points",
-		"4️⃣ **<@fourth>** · 10 kills · +5,000 points", "",
-		"**On the way**",
-		"<@low0> 7 kills · <@low1> 1 kill · 4 more")
-	if card.Footer != nil {
-		t.Errorf("footer = %+v, want none, because nobody knows who picked it", card.Footer)
+	if card.Color != 0x00FF00 {
+		t.Errorf("colour = %x", card.Color)
 	}
+
+	addMember(t, store, "one", event.ID, map[string]int64{"One": 1})
+	wantCard(t, "five names", eventCard(t, store, pointsStart, event), bossSmall, "Zulrah", bossFooter, append(four, "▫️ <@one> · 1 kill")...)
+	addMember(t, store, "zero", event.ID, map[string]int64{"Zero": 1})
+	wantCard(t, "six names", eventCard(t, store, pointsStart, event), bossSmall, "Zulrah", bossFooter, append(four, "▫️ <@one> · 1 kill", "and 1 more")...)
+
+	event.BossesToTrack = `["Dagannoth Prime","Dagannoth Rex","Dagannoth Supreme"]`
+	if card := eventCard(t, store, pointsStart, event); card.Title != "Dagannoth Prime + Dagannoth Rex + Dagannoth Supreme" {
+		t.Errorf("title of a group = %q", card.Title)
+	}
+}
+
+func TestManyMembersReachedTheGoal(t *testing.T) {
+	store := newBoardStore(t)
+	event := addEvent(t, store, database.EventTypeBOTW, "Zulrah", weekSeven)
+	gains(t, store, event, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 3, 2)
+	wantCard(t, "card", eventCard(t, store, pointsStart, event), bossSmall, "Zulrah", bossFooter, "**Goal: 10 kills** for 5,000 points", "",
+		"🥇 <@u0> · 22 kills", "🥈 <@u1> · 21 kills", "🥉 <@u2> · 20 kills", "4️⃣ <@u3> · 19 kills", "5️⃣ <@u4> · 18 kills", "and 9 more")
 }
 
 func TestSkillCard(t *testing.T) {
 	store := newBoardStore(t)
 	event := addEvent(t, store, database.EventTypeSOTW, "Slayer", weekSeven)
-	event.PickedBy = database.PickedByAdmin
+	const goal = "**Goal: 50K XP**"
+	wantCard(t, "nobody yet", eventCard(t, store, pointsStart, event), skillSmall, "Slayer", skillFooter, goal+" for 2,000 points", "", "Nobody has XP yet")
 
-	const goal, extra = "**Goal: 50,000 XP** for 2,000 points", "Top 3 extra: 1,500 / 1,000 / 500"
-	empty := eventCard(t, store, pointsStart, event)
-	wantText(t, "empty card", empty.Description, goal, extra, "", "Nobody reached the goal yet")
-	if empty.Footer == nil || empty.Footer.Text != "Picked by an admin" {
-		t.Errorf("footer = %+v, want who picked it", empty.Footer)
-	}
-
-	gains(t, store, event, 90000, 400)
+	gains(t, store, event, 2_199_999, 90_000, 49_999, 400)
+	list := []string{"", "🥇 <@u0> · 2.1M XP", "🥈 <@u1> · 90K XP", "▫️ <@u2> · 49K XP", "▫️ <@u3> · 400 XP"}
 	card := eventCard(t, store, pointsStart, event)
-	if card.Title != "📚 Skill of the Week: Slayer" || card.Thumbnail == nil {
-		t.Errorf("card = %+v, want the title and picture of Slayer", card)
+	wantCard(t, "Skill card", card, skillSmall, "Slayer", skillFooter, append([]string{goal + " for 2,000 points"}, list...)...)
+	if card.Thumbnail == nil || card.Color != 0x0099FF {
+		t.Errorf("card = %+v, want the picture of Slayer and blue", card)
 	}
-	wantText(t, "Skill card", card.Description, goal, extra, "", "🥇 **<@u0>** · 90,000 XP · +3,500 points", "", "**On the way**", "<@u1> 400 XP")
-	wantText(t, "warm-up card", eventCard(t, store, time.Time{}, event).Description,
-		"**Goal: 50,000 XP**", "", "🥇 **<@u0>** · 90,000 XP", "", "**On the way**", "<@u1> 400 XP")
+	wantCard(t, "warm-up card", eventCard(t, store, time.Time{}, event), skillSmall, "Slayer", "", append([]string{goal}, list...)...)
 
 	if _, err := competition.NewPointsService(store, pointsStart).PayWeek(t.Context(), event); err != nil {
 		t.Fatalf("PayWeek: %v", err)
 	}
-	wantText(t, "card of a paid week", eventCard(t, store, pointsStart, event).Description,
-		"**Goal: 50,000 XP**", "The points of this week are paid already", "", "🥇 **<@u0>** · 90,000 XP", "", "**On the way**", "<@u1> 400 XP")
+	wantCard(t, "card of a paid week", eventCard(t, store, pointsStart, event), skillSmall, "Slayer", "",
+		append([]string{goal, "The points of this week are paid already"}, list...)...)
 }
 
-func TestLongListOnACard(t *testing.T) {
-	store := newBoardStore(t)
-	event := addEvent(t, store, database.EventTypeBOTW, "Zulrah", weekSeven)
-	gains(t, store, event, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11)
-	text := eventCard(t, store, pointsStart, event).Description
-	if want := "🔟 **<@u9>** · 13 kills · +5,000 points\nand 2 more"; strings.Count(text, "<@") != 10 || !strings.HasSuffix(text, want) {
-		t.Errorf("card = %s\nwant ten names and an end like %q", text, want)
-	}
-}
-
-func TestLastWeekLine(t *testing.T) {
-	type gain = map[string]int64 // by member
+func TestShortNumbers(t *testing.T) {
+	const boss, skill = database.EventTypeBOTW, database.EventTypeSOTW
 	for _, tt := range []struct {
-		name        string
-		boss, skill gain // nil if that event was not there
-		want        string
+		eventType  database.EventType
+		n          int64
+		gain, goal string
 	}{
-		{"both", gain{"ada": 30, "bram": 20}, gain{"bram": 70000}, "🥇 Last week: **<@ada>** got the most Hespori kills, **<@bram>** the most Fishing XP"},
-		{"one winner of both", gain{"ada": 30}, gain{"ada": 70000, "bram": 60000}, "🥇 Last week: **<@ada>** got the most Hespori kills and the most Fishing XP"},
-		{"only a boss", gain{"ada": 30}, nil, "🥇 Last week: **<@ada>** got the most Hespori kills"},
-		{"nobody reached the skill", gain{"ada": 30}, gain{"bram": 5}, "🥇 Last week: **<@ada>** got the most Hespori kills"},
-		{"only a skill", nil, gain{"bram": 70000}, "🥇 Last week: **<@bram>** got the most Fishing XP"},
-		{"a shared first place", gain{"ada": 30, "bram": 30}, gain{"cleo": 70000}, "🥇 Last week: **<@ada>** and **<@bram>** got the most Hespori kills, **<@cleo>** the most Fishing XP"},
-		{"nobody", gain{}, gain{}, ""},
+		{boss, 0, "0 kills", "0 kills"},
+		{boss, 1, "1 kill", "1 kill"},
+		{boss, 1204, "1,204 kills", "1,204 kills"},
+		{boss, 12_345, "12,345 kills", "12,345 kills"},
+		{skill, 0, "0 XP", "0 XP"},
+		{skill, 999, "999 XP", "999 XP"},
+		{skill, 9_400, "9,400 XP", "9,400 XP"},
+		{skill, 9_999, "9,999 XP", "9,999 XP"},
+		{skill, 10_000, "10K XP", "10K XP"},
+		{skill, 10_999, "10K XP", "10,999 XP"},
+		{skill, 299_999, "299K XP", "299,999 XP"},
+		{skill, 300_000, "300K XP", "300K XP"},
+		{skill, 857_900, "857K XP", "857,900 XP"},
+		{skill, 999_000, "999K XP", "999K XP"},
+		{skill, 999_999, "999K XP", "999,999 XP"},
+		{skill, 1_000_000, "1M XP", "1M XP"},
+		{skill, 1_099_999, "1M XP", "1,099,999 XP"},
+		{skill, 1_100_000, "1.1M XP", "1.1M XP"},
+		{skill, 1_250_000, "1.2M XP", "1,250,000 XP"},
+		{skill, 1_499_999, "1.4M XP", "1,499,999 XP"},
+		{skill, 1_500_000, "1.5M XP", "1.5M XP"},
+		{skill, 13_034_431, "13M XP", "13,034,431 XP"},
+		{skill, 1_234_567_890, "1,234.5M XP", "1,234,567,890 XP"},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			store := newBoardStore(t)
-			week := boardWeek{Week: competition.WeekOf(weekSeven)}
-			add := func(eventType database.EventType, metric string, gains gain) {
-				if gains == nil {
-					return
-				}
-				event := addEvent(t, store, eventType, metric, weekSeven)
-				for user, gain := range gains {
-					addMember(t, store, user, event.ID, map[string]int64{metric + user: gain})
-				}
-				week.events = append(week.events, event)
-			}
-			add(database.EventTypeBOTW, "Hespori", tt.boss)
-			add(database.EventTypeSOTW, "Fishing", tt.skill)
-			if got, err := newTestBoard(store, pointsStart).lastWeekLine(t.Context(), week); err != nil || got != tt.want {
-				t.Errorf("lastWeekLine() = %q, %v, want %q", got, err, tt.want)
-			}
-		})
-	}
-}
-
-func TestPickedByVote(t *testing.T) {
-	poll := func(favourite, repeat, mystery int) *database.MetricPoll {
-		return &database.MetricPoll{FavouriteVotes: favourite, RepeatVotes: repeat, MysteryVotes: mystery}
-	}
-	for _, tt := range []struct {
-		pickedBy database.PickedBy
-		poll     *database.MetricPoll
-		want     string
-	}{
-		{database.PickedByFavourite, poll(7, 4, 1), "Crowd favourite, 7 of 12 votes"},
-		{database.PickedByRepeat, poll(1, 4, 1), "Run it back, 4 of 6 votes"},
-		{database.PickedByMystery, poll(1, 1, 2), "Mystery pick, 2 of 4 votes"},
-		{database.PickedByMystery, poll(2, 2, 0), "Mystery pick, because the vote was a tie"},
-		{database.PickedByMystery, poll(2, 0, 2), "Mystery pick, because the vote was a tie"},
-		{database.PickedByMystery, poll(0, 0, 0), "Mystery pick, because nobody voted"},
-		{database.PickedByRepeat, nil, "Run it back"},
-		{database.PickedByFavourite, nil, "Crowd favourite"},
-		{database.PickedByMystery, nil, "Mystery pick"},
-	} {
-		if got := pickedByVote(tt.pickedBy, tt.poll); got != tt.want {
-			t.Errorf("pickedByVote(%s, %+v) = %q, want %q", tt.pickedBy, tt.poll, got, tt.want)
-		}
-	}
-}
-
-func TestPickedLineFindsThePollOfTheWeek(t *testing.T) {
-	store := newBoardStore(t)
-	for i, votes := range []int{9, 3} {
-		poll := &database.MetricPoll{GuildID: "g1", Type: database.EventTypeBOTW, ClosesAt: weekSeven.AddDate(0, 0, 7-7*i), Status: database.MetricPollClosed, RepeatMetric: "A", MysteryMetric: "B", RepeatVotes: votes}
-		if err := store.CreateMetricPoll(t.Context(), poll); err != nil {
-			t.Fatalf("CreateMetricPoll: %v", err)
-		}
-		if err := store.UpdateMetricPoll(t.Context(), poll); err != nil {
-			t.Fatalf("UpdateMetricPoll: %v", err)
-		}
-	}
-	event := addEvent(t, store, database.EventTypeBOTW, "Zulrah", weekSeven)
-	for pickedBy, want := range map[database.PickedBy]string{
-		database.PickedByRepeat:  "Run it back, 3 of 3 votes",
-		database.PickedByRandom:  "Picked at random",
-		database.PickedByAdmin:   "Picked by an admin",
-		database.PickedByUnknown: "",
-	} {
-		event.PickedBy = pickedBy
-		if got, err := newTestBoard(store, pointsStart).pickedLine(t.Context(), event); err != nil || got != want {
-			t.Errorf("pickedLine(%q) = %q, %v, want %q", pickedBy, got, err, want)
+		if gain, goal := formatGain(tt.eventType, tt.n), formatGoal(tt.eventType, tt.n); gain != tt.gain || goal != tt.goal {
+			t.Errorf("%s %d = %q and as a goal %q, want %q and %q", tt.eventType, tt.n, gain, goal, tt.gain, tt.goal)
 		}
 	}
 }
@@ -325,34 +287,27 @@ func correctPoints(t *testing.T, store *database.SQLiteStore, user string, amoun
 func TestQuarterCard(t *testing.T) {
 	store := newBoardStore(t)
 	quarter := competition.QuarterOf(weekSeven)
-	card := func() string {
+	check := func(what string, lines ...string) {
 		t.Helper()
 		card, err := newTestBoard(store, pointsStart).quarterCard(t.Context(), "g1", quarter)
 		if err != nil {
 			t.Fatalf("quarterCard: %v", err)
 		}
-		if card.Title != "🏆 Most points in Quarter 1" {
-			t.Errorf("title = %q", card.Title)
-		}
-		return card.Description
+		wantCard(t, what, card, "", "🏆 Most points in Quarter 1", "Top 3 at the end: 30,000 / 20,000 / 10,000 extra", lines...)
 	}
-	const intro = "The top 3 at the end win **30,000 / 20,000 / 10,000** extra points\n"
-	const join = "\nMore points: a top 3 PB (`/submit-pb`) or a drop split (`/submit-split`)"
-
 	correctPoints(t, store, "u1", 70000, competition.Quarter{Year: 2001, Number: 1}) // another quarter
-	wantText(t, "empty", card(), intro, "Nobody has points yet", join)
+	check("empty", "Nobody has points yet")
 
 	for user, amount := range map[string]int{"u1": 1500, "u2": 40, "u3": 40, "zero": 0, "below": -12} {
 		correctPoints(t, store, user, amount, quarter)
 	}
-	wantText(t, "filled", card(), intro, "🥇 **<@u1>** · 1,500 points", "🥈 **<@u2>** · 40 points", "🥈 **<@u3>** · 40 points", join)
+	check("filled", "🥇 <@u1> · 1,500", "🥈 <@u2> · 40", "🥈 <@u3> · 40")
 
-	for i := range 9 {
-		correctPoints(t, store, fmt.Sprintf("x%d", i), 9000, quarter)
-	}
-	if got := card(); strings.Count(got, "<@") != 10 || !strings.HasSuffix(got, "🔟 **<@u1>** · 1,500 points\nand 2 more\n"+join) {
-		t.Errorf("full card shows %d members, want the top 10:\n%s", strings.Count(got, "<@"), got)
-	}
+	correctPoints(t, store, "a", 22_000, quarter)
+	correctPoints(t, store, "b", 21_000, quarter)
+	check("five names", "🥇 <@a> · 22,000", "🥈 <@b> · 21,000", "🥉 <@u1> · 1,500", "4️⃣ <@u2> · 40", "4️⃣ <@u3> · 40")
+	correctPoints(t, store, "c", 1, quarter)
+	check("six names", "🥇 <@a> · 22,000", "🥈 <@b> · 21,000", "🥉 <@u1> · 1,500", "4️⃣ <@u2> · 40", "4️⃣ <@u3> · 40", "and 1 more")
 }
 
 func TestWeekTitleCountsWithinTheQuarter(t *testing.T) {
@@ -382,7 +337,7 @@ func TestWeekTitleCountsWithinTheQuarter(t *testing.T) {
 // description and 2,000 for the text above them.
 func TestWeeklyPostFitsWithFullListsAndLongNames(t *testing.T) {
 	store := newBoardStore(t)
-	first := competition.Quarter{Year: 2027, Number: 2}.Start() // also names the top 3 of the quarter before
+	first := competition.Quarter{Year: 2027, Number: 2}.Start()
 	longID := func(i int) string { return fmt.Sprintf("%020d", i) }
 	var events []*database.Event
 	for week, start := range []time.Time{first.AddDate(0, 0, -7), first} {
@@ -402,13 +357,10 @@ func TestWeeklyPostFitsWithFullListsAndLongNames(t *testing.T) {
 	}
 	for i := range 100 {
 		correctPoints(t, store, longID(i), 9_999_999, competition.QuarterOf(first))
-		if err := store.SavePointPayout(t.Context(), &database.PointPayout{GuildID: "g1", DiscordUserID: longID(i), Source: database.PointSourceQuarterTop3, Amount: 10000, Quarter: competition.QuarterOf(first.AddDate(0, 0, -7)).String()}); err != nil {
-			t.Fatalf("SavePointPayout: %v", err)
-		}
 	}
 	board := newTestBoard(store, pointsStart)
 	last, now := boardWeek{competition.WeekOf(first.AddDate(0, 0, -7)), events[:2]}, boardWeek{competition.WeekOf(first), events[2:]}
-	content, cards, err := board.runningPost(t.Context(), &database.Guild{}, now, last)
+	content, cards, err := board.runningPost(t.Context(), &database.Guild{VoteOpen: true, VoteChannelID: longID(1)}, now)
 	if err != nil {
 		t.Fatalf("runningPost: %v", err)
 	}
@@ -419,6 +371,9 @@ func TestWeeklyPostFitsWithFullListsAndLongNames(t *testing.T) {
 	total := 0
 	for _, card := range cards {
 		total += utf8.RuneCountInString(card.Title) + utf8.RuneCountInString(card.Description)
+		if card.Author != nil {
+			total += utf8.RuneCountInString(card.Author.Name)
+		}
 		if card.Footer != nil {
 			total += utf8.RuneCountInString(card.Footer.Text)
 		}
@@ -427,7 +382,6 @@ func TestWeeklyPostFitsWithFullListsAndLongNames(t *testing.T) {
 	if len(cards) != 3 || total > 6000 || utf8.RuneCountInString(content) > 2000 || utf8.RuneCountInString(finished.Description) > 4096 {
 		t.Errorf("the post does not fit: text %d, %d cards with %d characters", utf8.RuneCountInString(content), len(cards), total)
 	}
-	wantContains(t, "text", content, "# Quarter 2, week 1 of ", "🥇 Last week: ", "🏆 Quarter 1: 🥇 ", "and 47 more")
 }
 
 func TestMetricPictures(t *testing.T) {

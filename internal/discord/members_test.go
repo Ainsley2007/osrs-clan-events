@@ -58,7 +58,7 @@ func TestWithoutAnAccountSomebodyTakesPart(t *testing.T) {
 		}
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
-		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 **<@19>** · 17,000 points")
+		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 <@19> · 17,000")
 	})
 }
 
@@ -79,7 +79,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 			}
 			return strings.Join(all, "\n")
 		}
-		wantContains(t, "boards", boards(), "🥇 **<@11>** · 40 kills", "🥇 **<@11>** · 40 XP", "🥇 **<@11>** · 13,000 points")
+		wantContains(t, "boards", boards(), "🥇 <@11> · 40 kills", "🥇 <@11> · 40 XP", "🥇 <@11> · 13,000")
 		posts := len(b.discord.rankPosts(t))
 		b.discord.takeAdminLog()
 
@@ -88,7 +88,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 		b.hiscores.errs = map[string]error{"Acc 11": &osrs.PlayerNotFoundError{RSN: "Acc 11"}}
 		b.hiscores.mu.Unlock()
 		nextCheckOfEverybody()
-		if got := boards(); strings.Contains(got, "<@11>") || !strings.Contains(got, "🥇 **<@12>** · 30 kills") {
+		if got := boards(); strings.Contains(got, "<@11>") || !strings.Contains(got, "🥇 <@12> · 30 kills") {
 			t.Errorf("boards after Ada left:\n%s", got)
 		}
 		b.hiscores.mu.Lock()
@@ -108,7 +108,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 		b.hiscores.mu.Unlock()
 		b.discord.comeBack(ada)
 		nextCheckOfEverybody()
-		wantContains(t, "boards", boards(), "🥇 **<@11>** · 40 kills", "🥇 **<@11>** · 40 XP", "🥇 **<@11>** · 13,000 points")
+		wantContains(t, "boards", boards(), "🥇 <@11> · 40 kills", "🥇 <@11> · 40 XP", "🥇 <@11> · 13,000")
 		b.wantRoles(t, "11: Emerald")
 		b.wantTotals(t, map[string]int{ada: 13_000})
 		if got := len(b.discord.rankPosts(t)); got != posts {

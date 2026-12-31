@@ -256,7 +256,7 @@ func TestPointsFromBeforeTheStartAreOnTheQuarterCard(t *testing.T) {
 		b.approvePB(t, ada, "zulrah", "01:05.00", "✅ Zulrah · 01:05.00\nAda · 🥇 +3,000 points", "<@11>: +3,000 points")
 		b.jump("owner", "sunday")
 		letSchedulerRun()
-		wantContains(t, "card of the quarter", b.card(t, "🏆").Description, "🥇 **<@11>** · 3,000 points")
+		wantContains(t, "card of the quarter", b.card(t, "🏆").Description, "🥇 <@11> · 3,000")
 	})
 }
 
@@ -355,6 +355,6 @@ func TestWeeklyPostShowsNewPointsSoon(t *testing.T) {
 		if edits != 1 {
 			t.Errorf("%d updates of the weekly post for 5 approvals, want 1", edits)
 		}
-		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 **<@11>** · 3,000 points", "🥈 **<@12>** · 2,000 points")
+		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 <@11> · 3,000", "🥈 <@12> · 2,000")
 	})
 }

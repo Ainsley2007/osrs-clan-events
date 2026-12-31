@@ -34,7 +34,7 @@ func TestAddPoints(t *testing.T) {
 		if total, err := b.store.TotalPoints(t.Context(), "g1", "user"); err != nil || total != 1200 {
 			t.Errorf("total = %d, %v, want 1200", total, err)
 		}
-		wantContains(t, "board", b.card(t, "🏆 Most points in Quarter 4").Description, "🥇 **<@user>** · 1,200 points")
+		wantContains(t, "board", b.card(t, "🏆 Most points in Quarter 4").Description, "🥇 <@user> · 1,200")
 		add("owner", "user", -5000) // more than the member has
 		if got := b.card(t, "🏆").Description; strings.Contains(got, "<@user>") || !strings.Contains(got, "Nobody has points yet") {
 			t.Errorf("board = %q, want nobody with a score below zero", got)

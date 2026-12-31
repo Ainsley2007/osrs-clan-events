@@ -120,8 +120,10 @@ func TestAWholeRound(t *testing.T) {
 			"📚 **Mining** · 🥇 Bram · 🥈 Ada · 🥉 Cleo and Dirk",
 			"8 members reached a goal")
 		fresh := b.discord.weeklyPost(t)
-		wantContains(t, "new post", render(fresh), "🥇 Last week: **Ada** got the most Vorkath kills, **Bram** the most Mining XP",
-			"🎯 Boss of the Week: Vorkath", "Run it back, 3 of 4 votes", "🏆 Most points in Quarter 1")
+		if want := fmt.Sprintf("# Quarter 1, week 1 of 13\n⏳ Ends %s", countdownPattern.FindString(fresh.content)[len("⏳ Ends "):]); fresh.content != want {
+			t.Errorf("text above the cards = %q, want %q", fresh.content, want)
+		}
+		wantContains(t, "new post", render(fresh), "🎯 Boss of the Week\nVorkath\n", "🏆 Most points in Quarter 1")
 		t.Logf("after the week change:\n%s\n\n%s", render(finished), render(fresh))
 		restart()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
@@ -146,7 +148,11 @@ func TestAWholeRound(t *testing.T) {
 func render(m fakeMessage) string {
 	lines := []string{m.content}
 	for _, card := range m.embeds {
-		lines = append(lines, "", card.Title, card.Description)
+		lines = append(lines, "")
+		if card.Author != nil {
+			lines = append(lines, card.Author.Name)
+		}
+		lines = append(lines, card.Title, card.Description)
 		if card.Footer != nil {
 			lines = append(lines, card.Footer.Text)
 		}

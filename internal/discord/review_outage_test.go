@@ -388,7 +388,7 @@ func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 		slowLog()
 		b.addPoints(ada, 40)
 		b.wantLogLines(t, "➕ <@owner> gave <@11> 40 points")
-		wantContains(t, "weekly post", b.card(t, "🏆").Description, "**<@11>** · 40 points")
+		wantContains(t, "weekly post", b.card(t, "🏆").Description, "<@11> · 40")
 	})
 }
 
