@@ -10,25 +10,15 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/go-cmp/cmp"
-
-	"osrs-events/internal/database"
 )
 
-var wantButtons = []string{"Join (weekly-join, style 3)", "My rank (weekly-rank, style 2)"}
+var wantButtons = []string{"My accounts (weekly-join, style 3)", "My rank (weekly-rank, style 2)"}
 
 // use sends what Discord sends when someone uses a button or a window, and
 // returns the last answer.
 func (b *devBot) use(t *testing.T, user string, kind discordgo.InteractionType, data string) string {
 	t.Helper()
-	member, err := json.Marshal(&discordgo.Member{User: b.discord.user(user)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var interaction discordgo.InteractionCreate
-	if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"i","application_id":"app","token":"tok","guild_id":"g1","type":%d,"member":%s,"data":%s}`, kind, member, data), &interaction); err != nil {
-		t.Fatal(err)
-	}
-	b.interactionCreate(b.session, &interaction)
+	b.beginUse(t, user, kind, data)
 	b.wg.Wait()
 	b.discord.mu.Lock()
 	defer b.discord.mu.Unlock()
@@ -38,129 +28,40 @@ func (b *devBot) use(t *testing.T, user string, kind discordgo.InteractionType, 
 	return b.discord.replies[len(b.discord.replies)-1]
 }
 
+// beginUse does not wait for the part that runs in the background.
+func (b *devBot) beginUse(t *testing.T, user string, kind discordgo.InteractionType, data string) {
+	t.Helper()
+	member, err := json.Marshal(b.discord.clicker(user))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var interaction discordgo.InteractionCreate
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"i","application_id":"app","token":"tok","guild_id":"g1","type":%d,"member":%s,"data":%s}`, kind, member, data), &interaction); err != nil {
+		t.Fatal(err)
+	}
+	b.interactionCreate(b.session, &interaction)
+}
+
 func (b *devBot) press(t *testing.T, user, customID string) string {
 	t.Helper()
 	return b.use(t, user, discordgo.InteractionMessageComponent, fmt.Sprintf(`{"custom_id":%q,"component_type":2}`, customID))
 }
 
-// join sends the window behind Join.
+// windowData is a window that somebody sends in.
+func windowData(customID, field, text string) string {
+	return asJSON(map[string]any{"custom_id": customID, "components": []any{map[string]any{"type": 1, "components": []any{
+		map[string]any{"type": 4, "custom_id": field, "value": text}}}}})
+}
+
+// join sends the window from before the card with accounts, which can still be open.
 func (b *devBot) join(t *testing.T, user, account string) string {
 	t.Helper()
-	return b.use(t, user, discordgo.InteractionModalSubmit, fmt.Sprintf(`{"custom_id":"weekly-join-window","components":[{"type":1,"components":[{"type":4,"custom_id":"account","value":%q}]}]}`, account))
+	return b.use(t, user, discordgo.InteractionModalSubmit, windowData("weekly-join-window", "account", account))
 }
 
-func TestJoinOpensAWindow(t *testing.T) {
-	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.press(t, "new", "weekly-join")
-		if len(b.discord.windows) != 1 || len(b.discord.replies) != 0 {
-			t.Fatalf("answers = %q and windows %q, want only a window", b.discord.replies, b.discord.windows)
-		}
-		var got struct {
-			Data struct {
-				CustomID   string `json:"custom_id"`
-				Title      string
-				Components []struct{ Components []map[string]any }
-			}
-		}
-		if err := json.Unmarshal([]byte(b.discord.windows[0]), &got); err != nil {
-			t.Fatal(err)
-		}
-		want := map[string]any{"type": 4.0, "custom_id": "account", "label": "Your account name in the game", "style": 1.0, "required": true, "max_length": 12.0}
-		if got.Data.CustomID != "weekly-join-window" || got.Data.Title != "Join" {
-			t.Errorf("window = %+v", got.Data)
-		}
-		if diff := cmp.Diff(want, got.Data.Components[0].Components[0]); diff != "" {
-			t.Errorf("field (-want +got):\n%s", diff)
-		}
-	})
-}
-
-// Whoever joins with the button gets the same as with /add.
-func TestJoinDoesTheSameAsAdd(t *testing.T) {
-	type result struct {
-		answer, accounts string
-		private          bool
-		log              []string
-		snapshots        int
-	}
-	ways := map[string]func(t *testing.T, b *devBot, user, account string) string{
-		"button": func(t *testing.T, b *devBot, user, account string) string { return b.join(t, user, account) },
-		"/add": func(_ *testing.T, b *devBot, user, account string) string {
-			return b.command(user, "add", textOption("rsn", account))
-		},
-	}
-	for _, tt := range []struct {
-		name, account string
-		prepare       func(t *testing.T, b *devBot)
-	}{
-		{"new member", "Durial", func(*testing.T, *devBot) {}},
-		{"known member", "Durial", func(t *testing.T, b *devBot) {
-			if err := b.store.SaveAccount(t.Context(), &database.Account{RSN: "Durial", DiscordUserID: "new"}); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"second account", "Durial", func(_ *testing.T, b *devBot) { b.command("new", "add", textOption("rsn", "First")) }},
-		{"empty name", " ", func(*testing.T, *devBot) {}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			results := map[string]result{}
-			for way, use := range ways {
-				runDevBot(t, func(t *testing.T, b *devBot) {
-					b.skipRanksLine(t)
-					b.mustInitialize(t)
-					b.command("owner", "start")
-					tt.prepare(t, b)
-					b.discord.takeAdminLog()
-					got := result{answer: use(t, b, "new", tt.account)}
-					got.private = b.discord.cards[len(b.discord.cards)-1].Flags == discordgo.MessageFlagsEphemeral
-					got.log = b.discord.takeAdminLog()
-					accounts, err := b.store.AccountsByDiscordID(t.Context(), "new")
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, account := range accounts {
-						got.accounts += fmt.Sprintf("%s %t, ", account.RSN, account.IsActive)
-					}
-					snapshots, err := b.store.SnapshotsWithAccounts(t.Context(), b.event(t, database.EventTypeBOTW).ID)
-					if err != nil {
-						t.Fatal(err)
-					}
-					got.snapshots = len(snapshots)
-					results[way] = got
-				})
-			}
-			if diff := cmp.Diff(results["/add"], results["button"], cmp.AllowUnexported(result{})); diff != "" {
-				t.Errorf("(-/add +button):\n%s", diff)
-			}
-			if got := results["button"]; !got.private || strings.Contains(got.accounts, "Durial true") != (tt.account == "Durial") {
-				t.Errorf("result = %+v", got)
-			}
-		})
-	}
-}
-
-func TestTwoAccountsJoinAtTheSameTime(t *testing.T) {
-	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.mustInitialize(t)
-		b.command("owner", "start")
-		b.hiscores.delay = 2 * time.Second
-		for _, name := range []string{"One", "Two"} {
-			var interaction discordgo.InteractionCreate
-			if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"i","application_id":"app","token":"tok","guild_id":"g1","type":5,"member":{"user":{"id":"new"}},
-				"data":{"custom_id":"weekly-join-window","components":[{"type":1,"components":[{"type":4,"custom_id":"account","value":%q}]}]}}`, name), &interaction); err != nil {
-				t.Fatal(err)
-			}
-			b.interactionCreate(b.session, &interaction)
-		}
-		b.wg.Wait()
-		accounts, err := b.store.AccountsByDiscordID(t.Context(), "new")
-		if err != nil || len(accounts) != 2 {
-			t.Errorf("accounts = %v, %v, want both", accounts, err)
-		}
-		if snapshots, err := b.store.SnapshotsWithAccounts(t.Context(), b.event(t, database.EventTypeBOTW).ID); err != nil || len(snapshots) != 3 {
-			t.Errorf("%d start values, %v, want those of both and of the member who was there", len(snapshots), err)
-		}
-	})
+func (b *devBot) beginJoin(t *testing.T, user, account string) {
+	t.Helper()
+	b.beginUse(t, user, discordgo.InteractionModalSubmit, windowData("weekly-join-window", "account", account))
 }
 
 func TestMyRankButton(t *testing.T) {
@@ -175,8 +76,9 @@ func TestMyRankButton(t *testing.T) {
 		if diff := cmp.Diff(command, answer.Embeds[0]); diff != "" {
 			t.Errorf("card (-/rank +button):\n%s", diff)
 		}
-		if got := b.press(t, "stranger", "weekly-rank"); got != "You are not signed up yet. Click **Join**" {
-			t.Errorf("answer to someone who is not signed up = %q", got)
+		b.press(t, "guest", "weekly-rank")
+		if card := b.discord.cards[len(b.discord.cards)-1].Embeds; len(card) != 1 || card[0].Title != "Your rank: Sapphire" || !strings.HasPrefix(card[0].Description, "**0 points**\n") {
+			t.Errorf("answer to someone without an account = %+v", card)
 		}
 	})
 }

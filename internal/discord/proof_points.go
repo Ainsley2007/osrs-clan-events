@@ -34,8 +34,8 @@ func adminPoints(members []database.MemberAward) string {
 	var groups pointGroups
 	for _, member := range members {
 		var why []string
-		if !member.SignedUp {
-			why = append(why, "not signed up")
+		if !member.InServer {
+			why = append(why, "not in the server")
 		}
 		if member.PaidBefore > 0 {
 			why = append(why, "already got "+formatNumber(int64(member.PaidBefore))+" for this category this quarter")

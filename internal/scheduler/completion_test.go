@@ -128,12 +128,15 @@ func (noopVotes) RemoveUsedPolls(context.Context, time.Time)           {}
 // noopDiscord is the Discord side of the scheduler, without Discord.
 type noopDiscord struct{}
 
-func (noopDiscord) Publish(context.Context, string, bool) error                         { return nil }
-func (noopDiscord) Remind(context.Context, string)                                      {}
-func (noopDiscord) Report(context.Context, string, string, string)                      {}
-func (noopDiscord) Solve(context.Context, string, string, string)                       {}
-func (noopDiscord) ReportMissingAccounts(context.Context, string, []string)             {}
-func (noopDiscord) SendAccountNotFoundDM(context.Context, string, string, string) error { return nil }
+func (noopDiscord) Publish(context.Context, string, bool) error    { return nil }
+func (noopDiscord) Remind(context.Context, string)                 {}
+func (noopDiscord) Report(context.Context, string, string, string) {}
+func (noopDiscord) Solve(context.Context, string, string, string)  {}
+func (noopDiscord) ReportMissingAccounts(context.Context, string, []*database.MissingAccountNotification) {
+}
+func (noopDiscord) SendAccountNotFoundDM(context.Context, *database.MissingAccountNotification) error {
+	return nil
+}
 func (noopDiscord) SendRolloverCompleteLog(context.Context, string, []RolloverEvent, []RolloverEvent, []string) {
 }
 

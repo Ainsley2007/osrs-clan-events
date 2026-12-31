@@ -143,7 +143,7 @@ The configured set of bosses or skills eligible to be chosen as the Competition 
 _Avoid_: Leaderboard group, command choices
 
 **Weekly Post**:
-The one message per week in the `#weekly-boss-and-skill` channel with the live standings of BOTW, SOTW and the Quarter, and the buttons Join and My rank. When the week ends it shrinks to the Finished Card without buttons, and the next week gets a new message.
+The one message per week in the `#weekly-boss-and-skill` channel with the live standings of BOTW, SOTW and the Quarter, and the buttons My accounts and My rank. When the week ends it shrinks to the Finished Card without buttons, and the next week gets a new message.
 _Avoid_: Dashboard, weekly board, leaderboard message
 
 **Finished Card**:
@@ -187,7 +187,7 @@ One stored amount of points for one member, with its source, reason and Quarter:
 _Avoid_: Points per KC, points per XP, score
 
 **Drop Split**:
-A drop whose value a member shared with clan members, sent in with `/submit-split`. An approved one pays points only to the member who sent it in, if they are signed up.
+A drop whose value a member shared with clan members, sent in with `/submit-split`. An approved one pays points only to the member who sent it in, if they are in the server.
 _Avoid_: Loot, PB Submission, share
 
 **Proof Limit**:
@@ -206,12 +206,16 @@ _Avoid_: Active week, participation
 The points for the top 3 of a Quarter among members with at least 4 Joined Weeks, paid after the last week of that Quarter is paid.
 _Avoid_: Season prize
 
+**Participant**:
+Everybody in the server, except bots, with or without an account. The bot reads the full member list to know them. Whoever leaves the server is no longer a Participant, but their accounts, points and Rank are kept for when they come back.
+_Avoid_: Signed-up member, player with an account
+
 **Rank**:
-One of ten steps that a participant reaches with their total points over all Quarters. Whoever never signed up counts as the first. It never drops, except when an admin correction takes points away.
+One of ten steps that a Participant reaches with their total points over all Quarters, starting with the first. It never drops, except when an admin correction takes points away.
 _Avoid_: Level, tier, PB Leaderboard Place
 
 **Rank Role**:
-The Discord role of a Rank, made by the bot. Everybody in the server has exactly one, except bots and people who did not accept the rules of the server yet; someone who left with `/exit` keeps theirs. The member list is grouped by them. Other roles with the name of a Rank are not Rank Roles.
+The Discord role of a Rank, made by the bot. Everybody in the server has exactly one, except bots and people who did not accept the rules of the server yet. The member list is grouped by them. Other roles with the name of a Rank are not Rank Roles.
 _Avoid_: Clan rank, in-game rank
 
 **Rank-up Post**:
@@ -239,15 +243,15 @@ The single guild log-channel message that reports completed and newly started BO
 _Avoid_: Per-competition completion message, separate weekly missing-accounts message, per-account log embed
 
 **Missing Account Notification**:
-A persisted record that a participant's RSN could not be found on Hiscores; the affected player is notified by DM to use `/rename`.
+A persisted record that a participant's RSN could not be found on Hiscores; the affected player is notified by DM, with a button to change the name. A new name closes the record, so a later miss is a new one.
 _Avoid_: Account Not Found log embed, per-account log warning, hourly log spam
 
 **Parked Account**:
-An account whose unresolved Missing Account Notification is at least 48 hours old (for its current RSN). The hourly snapshot update leaves it out and only rechecks it once a day; `/rename` or a successful recheck brings it back. A guild never has more than half its accounts parked, so a hiscores outage still blocks Rollover.
+An account whose unresolved Missing Account Notification is at least 48 hours old (for its current RSN). The hourly snapshot update leaves it out and only rechecks it once a day; a new name or a successful recheck brings it back. A guild never has more than half its accounts parked, so a hiscores outage still blocks Rollover.
 _Avoid_: Disabled account, removed account
 
 **Deactivated Account**:
-A Parked Account still missing four weeks after its first failure (and confirmed missing in the last 48 hours). It is no longer fetched or snapshotted, its Missing Account Notification is resolved so the Rollover Log stops listing it, and `/tracked` shows it with ⚠️. `/add` or `/rename` reactivates it.
+A Parked Account still missing four weeks after its first failure (and confirmed missing in the last 48 hours). It is no longer fetched or snapshotted, its Missing Account Notification is resolved so the Rollover Log stops listing it, and `/accounts` shows it with ⚠️. Adding it again or renaming it reactivates it.
 _Avoid_: Removed account, deleted account
 
 ## Example Dialogue

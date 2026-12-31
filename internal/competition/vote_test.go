@@ -108,7 +108,7 @@ func (p *fakeProblems) Solve(_ context.Context, _, problem, message string) {
 	}
 }
 
-func (p *fakeProblems) ReportMissingAccounts(context.Context, string, []string) {}
+func (p *fakeProblems) ReportMissingAccounts(context.Context, string, []*database.MissingAccountNotification) {}
 
 func votePool(bosses ...string) *fakeOSRSConfigProvider {
 	config := &firebase.OSRSConfig{Skills: []firebase.SkillConfig{{Name: "Attack"}, {Name: "Mining"}, {Name: "Fishing"}}}

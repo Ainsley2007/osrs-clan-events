@@ -106,7 +106,7 @@ func (s *SQLiteStore) UnsettledQuarters(ctx context.Context) ([]GuildQuarter, er
 
 // QuarterScores returns the points in a quarter of every participant with a
 // payout in it, highest first. A joined week is a week with a Boss or Skill
-// minimum payout. Someone who left with /exit is not a participant.
+// minimum payout.
 func (s *SQLiteStore) QuarterScores(ctx context.Context, guildID, quarter string) ([]QuarterScore, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT p.discord_user_id, SUM(p.amount) AS points,

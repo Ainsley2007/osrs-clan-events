@@ -12,6 +12,7 @@ func TestMissingAccountNotificationLifecycle(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t, "g1")
 	acc := mustSaveAccount(t, store, "OldName", "u1")
+	mustSaveParticipant(t, store, "u1", "g1")
 	first := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	later := first.Add(3 * time.Hour)
 
@@ -36,6 +37,12 @@ func TestMissingAccountNotificationLifecycle(t *testing.T) {
 	ignoreID := cmpopts.IgnoreFields(MissingAccountNotification{}, "ID")
 
 	failure("OldName", first)
+	failure("NewName", later) // not its name, so nothing happens
+	acc.RSN = "NewName"
+	if err := store.SaveAccount(ctx, acc); err != nil {
+		t.Fatal(err)
+	}
+	failure("OldName", first.Add(4*time.Hour))
 	failure("NewName", later) // updates the open row; first_failed_at is kept
 
 	want := []*MissingAccountNotification{{
@@ -88,6 +95,8 @@ func TestMissingAccountNotificationLifecycle(t *testing.T) {
 func TestUnresolvedMissingAccountNotificationsOrder(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t, "g1", "g2")
+	mustSaveParticipant(t, store, "u1", "g1")
+	mustSaveParticipant(t, store, "u1", "g2")
 	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	// Insertion order differs from both sort orders.
 	rows := []struct {

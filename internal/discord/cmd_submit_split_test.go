@@ -113,8 +113,8 @@ func TestSubmitSplit(t *testing.T) {
 func TestSplitOfAMemberWhoLeft(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		post := b.sendSplit(t, ada, "45m", "")
-		b.command(ada, "exit")
-		b.approve(t, post, "✅ Drop split · 45M\nAda", "<@11>: nothing, not signed up")
+		b.discord.leave(ada)
+		b.approve(t, post, "✅ Drop split · 45M\nAda", "<@11>: nothing, not in the server")
 		b.wantTotals(t, map[string]int{ada: 0})
 	})
 }
@@ -193,9 +193,6 @@ func TestSubmitSplitRefusals(t *testing.T) {
 			{"999,999", "a split starts at 1M"},
 		} {
 			wantContains(t, "answer to "+test.value, b.split(ada, test.value, ""), "❌ Not sent in: ", test.want)
-		}
-		if answer := b.split(nora, "45m", ""); answer != "You are not signed up yet. Join with `/add`." {
-			t.Errorf("answer to someone who is not signed up = %q", answer)
 		}
 		b.wantNothingSentIn(t)
 	})
@@ -347,7 +344,7 @@ func TestWholeRoundWithPBAndSplit(t *testing.T) {
 		b.wantRankPosts(t, emeraldPost(ada, "Acc 11"))
 		b.wantRoles(t, "11: Emerald", "12: Sapphire", "13: Sapphire")
 		wantContains(t, "weekly post", b.card(t, "🏆").Description, "🥇 **<@11>** · 13,000 points\n🥈 **<@12>** · 8,000 points\n🥉 **<@13>** · 5,000 points", "or a drop split (`/submit-split`)")
-		wantContains(t, "rules", b.discord.messages(t, "pb-leaderboard")[0].embeds[0].Description, "**Points:** 1st, 2nd or 3rd place gives 3,000 / 2,000 / 1,000 to everyone on the team who joined with `/add`.")
+		wantContains(t, "rules", b.discord.messages(t, "pb-leaderboard")[0].embeds[0].Description, "**Points:** 1st, 2nd or 3rd place gives 3,000 / 2,000 / 1,000 to everyone on the team. Once per category per quarter.")
 
 		b.jump("owner", "sunday")
 		letSchedulerRun()

@@ -29,7 +29,11 @@ func (p *splitProof) labels() proofLabels {
 }
 
 func (p *splitProof) approve(ctx context.Context, adminID string) (*approval, error) {
-	award, err := p.bot.splitService.Approve(ctx, p.split, adminID)
+	absent, err := p.bot.members.absent(ctx, p.split.GuildID, []database.ProofMember{p.split.Member})
+	if err != nil {
+		return nil, err
+	}
+	award, err := p.bot.splitService.Approve(ctx, p.split, adminID, absent...)
 	if err != nil {
 		return nil, err
 	}

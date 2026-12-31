@@ -3,9 +3,7 @@ package discord
 import (
 	"errors"
 	"fmt"
-
-	"osrs-events/internal/competition"
-	"osrs-events/internal/usererr"
+	"log"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -57,15 +55,19 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 		return
 	}
 
+	if err := respondDeferred(s, i.Interaction); err != nil {
+		log.Printf("Failed to defer addpoints interaction: %v", err)
+		return
+	}
 	ctx, cancel := cmdContext()
 	defer cancel()
+	if _, err := b.members.find(ctx, i.GuildID, targetUserID); err != nil {
+		editDeferredError(s, i.Interaction, "", err)
+		return
+	}
 	rankChanged, err := b.pointsService.AddCorrection(ctx, i.GuildID, targetUserID, actor.ID, amount)
 	if err != nil {
-		if errors.Is(err, competition.ErrParticipantNotFound) {
-			respondError(s, i.Interaction, usererr.New("<@%s> does not take part yet. They join with `/add`", targetUserID))
-			return
-		}
-		respondError(s, i.Interaction, err)
+		editDeferredError(s, i.Interaction, "", err)
 		return
 	}
 
@@ -75,7 +77,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 		reply = fmt.Sprintf("✅ <@%s> lost %s", targetUserID, pointsText(-amount))
 		logMsg = fmt.Sprintf("➖ <@%s> took %s from <@%s>", actor.ID, pointsText(-amount), targetUserID)
 	}
-	respondEphemeral(s, i.Interaction, reply)
+	editDeferredContent(s, i.Interaction, reply)
 	b.wg.Go(func() {
 		b.logAction(ctx, i.GuildID, logMsg)
 		if rankChanged {

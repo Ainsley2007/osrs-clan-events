@@ -379,7 +379,11 @@ func (p *pbProof) labels() proofLabels {
 }
 
 func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error) {
-	result, err := p.bot.pbService.HandleApproval(ctx, p.submission.GuildID, *p.submission.ProofMessageID, adminID)
+	absent, err := p.bot.members.absent(ctx, p.submission.GuildID, pb.Members(p.submission))
+	if err != nil {
+		return nil, err
+	}
+	result, err := p.bot.pbService.HandleApproval(ctx, p.submission.GuildID, *p.submission.ProofMessageID, adminID, absent...)
 	if err != nil {
 		return nil, err
 	}

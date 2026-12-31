@@ -18,7 +18,7 @@ import (
 	"osrs-events/internal/pb"
 )
 
-// The members in the tests about points for proofs. All but Nora are signed up.
+// The members in the tests about points for proofs. All but Nora have an account.
 const (
 	ada  = "11"
 	bram = "12"
@@ -154,22 +154,18 @@ func TestPBPointsForTheWholeTeam(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ Vorkath · 01:00.00\nAda, Bram, Cleo, Dirk, Emma · 🥇 +3,000 points each",
 			"<@11>, <@12>, <@13>, <@14>, <@15>: +3,000 points each", bram, cleo, dirk, emma)
-		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ Zulrah · 01:00.00\nAda, Nora · 🥇 +3,000 points for Ada",
-			"<@11>: +3,000 points\n<@19>: nothing, not signed up", nora)
-		// The sender is not signed up: the PB is on the board, and the teammate is paid.
-		b.approvePB(t, nora, "zulrah", "00:50.00", "✅ Zulrah · 00:50.00\nNora, Bram · 🥇 +3,000 points for Bram",
-			"<@19>: nothing, not signed up\n<@12>: +3,000 points", bram)
-		b.approvePB(t, nora, "vorkath", "00:50.00", "✅ Vorkath · 00:50.00\nNora", "<@19>: nothing, not signed up")
-		b.wantTotals(t, map[string]int{ada: 6000, bram: 6000, cleo: 3000, dirk: 3000, emma: 3000, nora: 0})
+		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ Zulrah · 01:00.00\nAda, Nora · 🥇 +3,000 points each",
+			"<@11>, <@19>: +3,000 points each", nora)
+		b.approvePB(t, nora, "vorkath", "00:50.00", "✅ Vorkath · 00:50.00\nNora · 🥇 +3,000 points", "<@19>: +3,000 points")
+		b.wantTotals(t, map[string]int{ada: 6000, bram: 3000, cleo: 3000, dirk: 3000, emma: 3000, nora: 6000})
 
-		// What counts is who is signed up at the moment of the approval.
-		post := b.sendPB(t, cleo, "zulrah", "00:40.00", nora, dirk)
-		b.command(dirk, "exit")
-		if err := b.store.EnsureParticipant(t.Context(), nora, "g1"); err != nil {
-			t.Fatal(err)
-		}
-		b.approve(t, post, "✅ Zulrah · 00:40.00\nCleo, Nora, Dirk · 🥇 +3,000 points for Cleo and Nora",
-			"<@13>, <@19>: +3,000 points each\n<@14>: nothing, not signed up")
+		// What counts is who is in the server at the moment of the approval.
+		post := b.sendPB(t, cleo, "zulrah", "00:40.00", emma, dirk)
+		b.discord.leave(dirk)
+		b.approve(t, post, "✅ Zulrah · 00:40.00\nCleo, Emma, Dirk · 🥇 +3,000 points for Cleo and Emma",
+			"<@13>, <@15>: +3,000 points each\n<@14>: nothing, not in the server")
+		post = b.sendPB(t, dirk, "zulrah", "00:30.00", cleo)
+		b.approve(t, post, "✅ Zulrah · 00:30.00\nDirk, Cleo", "<@14>: nothing, not in the server\n<@13>: nothing, already got 3,000 for this category this quarter")
 	})
 }
 

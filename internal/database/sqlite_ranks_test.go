@@ -73,11 +73,10 @@ func TestRanksNeverDropExceptByACorrection(t *testing.T) {
 	if members, err := store.MembersWithOtherRole(ctx, "g1"); err != nil || len(members) != 0 {
 		t.Errorf("MembersWithOtherRole() = %v, %v, want nobody: the former member has their role", members, err)
 	}
-	mustSaveParticipant(t, store, "u1", "g1")
-	if err := store.SettleNewMemberRank(ctx, "g1", "u1", rankPer(1)); err != nil {
-		t.Fatal(err)
+	if added, err := store.EnsureMember(ctx, "g1", "u1", rankPer(1)); err != nil || !added {
+		t.Fatalf("EnsureMember() = %v, %v, want a new row", added, err)
 	}
-	want("back after /exit", 200, 6, 3)
+	want("back in the server", 200, 6, 3)
 	if _, err := store.MemberRank(ctx, "g1", "u2"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("MemberRank(stranger) error = %v, want ErrNotFound", err)
 	}

@@ -88,20 +88,20 @@ func TestRankUpPost(t *testing.T) {
 		b.pay(t, "user", 500_000)
 		b.pay(t, "user", -500_000)
 		letSchedulerRun()
-		b.command("user", "exit")
-		letSchedulerRun()
-		b.command("user", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Zezima"})
-		letSchedulerRun()
+		b.discord.leave("user")
+		nextCheckOfEverybody()
+		b.discord.comeBack("user")
+		nextCheckOfEverybody()
 		b.restart(t)
 		b.wantRankPosts(t, ruby, lower)
 
-		// Without an account, and in the minute of signing up.
-		b.command("user", "remove", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Zezima"})
+		// Without an account, and in the minute of the first one.
+		b.exec(t, `DELETE FROM accounts WHERE discord_user_id = 'user'`)
 		b.addPoints("user", 50_000)
 		letSchedulerRun()
-		diamond := "⬆️ New rank: Diamond\n<@user> was Emerald\nSet this rank in the game"
+		diamond := "⬆️ New rank: Diamond\n<@user> was Emerald\nNo account here, ask for the name in the game"
 		b.wantRankPosts(t, ruby, lower, diamond)
-		b.command("new", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Newbie"})
+		b.join(t, "new", "Newbie")
 		b.addPoints("new", 12_500)
 		letSchedulerRun()
 		b.wantRankPosts(t, ruby, lower, diamond, emeraldPost("new", "Newbie"))
@@ -256,7 +256,7 @@ func TestAddPointsPostsTheRankDespiteOtherTrouble(t *testing.T) {
 		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/logs/messages")
 	}
 	isBoard := func(r *http.Request) bool {
-		return r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/messages/")
+		return r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/channels/")
 	}
 	for _, tt := range []struct {
 		name    string
@@ -319,8 +319,8 @@ func TestAddPointsWithoutAnotherRankAsksDiscordNothing(t *testing.T) {
 		b.addPoints("user", -100)
 		letSchedulerRun()
 		b.wantRankPosts(t)
-		if requests != 2 { // each command looks up whether the user is an admin
-			t.Errorf("%d requests, want none for the ranks", requests-2)
+		if requests != 4 { // each command looks up the admin, with the server, and the member
+			t.Errorf("%d requests, want none for the ranks", requests-4)
 		}
 	})
 }
@@ -600,7 +600,7 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			runWithBoards(t, func(t *testing.T, b *devBot) {
 				b.mustInitialize(t)
-				b.command("user", "exit")
+				b.exec(t, `DELETE FROM accounts WHERE discord_user_id = 'user'`)
 				for i := range members {
 					b.member(t, fmt.Sprintf("m%d", i), 0)
 				}
@@ -615,7 +615,7 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 				requests := 0
 				b.discord.mu.Lock()
 				b.discord.intercept = func(r *http.Request) (*http.Response, error) {
-					isRank := strings.Contains(r.URL.Path, "/roles") || strings.Contains(r.URL.Path, "/members/m") ||
+					isRank := strings.Contains(r.URL.Path, "/roles") || strings.Contains(r.URL.Path, "/members/m") && !strings.HasSuffix(r.URL.Path, "/m7") ||
 						strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/")
 					if !isRank {
 						return nil, nil
@@ -640,7 +640,7 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 				}
 				began := time.Now()
 				b.addPoints("m7", 100_000)
-				b.command("m8", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Another"})
+				b.join(t, "m8", "Another")
 				if took := time.Since(began); took > 2*time.Second {
 					t.Errorf("two commands took %v", took)
 				}

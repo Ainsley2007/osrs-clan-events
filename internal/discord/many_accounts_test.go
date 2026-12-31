@@ -24,6 +24,7 @@ func runManyAccounts(t *testing.T, test func(t *testing.T, b *devBot)) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		for i := 1; i < manyAccounts; i++ { // Zezima is the first
 			user := fmt.Sprintf("user%d", i)
+			b.discord.join("", user)
 			if err := b.store.EnsureParticipant(t.Context(), user, "g1"); err != nil {
 				t.Fatalf("EnsureParticipant: %v", err)
 			}
@@ -162,7 +163,7 @@ func TestStartWithManyAccounts(t *testing.T) {
 					return
 				}
 				wantContains(t, "reply", reply, "⚠️ **The week did not start:** "+tt.why, "ry `/start` again")
-				fixNames := strings.Contains(reply, "fix it with `/rename` or `/remove`") && strings.Contains(reply, "try again later")
+				fixNames := strings.Contains(reply, "fix it with `/accounts` and try `/start` again") && strings.Contains(reply, "try again later")
 				if tooFew := len(notFound) == manyAccounts/2; fixNames != tooFew {
 					t.Errorf("reply = %q, tells to check the names: %v, want %v", reply, fixNames, tooFew)
 				}

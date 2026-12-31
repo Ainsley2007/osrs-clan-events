@@ -262,6 +262,11 @@ func (a api) latestMessages(ctx context.Context, channelID string) ([]*discordgo
 	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{})
 }
 
+func (a api) member(ctx context.Context, guildID, userID string) (*discordgo.Member, error) {
+	var member discordgo.Member
+	return &member, a.call(ctx, http.MethodGet, discordgo.EndpointGuildMember(guildID, userID), discordgo.EndpointGuildMember(guildID, ""), nil, &member)
+}
+
 // messagesAfter returns up to 100 messages that directly follow messageID.
 func (a api) messagesAfter(ctx context.Context, channelID, messageID string) ([]*discordgo.Message, error) {
 	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{"after": {messageID}})
@@ -306,14 +311,15 @@ func (a api) endPoll(ctx context.Context, channelID, messageID string) error {
 	return a.call(ctx, http.MethodPost, endpoint, endpoint, nil, nil)
 }
 
-func (a api) directMessage(ctx context.Context, userID string, embed *discordgo.MessageEmbed) error {
+func (a api) directMessage(ctx context.Context, userID string, message *discordgo.MessageSend) error {
 	var channel discordgo.Channel
 	endpoint := discordgo.EndpointUserChannels("@me")
 	body := map[string]string{"recipient_id": userID}
 	if err := a.call(ctx, http.MethodPost, endpoint, endpoint, body, &channel); err != nil {
 		return err
 	}
-	return a.sendEmbed(ctx, channel.ID, embed)
+	_, err := a.send(ctx, channel.ID, message)
+	return err
 }
 
 // isOwn reports whether the bot wrote the message.

@@ -26,5 +26,5 @@ var ErrDMUnreachable = errors.New("user can't receive DMs from the bot")
 // Notifier sends user-facing Discord messages triggered by background jobs.
 type Notifier interface {
 	SendRolloverCompleteLog(ctx context.Context, channelID string, completed, new []RolloverEvent, unresolvedRSNs []string)
-	SendAccountNotFoundDM(ctx context.Context, discordUserID, guildID, rsn string) error
+	SendAccountNotFoundDM(ctx context.Context, missing *database.MissingAccountNotification) error
 }

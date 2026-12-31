@@ -31,23 +31,11 @@ func (n *SessionNotifier) SendRolloverCompleteLog(ctx context.Context, channelID
 	}
 }
 
-// SendAccountNotFoundDM tells a user that rsn could not be found on the hiscores.
-func (n *SessionNotifier) SendAccountNotFoundDM(ctx context.Context, discordUserID, guildID, rsn string) error {
-	if discordUserID == "" || rsn == "" {
-		return nil
-	}
-
-	server := "your server"
-	if guild, err := n.api.session.State.Guild(guildID); err == nil && guild.Name != "" {
-		server = "**" + escapeMarkdown(guild.Name) + "**"
-	}
-	embed := &discordgo.MessageEmbed{
-		Title:       truncateRunes(rsn+" is not on the hiscores", maxCardTitle),
-		Description: fmt.Sprintf("Did you change the name? Type `/rename` in %s. Until then its kills and XP do not count.", server),
-		Color:       0xFF9900,
-	}
-
-	return classifyDMError(n.api.directMessage(ctx, discordUserID, embed))
+// SendAccountNotFoundDM tells a member that an account is not on the hiscores,
+// with a button to change its name.
+func (n *SessionNotifier) SendAccountNotFoundDM(ctx context.Context, missing *database.MissingAccountNotification) error {
+	card, buttons := missingAccountMessage(missing.GuildID, refTo(missing.AccountID, missing.RSN), missing.RSN)
+	return classifyDMError(n.api.directMessage(ctx, missing.DiscordUserID, &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{card}, Components: buttons}))
 }
 
 // errCodeNoMutualGuilds is Discord's "Cannot send messages to this user due

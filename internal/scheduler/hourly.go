@@ -105,7 +105,12 @@ func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
 	decisions := competition.ClassifyFailuresByGuild(result)
 	for guildID := range guildsMap {
 		if decisions[guildID] == competition.FetchUsable {
-			s.problems.ReportMissingAccounts(ctx, guildID, s.unresolvedMissingAccountRSNs(ctx, guildID))
+			missing, err := s.store.UnresolvedMissingAccountNotificationsByGuild(ctx, guildID)
+			if err != nil {
+				log.Printf("[Guild %s] Failed to load the missing accounts: %v", guildID, err)
+				continue
+			}
+			s.problems.ReportMissingAccounts(ctx, guildID, missing)
 		}
 	}
 }
@@ -129,7 +134,7 @@ func (s *Scheduler) deactivateLongMissingAccounts(ctx context.Context, guilds ma
 	for _, id := range guildIDs {
 		if rsns := byGuild[id]; len(rsns) > 0 {
 			sort.Strings(rsns)
-			log.Printf("[Guild %s] Deactivated %d accounts missing from the hiscores for 4+ weeks (/add or /rename reactivates): %s", id, len(rsns), strings.Join(rsns, ", "))
+			log.Printf("[Guild %s] Deactivated %d accounts missing from the hiscores for 4+ weeks (adding or renaming them reactivates): %s", id, len(rsns), strings.Join(rsns, ", "))
 		}
 	}
 }
@@ -253,7 +258,7 @@ func (s *Scheduler) sendMissingAccountDMs(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.notifier.SendAccountNotFoundDM(ctx, pending.DiscordUserID, pending.GuildID, pending.RSN); err != nil {
+		if err := s.notifier.SendAccountNotFoundDM(ctx, pending); err != nil {
 			if !errors.Is(err, ErrDMUnreachable) {
 				log.Printf("Failed to send missing account DM for account %d (%s): %v", pending.AccountID, pending.RSN, err)
 				continue

@@ -60,8 +60,6 @@ func (b *Bot) handleSubmitSplit(s *discordgo.Session, i *discordgo.InteractionCr
 		switch {
 		case errors.Is(err, splits.ErrPointsNotStarted):
 			editDeferredError(s, i.Interaction, "Not sent in", splitsBeforeStart(b.pointsService.Start()))
-		case errors.Is(err, splits.ErrNotSignedUp):
-			editDeferredContent(s, i.Interaction, "You are not signed up yet. Join with `/add`.")
 		case err != nil:
 			editDeferredError(s, i.Interaction, "Not sent in", err)
 		default:
@@ -80,7 +78,7 @@ func splitsBeforeStart(start time.Time) error {
 
 func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (*database.Split, error) {
 	senderID, senderName := interactionUserAndDisplayName(i)
-	if err := b.splitService.CheckSender(ctx, i.GuildID, senderID); err != nil {
+	if err := b.splitService.CheckStarted(); err != nil {
 		return nil, err
 	}
 	data := i.ApplicationCommandData()

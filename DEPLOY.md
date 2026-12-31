@@ -22,7 +22,7 @@ Open a pull request from `develop` to `main` and merge it with **Create a merge 
 
 The clan bot pays no points until `POINTS_START` is set. Choose the first week that pays, add the date of its Sunday to `~/osrs-events/.env`, for example `POINTS_START=2027-02-07`, and [recreate the container](#2-create-app-directory-and-put-configsecrets-there). The boards then show the day.
 
-The bot makes ten rank roles and gives everybody in the server one of them, also people without an account. For that, turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. Do this once for each application: the clan bot and the dev bot. The bot tries again about every 10 minutes, so it needs no restart. While it is off, only members with an account get a role, and the log channel says so. In the server settings under **Roles**, the bot needs Manage Roles, and its own role must be above the ten. If that is not so, the log channel says it. The first time it also says how many members got a rank; there is no post per member. In a big server that first time takes some minutes, and the rest of the bot goes on meanwhile.
+The bot makes ten rank roles and gives everybody in the server one of them, also people without an account. For that, turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. Do this once for each application: the clan bot and the dev bot. The bot tries again about every 10 minutes, so it needs no restart. While it is off, the bot can't see who is in the server: only people who use the bot, are tagged on a PB or get points have a role, someone who leaves stays on the lists, and the log channel says so. In the server settings under **Roles**, the bot needs Manage Roles, and its own role must be above the ten. If that is not so, the log channel says it. The first time it also says how many members got a rank; there is no post per member. In a big server that first time takes some minutes, and the rest of the bot goes on meanwhile.
 
 After an urgent fix that went straight to `main`, merge `main` back into `develop`. Otherwise the dev bot misses the fix.
 
@@ -193,7 +193,7 @@ It reads the same bosses, skills and goals from Firebase as the clan bot. A chan
    docker compose -f docker-compose.dev.yml up -d
    ```
 
-6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it; it posts a test message and tells you if that fails. Then run `/setup-logging-channel` with that channel, `/add` an account, and `/start`.
+6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it; it posts a test message and tells you if that fails. Then run `/setup-logging-channel` with that channel, add an account with `/accounts`, and `/start`.
 
 The Watchtower that already runs updates the dev bot too. Do not add a second one.
 

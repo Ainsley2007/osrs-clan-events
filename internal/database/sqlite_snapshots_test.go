@@ -16,6 +16,8 @@ func TestSnapshotLifecycle(t *testing.T) {
 		GuildID: "g1", Type: EventTypeBOTW, MetricJSONID: "vorkath",
 		StartTime: now, EndTime: now.Add(time.Hour), IsActive: true,
 	})
+	mustSaveParticipant(t, store, "u1", "g1")
+	mustSaveParticipant(t, store, "u2", "g1")
 	acc1 := mustSaveAccount(t, store, "One", "u1")
 	acc2 := mustSaveAccount(t, store, "Two", "u2")
 

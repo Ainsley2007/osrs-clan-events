@@ -126,14 +126,8 @@ func (f *fakeSnapshotStoreForFromStats) CreateSnapshot(ctx context.Context, snap
 func (f *fakeSnapshotStoreForFromStats) Event(context.Context, int64) (*database.Event, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotStoreForFromStats) Snapshot(context.Context, int64, int64) (*database.Snapshot, error) {
-	return nil, nil
-}
 func (f *fakeSnapshotStoreForFromStats) UpdateSnapshotCurrentValue(context.Context, int64, int64) error {
 	return nil
-}
-func (f *fakeSnapshotStoreForFromStats) SnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
-	return nil, nil
 }
 func (f *fakeSnapshotStoreForFromStats) Account(context.Context, int64) (*database.Account, error) {
 	return nil, nil

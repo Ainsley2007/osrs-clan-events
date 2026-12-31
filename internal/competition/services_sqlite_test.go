@@ -3,6 +3,7 @@ package competition
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,13 +30,6 @@ func newSQLiteStore(t *testing.T, guildIDs ...string) *database.SQLiteStore {
 		}
 	}
 	return store
-}
-
-// fakeRefresher records the guilds whose leaderboards were refreshed.
-type fakeRefresher struct{ guilds []string }
-
-func (f *fakeRefresher) RefreshLeaderboards(_ context.Context, guildID string) {
-	f.guilds = append(f.guilds, guildID)
 }
 
 func attackXP(xp int64) *osrs.PlayerStats {
@@ -67,128 +61,6 @@ func snapshotValues(t *testing.T, store *database.SQLiteStore, eventID, accountI
 		t.Fatalf("Snapshot(%d, %d): %v", eventID, accountID, err)
 	}
 	return []int64{snap.StartValue, snap.CurrentValue}
-}
-
-func TestAccountServiceLifecycle(t *testing.T) {
-	ctx := t.Context()
-	store := newSQLiteStore(t, "g1")
-	now := time.Now().UTC()
-	botw := activeVorkathEvent(t, store, "g1", now.Add(-time.Hour))
-	futureSOTW := &database.Event{
-		GuildID: "g1", Type: database.EventTypeSOTW, MetricJSONID: "Attack",
-		StartTime: now.Add(time.Hour), EndTime: now.Add(8 * 24 * time.Hour), IsActive: true,
-	}
-	if err := store.CreateEvent(ctx, futureSOTW); err != nil {
-		t.Fatalf("CreateEvent(SOTW): %v", err)
-	}
-	zezima := vorkathKC(10)
-	zezima.Skills = attackXP(500).Skills
-	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": zezima}}
-	refresher := &fakeRefresher{}
-	svc := NewAccountService(store, NewSnapshotService(store, hiscores), refresher)
-
-	if _, err := svc.AddAccount(ctx, "u1", "g1", "  "); err == nil {
-		t.Error("AddAccount(blank RSN) error = nil, want an error")
-	}
-
-	added, err := svc.AddAccount(ctx, "u1", "g1", " Zezima ")
-	if err != nil {
-		t.Fatalf("AddAccount: %v", err)
-	}
-	if added != "Zezima" {
-		t.Errorf("AddAccount(new RSN) = %q, want Zezima", added)
-	}
-	acc, err := store.AccountByRSN(ctx, "Zezima", "u1")
-	if err != nil {
-		t.Fatalf("AccountByRSN after AddAccount: %v", err)
-	}
-	// Snapshotted for the running BOTW only; the SOTW has not started.
-	if diff := cmp.Diff([]int64{10, 10}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
-		t.Errorf("BOTW snapshot after AddAccount mismatch (-want +got):\n%s", diff)
-	}
-	if got := snapshotValues(t, store, futureSOTW.ID, acc.ID); got != nil {
-		t.Errorf("SOTW snapshot before the event starts = %v, want none", got)
-	}
-	if got := len(hiscores.calls); got != 1 {
-		t.Errorf("AddAccount fetched hiscores %d times, want 1", got)
-	}
-
-	// Adding the same RSN again keeps the start value and refreshes the current one.
-	hiscores.stats["Zezima"] = vorkathKC(12)
-	added, err = svc.AddAccount(ctx, "u1", "g1", "zezima")
-	if err != nil {
-		t.Fatalf("AddAccount(existing): %v", err)
-	}
-	if added != "Zezima" {
-		t.Errorf("AddAccount(existing RSN) = %q, want the stored name Zezima", added)
-	}
-	if diff := cmp.Diff([]int64{10, 12}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
-		t.Errorf("BOTW snapshot after re-adding mismatch (-want +got):\n%s", diff)
-	}
-
-	hiscores.stats["Zezima Two"] = vorkathKC(15)
-	if from, to, err := svc.RenameAccount(ctx, "u1", "g1", " zezima", "Zezima Two "); err != nil || from != "Zezima" || to != "Zezima Two" {
-		t.Fatalf("RenameAccount: %v", err)
-	}
-	if diff := cmp.Diff([]int64{10, 15}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
-		t.Errorf("BOTW snapshot after rename mismatch (-want +got):\n%s", diff)
-	}
-	if _, _, err := svc.RenameAccount(ctx, "u1", "g1", "Nobody", "Other"); err == nil {
-		t.Error("RenameAccount(unknown RSN) error = nil, want an error")
-	}
-
-	tracked, err := svc.TrackedAccounts(ctx, "u1")
-	if err != nil {
-		t.Fatalf("TrackedAccounts: %v", err)
-	}
-	if len(tracked) != 1 || tracked[0].RSN != "Zezima Two" {
-		t.Errorf("TrackedAccounts() = %+v, want only Zezima Two", tracked)
-	}
-
-	if _, err := svc.RemoveAccount(ctx, "u1", "g1", "Nobody"); err == nil {
-		t.Error("RemoveAccount(unknown RSN) error = nil, want an error")
-	}
-	if removed, err := svc.RemoveAccount(ctx, "u1", "g1", "zezima two"); err != nil || removed != "Zezima Two" {
-		t.Fatalf("RemoveAccount: %v", err)
-	}
-	if _, err := store.Account(ctx, acc.ID); !errors.Is(err, database.ErrNotFound) {
-		t.Errorf("Account() after RemoveAccount error = %v, want ErrNotFound", err)
-	}
-	if diff := cmp.Diff([]string{"g1", "g1"}, refresher.guilds); diff != "" {
-		t.Errorf("leaderboard refreshes (rename, remove) mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestExitCompetition(t *testing.T) {
-	ctx := t.Context()
-	store := newSQLiteStore(t, "g1", "g2")
-	svc := NewAccountService(store, NewSnapshotService(store, &fakeHiscores{}), &fakeRefresher{})
-	for _, rsn := range []string{"Main", "Alt"} {
-		if _, err := svc.AddAccount(ctx, "u1", "g1", rsn); err != nil {
-			t.Fatalf("AddAccount(%q): %v", rsn, err)
-		}
-	}
-	if err := store.EnsureParticipant(ctx, "u1", "g2"); err != nil {
-		t.Fatalf("EnsureParticipant(g2): %v", err)
-	}
-
-	if err := svc.ExitCompetition(ctx, "u1", "g1"); err != nil {
-		t.Fatalf("ExitCompetition: %v", err)
-	}
-
-	accounts, err := store.AccountsByDiscordID(ctx, "u1")
-	if err != nil {
-		t.Fatalf("AccountsByDiscordID: %v", err)
-	}
-	if len(accounts) != 0 {
-		t.Errorf("accounts after ExitCompetition = %d, want 0", len(accounts))
-	}
-	if _, err := store.Participant(ctx, "u1", "g1"); !errors.Is(err, database.ErrNotFound) {
-		t.Errorf("Participant(g1) after ExitCompetition error = %v, want ErrNotFound", err)
-	}
-	if _, err := store.Participant(ctx, "u1", "g2"); err != nil {
-		t.Errorf("Participant(g2) after leaving g1: %v, want it kept", err)
-	}
 }
 
 func TestGuildService(t *testing.T) {
@@ -326,23 +198,6 @@ func TestStartWeek(t *testing.T) {
 	}
 }
 
-// TestCreateSnapshotsForAccountLoadError checks that a failed snapshot
-// lookup is returned rather than treated as "no snapshot", which would
-// create a second snapshot for the account.
-func TestCreateSnapshotsForAccountLoadError(t *testing.T) {
-	store := newMemSnapshotStore() // its Snapshot method always fails
-	svc := NewSnapshotService(store, &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": vorkathKC(5)}})
-	event := &database.Event{ID: 1, Type: database.EventTypeBOTW, BossesToTrack: `["Vorkath"]`}
-
-	err := svc.CreateSnapshotsForAccount(t.Context(), []*database.Event{event}, &database.Account{ID: 7, RSN: "Zezima"})
-	if err == nil {
-		t.Error("CreateSnapshotsForAccount() error = nil, want the load error")
-	}
-	if got := store.values(1); len(got) != 0 {
-		t.Errorf("snapshots created = %v, want none", got)
-	}
-}
-
 // A week that cannot start for one of the two starts neither.
 func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 	ctx := t.Context()
@@ -450,47 +305,159 @@ func TestDeactivateLongMissingAccounts(t *testing.T) {
 	}
 }
 
-func TestAddOrRenameReactivatesAccount(t *testing.T) {
+// newAccounts returns an AccountService that thinks that the members in left are
+// not in the server any more.
+func newAccounts(store *database.SQLiteStore, hiscores Hiscores, left ...string) *AccountService {
+	return NewAccountService(store, NewSnapshotService(store, hiscores), func(_ context.Context, _, user string) bool { return slices.Contains(left, user) })
+}
+
+func mustAdd(t *testing.T, svc *AccountService, user, name string) *database.Account {
+	t.Helper()
+	results, _, err := svc.AddAccounts(t.Context(), "g1", user, []string{name})
+	if err != nil || len(results) != 1 || results[0].Account == nil {
+		t.Fatalf("AddAccounts(%q) = %+v, %v, want one account", name, results, err)
+	}
+	return results[0].Account
+}
+
+func TestAccountServiceLifecycle(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteStore(t, "g1")
-	svc := NewAccountService(store, NewSnapshotService(store, &fakeHiscores{}), &fakeRefresher{})
-	deactivated := func(rsn string) *database.Account {
-		t.Helper()
-		if _, err := svc.AddAccount(ctx, "u1", "g1", rsn); err != nil {
-			t.Fatalf("AddAccount(%q): %v", rsn, err)
-		}
-		acc, err := store.AccountByRSN(ctx, rsn, "u1")
-		if err != nil {
-			t.Fatalf("AccountByRSN: %v", err)
-		}
-		acc.IsActive = false
-		if err := store.SaveAccount(ctx, acc); err != nil {
-			t.Fatalf("SaveAccount: %v", err)
-		}
-		return acc
+	now := time.Now().UTC()
+	botw := activeVorkathEvent(t, store, "g1", now.Add(-time.Hour))
+	futureSOTW := &database.Event{
+		GuildID: "g1", Type: database.EventTypeSOTW, MetricJSONID: "Attack",
+		StartTime: now.Add(time.Hour), EndTime: now.Add(8 * 24 * time.Hour), IsActive: true,
 	}
-	isActive := func(id int64) bool {
-		t.Helper()
-		acc, err := store.Account(ctx, id)
-		if err != nil {
-			t.Fatalf("Account: %v", err)
-		}
-		return acc.IsActive
+	if err := store.CreateEvent(ctx, futureSOTW); err != nil {
+		t.Fatalf("CreateEvent(SOTW): %v", err)
+	}
+	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": vorkathKC(10), "Zezima Two": vorkathKC(15)}}
+	svc := newAccounts(store, hiscores)
+
+	acc := mustAdd(t, svc, "u1", "Zezima")
+	if diff := cmp.Diff([]int64{10, 10}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
+		t.Errorf("BOTW snapshot after AddAccounts mismatch (-want +got):\n%s", diff)
+	}
+	if got := snapshotValues(t, store, futureSOTW.ID, acc.ID); got != nil {
+		t.Errorf("SOTW snapshot before the event starts = %v, want none", got)
+	}
+	if got := len(hiscores.calls); got != 1 {
+		t.Errorf("AddAccounts fetched hiscores %d times, want 1", got)
 	}
 
-	readded := deactivated("Readded")
-	if _, err := svc.AddAccount(ctx, "u1", "g1", "Readded"); err != nil {
-		t.Fatalf("AddAccount(again): %v", err)
+	if result, err := svc.RenameAccount(ctx, "g1", "u1", acc.ID, "Zezima", "Zezima Two"); err != nil || result.Problem != 0 || result.Account.RSN != "Zezima Two" {
+		t.Fatalf("RenameAccount = %+v, %v", result, err)
 	}
-	if !isActive(readded.ID) {
-		t.Error("account re-added with /add is still inactive")
+	if diff := cmp.Diff([]int64{10, 15}, snapshotValues(t, store, botw.ID, acc.ID)); diff != "" {
+		t.Errorf("BOTW snapshot after rename mismatch (-want +got):\n%s", diff)
 	}
+	if _, err := svc.RenameAccount(ctx, "g1", "u1", acc.ID, "Zezima", "Other"); !errors.Is(err, ErrAccountGone) {
+		t.Errorf("RenameAccount(old name) error = %v, want ErrAccountGone", err)
+	}
+	if err := svc.RemoveAccount(ctx, "u1", acc.ID, "Zezima"); !errors.Is(err, ErrAccountGone) {
+		t.Errorf("RemoveAccount(old name) error = %v, want ErrAccountGone", err)
+	}
+	if err := svc.RemoveAccount(ctx, "u2", acc.ID, "Zezima Two"); !errors.Is(err, ErrAccountGone) {
+		t.Errorf("RemoveAccount(other member) error = %v, want ErrAccountGone", err)
+	}
+	if err := svc.RemoveAccount(ctx, "u1", acc.ID, "Zezima Two"); err != nil {
+		t.Fatalf("RemoveAccount: %v", err)
+	}
+	if _, err := store.Account(ctx, acc.ID); !errors.Is(err, database.ErrNotFound) {
+		t.Errorf("Account() after RemoveAccount error = %v, want ErrNotFound", err)
+	}
+}
 
-	renamed := deactivated("OldName")
-	if _, _, err := svc.RenameAccount(ctx, "u1", "g1", "OldName", "NewName"); err != nil {
-		t.Fatalf("RenameAccount: %v", err)
+func TestSplitNames(t *testing.T) {
+	got := SplitNames("Ada Main\r\n\n , Ada\u00a0Alt,ada_main\nADA-ALT\n  Bob  ")
+	if diff := cmp.Diff([]string{"Ada Main", "Ada Alt", "Bob"}, got); diff != "" {
+		t.Errorf("SplitNames (-want +got):\n%s", diff)
 	}
-	if !isActive(renamed.ID) {
-		t.Error("account renamed with /rename is still inactive")
+}
+
+// A member who left the server but is in another one of the bot keeps the account.
+func TestAnAccountOfSomebodyWhoLeft(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteStore(t, "g1", "g2")
+	hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Main": vorkathKC(5)}}
+	old := mustAdd(t, newAccounts(store, hiscores), "gone", "Main")
+	if err := store.EnsureParticipant(ctx, "gone", "g2"); err != nil {
+		t.Fatal(err)
+	}
+	svc := newAccounts(store, hiscores, "gone")
+	first := mustAdd(t, svc, "u1", "Main")
+	if _, err := store.Account(ctx, old.ID); err != nil {
+		t.Errorf("account that counts in another server: %v", err)
+	}
+	if err := svc.RemoveAccount(ctx, "u1", first.ID, "Main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteParticipant(ctx, "gone", "g2"); err != nil {
+		t.Fatal(err)
+	}
+	mustAdd(t, svc, "u1", "Main")
+	if _, err := store.Account(ctx, old.ID); !errors.Is(err, database.ErrNotFound) {
+		t.Errorf("account of somebody who left = %v, want it gone", err)
+	}
+}
+
+// A renamed account starts clean: the case of the old name is closed, and a
+// failure of the old name that comes in late does not open one.
+func TestRenameClosesTheMissingAccount(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteStore(t, "g1")
+	svc := newAccounts(store, &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Old Name": vorkathKC(5), "New Name": vorkathKC(5)}})
+	acc := mustAdd(t, svc, "u1", "Old Name")
+	if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
+		t.Fatal(err)
+	}
+	fail := func(rsn string) {
+		t.Helper()
+		now := time.Now().UTC()
+		if err := store.UpsertMissingAccountNotificationFailure(ctx, &database.MissingAccountNotification{
+			AccountID: acc.ID, DiscordUserID: "u1", GuildID: "g1", RSN: rsn, FirstFailedAt: now, LastFailedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := func() string {
+		t.Helper()
+		notifications, err := store.PendingMissingAccountNotifications(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := ""
+		for _, n := range notifications {
+			names += n.RSN + " "
+			if err := store.MarkMissingAccountNotificationDMSent(ctx, n.ID, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return names
+	}
+	fail("Old Name")
+	if got := pending(); got != "Old Name " {
+		t.Fatalf("messages to send = %q", got)
+	}
+	acc.IsActive = false
+	if err := store.SaveAccount(ctx, acc); err != nil {
+		t.Fatal(err)
+	}
+	if statuses, err := svc.Accounts(ctx, "g1", "u1"); err != nil || !statuses[0].Missing {
+		t.Errorf("Accounts = %+v, %v, want it missing", statuses, err)
+	}
+	if _, err := svc.RenameAccount(ctx, "g1", "u1", acc.ID, "Old Name", "New Name"); err != nil {
+		t.Fatal(err)
+	}
+	if statuses, err := svc.Accounts(ctx, "g1", "u1"); err != nil || statuses[0].Missing || !statuses[0].IsActive {
+		t.Errorf("Accounts after the rename = %+v, %v, want it back", statuses, err)
+	}
+	fail("Old Name")
+	if got := pending(); got != "" {
+		t.Errorf("messages about the old name = %q, want none", got)
+	}
+	fail("New Name")
+	if got := pending(); got != "New Name " {
+		t.Errorf("messages after a new miss = %q, want one", got)
 	}
 }

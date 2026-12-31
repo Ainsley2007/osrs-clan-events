@@ -43,7 +43,9 @@ func guildMemberDisplayName(member *discordgo.Member) string {
 	return "Unknown"
 }
 
-func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw string) ([]database.ProofMember, error) {
+// resolvePBTeammates returns the members that are tagged in raw, who take part
+// from then on. The time that Discord takes does not count for the database.
+func (b *Bot) resolvePBTeammates(guildID, submitterID, raw string) ([]database.ProofMember, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
@@ -59,25 +61,31 @@ func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw st
 
 	seen := map[string]struct{}{submitterID: {}}
 	teammates := make([]database.ProofMember, 0, len(ids))
+	var people []string // without bots
 	for _, id := range ids {
 		if _, dup := seen[id]; dup {
 			return nil, usererr.Error("you tagged somebody twice")
 		}
 		seen[id] = struct{}{}
 
-		member, err := session.GuildMember(guildID, id)
-		if isNoMemberErr(err) {
+		member, err := b.session.GuildMember(guildID, id)
+		if isNoMember(err) {
 			return nil, usererr.New("<@%s> is not in this server", id)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("load teammate %s: %w", id, err)
 		}
+		if member.User == nil || !member.User.Bot {
+			people = append(people, id)
+		}
 		teammates = append(teammates, database.ProofMember{DiscordUserID: id, DisplayName: guildMemberDisplayName(member)})
 	}
+	ctx, cancel := cmdContext()
+	defer cancel()
+	for _, id := range people {
+		if err := b.members.ensure(ctx, guildID, id); err != nil {
+			return nil, err
+		}
+	}
 	return teammates, nil
-}
-
-// isNoMemberErr reports whether Discord says that a user is not in the server.
-func isNoMemberErr(err error) bool {
-	return hasCode(err, discordgo.ErrCodeUnknownMember, discordgo.ErrCodeUnknownUser)
 }

@@ -58,9 +58,10 @@ func init() {
 
 // fakeReplyData is the answer to a command or a button.
 type fakeReplyData struct {
-	Content string
-	Embeds  []*discordgo.MessageEmbed
-	Flags   discordgo.MessageFlags
+	Content    string
+	Embeds     []*discordgo.MessageEmbed
+	Flags      discordgo.MessageFlags
+	Components []sentRow
 }
 
 // splitFile takes a multipart request apart.
@@ -203,13 +204,22 @@ func (d *fakeDiscord) takeRoleChanges() []string {
 }
 
 func (d *fakeDiscord) user(id string) *discordgo.User {
-	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id)}
+	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id), Avatar: d.avatars[id]}
+}
+
+// clicker is who uses a button or a command, as Discord sends them along.
+func (d *fakeDiscord) clicker(id string) *discordgo.Member {
+	member := &discordgo.Member{User: d.user(id)}
+	if d.admins[id] {
+		member.Permissions = discordgo.PermissionAdministrator
+	}
+	return member
 }
 
 func (d *fakeDiscord) memberJSON(id string) map[string]any {
 	kind := d.people[id]
 	return map[string]any{
-		"user":  map[string]any{"id": id, "username": d.user(id).Username, "bot": kind == "bot"},
+		"user":  map[string]any{"id": id, "username": d.user(id).Username, "avatar": d.avatars[id], "bot": kind == "bot"},
 		"roles": append([]string{}, d.members[id]...), "pending": kind == "pending",
 	}
 }
@@ -245,6 +255,20 @@ func (d *fakeDiscord) join(kind string, users ...string) {
 	for _, user := range users {
 		d.people[user] = kind
 	}
+}
+
+// leave lets someone leave the server, and comeBack lets them return.
+func (d *fakeDiscord) leave(user string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gone[user] = true
+	d.members[user] = nil
+}
+
+func (d *fakeDiscord) comeBack(user string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gone[user] = false
 }
 
 func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) {

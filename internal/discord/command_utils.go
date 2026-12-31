@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -43,30 +42,6 @@ func interactionActorID(i *discordgo.InteractionCreate) (string, bool) {
 }
 
 func ptr[T any](v T) *T { return &v }
-
-func getTargetUser(s *discordgo.Session, i *discordgo.InteractionCreate, optionName string) (string, bool, error) {
-	data := i.ApplicationCommandData()
-	commandUser, ok := interactionActorID(i)
-	if !ok {
-		return "", false, fmt.Errorf("could not resolve command user")
-	}
-
-	for _, opt := range data.Options {
-		if opt.Name == optionName {
-			targetUser := opt.UserValue(s).ID
-
-			if targetUser != commandUser {
-				if !hasAdminPermission(s, i.GuildID, commandUser) {
-					return "", false, errAdminsOnly
-				}
-				return targetUser, true, nil
-			}
-			return targetUser, false, nil
-		}
-	}
-
-	return commandUser, false, nil
-}
 
 // formatNumber writes n with thousands separators, e.g. -1234567 as "-1,234,567".
 func formatNumber(n int64) string {

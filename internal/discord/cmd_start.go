@@ -132,7 +132,7 @@ func notStartedText(err error) string {
 		text += "\n\n**Not found on the hiscores:** " + rsnPreview(refused.NotFound)
 	}
 	if tooFewFound {
-		text += "\n\nIf a name is wrong, fix it with `/rename` or `/remove` and try `/start` again. If the names are right, the hiscores have a problem, so try again later."
+		text += "\n\nIf a name is wrong, fix it with `/accounts` and try `/start` again. If the names are right, the hiscores have a problem, so try again later."
 	}
 	return text
 }

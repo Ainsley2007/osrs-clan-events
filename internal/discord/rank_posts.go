@@ -141,7 +141,7 @@ func rankChangeCard(member *database.MemberRank, accounts []*database.Account) *
 	if member.Rank < member.ToldRank {
 		title = "⬇️ Lower rank: " + to.Name
 	}
-	inGame := "Set this rank in the game"
+	inGame := "No account here, ask for the name in the game"
 	if len(accounts) > 0 {
 		var names []string
 		for _, account := range accounts {
