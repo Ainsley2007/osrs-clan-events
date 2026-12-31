@@ -157,6 +157,8 @@ func pbCategoryAutocompleteQuery(options []*discordgo.ApplicationCommandInteract
 	return ""
 }
 
+// pbCategoryAutocompleteChoices finds the names with the text in them: first those
+// that start with it.
 func pbCategoryAutocompleteChoices(categories []*database.PBCategory, query string) []*discordgo.ApplicationCommandOptionChoice {
 	query = strings.ToLower(strings.TrimSpace(query))
 
@@ -165,14 +167,22 @@ func pbCategoryAutocompleteChoices(categories []*database.PBCategory, query stri
 		if category == nil || !category.IsActive {
 			continue
 		}
-		if query != "" && !strings.HasPrefix(strings.ToLower(category.DisplayName), query) {
+		if !strings.Contains(strings.ToLower(category.DisplayName), query) {
 			continue
 		}
 		matches = append(matches, category)
 	}
 
 	slices.SortFunc(matches, func(a, b *database.PBCategory) int {
-		return strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName))
+		nameA, nameB := strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)
+		startsA, startsB := strings.HasPrefix(nameA, query), strings.HasPrefix(nameB, query)
+		if startsA != startsB {
+			if startsA {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(nameA, nameB)
 	})
 
 	choices := make([]*discordgo.ApplicationCommandOptionChoice, 0, min(len(matches), maxPBCategoryAutocompleteChoices))

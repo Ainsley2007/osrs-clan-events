@@ -70,9 +70,8 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 	return nil
 }
 
-// PendingMissingAccountNotifications returns open notifications whose owner
-// is in the server and has
-// not been sent a DM yet.
+// PendingMissingAccountNotifications returns open notifications whose owner is
+// in the server and has not been sent a DM yet.
 func (s *SQLiteStore) PendingMissingAccountNotifications(ctx context.Context) ([]*MissingAccountNotification, error) {
 	query := `
 		SELECT id, account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at, dm_sent_at, resolved_at

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -60,7 +61,8 @@ type recordingDiscord struct {
 	solved       []string // problem
 	missing      []string // RSNs of the last hourly update
 	rolloverLogs []rolloverLog
-	dms          []string // RSNs
+	dms          []string // RSNs, also of messages that failed
+	dmErr        error
 }
 
 type rolloverLog struct {
@@ -100,7 +102,7 @@ func (r *recordingDiscord) SendRolloverCompleteLog(_ context.Context, channelID 
 
 func (r *recordingDiscord) SendAccountNotFoundDM(_ context.Context, missing *database.MissingAccountNotification) error {
 	r.dms = append(r.dms, missing.RSN)
-	return nil
+	return r.dmErr
 }
 
 type e2e struct {
@@ -325,6 +327,75 @@ func TestHourlyUpdateEndToEnd(t *testing.T) {
 	}
 	if got := len(e.discord.dms); got != 1 {
 		t.Errorf("DMs sent = %d, want 1", got)
+	}
+}
+
+func TestNoMessageAboutAMissingAccountAfterItsOwnerLeft(t *testing.T) {
+	ctx := t.Context()
+	e, _ := newE2E(t, fakeHiscores{"Active": 170, "Other": 3}, "Active", "Other", "Renamed")
+	now := time.Now().UTC()
+	e.createEvent(t, now.Add(-24*time.Hour), now.Add(6*24*time.Hour))
+	e.discord.dmErr = errors.New("no answer from Discord")
+	e.s.updateAll(ctx)
+	e.s.updateAll(ctx)
+	if got := len(e.discord.dms); got != 2 {
+		t.Fatalf("%d tries while the message fails, want 2", got)
+	}
+
+	e.discord.dmErr = nil
+	if _, err := e.store.SyncMembers(ctx, "g1", []string{"user-Active", "user-Other"}, func(string) bool { return false }, func(int) int { return 1 }); err != nil {
+		t.Fatal(err)
+	}
+	e.s.updateAll(ctx)
+	if got := len(e.discord.dms); got != 2 {
+		t.Errorf("%d messages after the member left, want none", got-2)
+	}
+}
+
+// removingHiscores runs remove while the bot looks up an account.
+type removingHiscores struct {
+	fakeHiscores
+	rsn    string
+	remove func()
+}
+
+func (h removingHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error) {
+	if rsn == h.rsn {
+		h.remove()
+	}
+	return h.fakeHiscores.PlayerStats(ctx, rsn)
+}
+
+func TestAccountRemovedDuringTheHourlyUpdate(t *testing.T) {
+	ctx := t.Context()
+	names := []string{"Removed"}
+	kills := fakeHiscores{"Removed": 9}
+	for i := range 10 {
+		name := fmt.Sprintf("Active %d", i)
+		names = append(names, name)
+		kills[name] = 170
+	}
+	e, acc := newE2E(t, kills, names...)
+	now := time.Now().UTC()
+	ev := e.createEvent(t, now.Add(-24*time.Hour), now.Add(6*24*time.Hour))
+	for _, name := range names[1:] {
+		e.snapshot(t, ev.ID, acc[name].ID, 100, 100)
+	}
+	e.s.snapshots = competition.NewSnapshotService(e.store, removingHiscores{kills, "Removed", func() {
+		if removed, err := e.store.RemoveAccount(ctx, acc["Removed"].ID, "user-Removed", "Removed"); err != nil || !removed {
+			t.Errorf("RemoveAccount() = %v, %v", removed, err)
+		}
+	}})
+	logs := captureLog(t)
+	e.s.updateAll(ctx)
+
+	for _, name := range names[1:] {
+		if diff := cmp.Diff([]int64{100, 170}, e.values(t, ev.ID, acc[name].ID)); diff != "" {
+			t.Errorf("snapshot of %s (-want +got):\n%s", name, diff)
+		}
+	}
+	if strings.Contains(logs.String(), "Failed") { // the accounts have no order, so the others can all come first
+		t.Errorf("the update did not go through:\n%s", logs)
 	}
 }
 
