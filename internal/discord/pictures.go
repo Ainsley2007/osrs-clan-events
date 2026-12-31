@@ -20,10 +20,7 @@ import (
 const (
 	// picturesInterval is how long the links are used before Firebase is asked
 	// again. The weekly post is redrawn at least every hour.
-	picturesInterval = 30 * time.Minute
-	// picturesRetry is the same after a failure, and for a boss or a skill that is
-	// not in the last answer.
-	picturesRetry = 5 * time.Minute
+	picturesInterval = 5 * time.Minute
 	// picturesTimeout limits how long the weekly post waits for Firebase.
 	picturesTimeout = 5 * time.Second
 	maxLinkLength   = 2048 // of Discord
@@ -54,11 +51,7 @@ func (p *pictures) link(ctx context.Context, eventType database.EventType, name 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := pictureKey(eventType, name)
-	wait := picturesInterval
-	if _, known := p.links[key]; !known || p.failed {
-		wait = picturesRetry
-	}
-	if p.asked.IsZero() || realNow().Sub(p.asked) >= wait {
+	if p.asked.IsZero() || realNow().Sub(p.asked) >= picturesInterval {
 		p.load(ctx)
 	}
 	if link := p.links[key]; !p.refused[link] {

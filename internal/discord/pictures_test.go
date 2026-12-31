@@ -122,6 +122,21 @@ func TestPicturesComeFromFirebase(t *testing.T) {
 	})
 }
 
+// An update shortly before the correction does not hold it up.
+func TestACorrectedPictureIsThereWithinTheHour(t *testing.T) {
+	runPictures(t, func(t *testing.T, b *devBot, pools *changingPools) {
+		b.startWeek(t)
+		nextHour := time.Now().Truncate(time.Hour).Add(time.Hour)
+		time.Sleep(time.Until(nextHour.Add(50 * time.Minute)))
+		b.leaderboardService.RefreshLeaderboards(t.Context(), "g1")
+		const corrected = "https://pictures.example/better.png"
+		pools.boss = corrected
+		time.Sleep(time.Until(nextHour.Add(62 * time.Minute)))
+		synctest.Wait()
+		b.wantPictures(t, "after the next hourly update", corrected, skillPicture)
+	})
+}
+
 func TestAPictureNeverStopsTheWeeklyPost(t *testing.T) {
 	for _, tt := range []struct {
 		name        string

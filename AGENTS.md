@@ -100,7 +100,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | No threads in the four channels | `internal/discord/channel_threads.go` (requests of their own, because Discord may refuse them; `setEveryoneRights` is the only place that changes rights of @everyone) |
 | Weekly post (live and finished) | `internal/discord/event_board.go`; its buttons My accounts and My rank in `weekly_post_buttons.go` |
 | Post about the winners of a quarter | `internal/discord/quarter_winners.go`; `settled_quarters.winners_post` says whether it is due |
-| Pictures of the bosses and skills | `internal/discord/pictures.go` (links from Firebase, asked at most every half hour; never stops the weekly post) |
+| Pictures of the bosses and skills | `internal/discord/pictures.go` (links from Firebase, asked at most every 5 minutes; never stops the weekly post) |
 | Warning about a team PB without teammates | `internal/pb/teammates.go` |
 | Errors that a member sees | `internal/usererr/`, `internal/discord/responses.go`; a plain error becomes a general sentence, and the bot's log gets the details |
 | Messages to admins about problems | `internal/discord/problem_log.go`, `proof_reminder.go` (called after a round of ranks, `internal/scheduler/ranks.go`) |
