@@ -82,16 +82,14 @@ type Service struct {
 	store      Store
 	proofStore proofstorage.Store
 	proofQueue ProofQueue
-	points     *competition.PointsService
 }
 
 // NewService returns a Service.
-func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue, points *competition.PointsService) *Service {
+func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue) *Service {
 	return &Service{
 		store:      store,
 		proofStore: proofStore,
 		proofQueue: proofQueue,
-		points:     points,
 	}
 }
 
@@ -121,8 +119,7 @@ type SubmissionInput struct {
 type ModerationResult struct {
 	Submission *database.PBSubmission
 	Category   *database.PBCategory
-	Place      int  // on the board right after the approval; 0 without one
-	Pays       bool // false if it was sent in before the points started
+	Place      int // in the category right after the approval, also below the board
 	Award      *database.AwardResult
 }
 
@@ -344,13 +341,12 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	}
 	result := &ModerationResult{Submission: submission, Category: category}
 	result.Award, err = s.store.ApprovePBSubmissionWithRecord(ctx, submission.ID, reviewerDiscordID, now, record, func(board []*database.PBRecord) *database.Award {
-		result.Place = placeOf(board, submission.DiscordUserID)
-		result.Pays = s.points.PaysProofFrom(submission.CreatedAt)
+		result.Place = placeOf(board, *submission.TimeCentiseconds)
 		points := competition.PBPoints(result.Place)
-		if !result.Pays || points == 0 {
+		if points == 0 {
 			return nil
 		}
-		return s.points.ProofAward(database.Award{
+		return competition.ProofAward(database.Award{
 			Source:       database.PointSourcePB,
 			SubmissionID: submission.ID,
 			CategorySlug: submission.CategorySlug,

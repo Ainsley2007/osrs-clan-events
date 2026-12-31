@@ -218,6 +218,11 @@ func (a api) renameChannel(ctx context.Context, channelID, name string) error {
 	return a.call(ctx, http.MethodPatch, endpoint, endpoint+"#rename", discordgo.ChannelEdit{Name: name}, nil)
 }
 
+// setPermissions replaces all rights of a member or a role in a channel.
+func (a api) setPermissions(ctx context.Context, channelID string, rights discordgo.PermissionOverwrite) error {
+	return a.call(ctx, http.MethodPut, discordgo.EndpointChannelPermission(channelID, rights.ID), discordgo.EndpointChannelPermission(channelID, ""), rights, nil)
+}
+
 func (a api) deleteChannel(ctx context.Context, channelID string) error {
 	endpoint := discordgo.EndpointChannel(channelID)
 	return a.call(ctx, http.MethodDelete, endpoint, endpoint, nil, nil)
@@ -311,14 +316,21 @@ func (a api) endPoll(ctx context.Context, channelID, messageID string) error {
 	return a.call(ctx, http.MethodPost, endpoint, endpoint, nil, nil)
 }
 
-func (a api) directMessage(ctx context.Context, userID string, message *discordgo.MessageSend) error {
+// openPrivateChat returns the ID of the private channel with a user. Asking for
+// it again gives the same one.
+func (a api) openPrivateChat(ctx context.Context, userID string) (string, error) {
 	var channel discordgo.Channel
 	endpoint := discordgo.EndpointUserChannels("@me")
-	body := map[string]string{"recipient_id": userID}
-	if err := a.call(ctx, http.MethodPost, endpoint, endpoint, body, &channel); err != nil {
+	err := a.call(ctx, http.MethodPost, endpoint, endpoint, map[string]string{"recipient_id": userID}, &channel)
+	return channel.ID, err
+}
+
+func (a api) directMessage(ctx context.Context, userID string, message *discordgo.MessageSend) error {
+	channelID, err := a.openPrivateChat(ctx, userID)
+	if err != nil {
 		return err
 	}
-	_, err := a.send(ctx, channel.ID, message)
+	_, err = a.send(ctx, channelID, message)
 	return err
 }
 

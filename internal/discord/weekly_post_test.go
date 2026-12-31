@@ -162,7 +162,7 @@ func TestWarmUpWeek(t *testing.T) {
 		b.mustInitialize(t)
 		b.command("owner", "start")
 		text := render(b.discord.weeklyPost(t))
-		wantContains(t, "warm-up post", text, "# Warm-up week\n", "Points start later")
+		wantContains(t, "warm-up post", text, "# Warm-up week\n", "\nPoints for the boss and the skill start later")
 		if strings.Contains(text, " points") || strings.Contains(text, "Quarter") {
 			t.Errorf("the warm-up post shows points or a quarter:\n%s", text)
 		}
@@ -171,7 +171,7 @@ func TestWarmUpWeek(t *testing.T) {
 		b.pointsStart = time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
 		b.start(t)
 		b.mustInitialize(t)
-		wantContains(t, "warm-up post", b.discord.weeklyPost(t).content, fmt.Sprintf("Points start <t:%d:R>", b.pointsStart.Unix()))
+		wantContains(t, "warm-up post", b.discord.weeklyPost(t).content, fmt.Sprintf("\nPoints for the boss and the skill start <t:%d:R>", b.pointsStart.Unix()))
 	})
 }
 
@@ -390,7 +390,7 @@ func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	}
 }
 
-// addProof posts a proof in #pb-and-split-proofs, with the look of the version
+// addProof posts a proof in #submissions, with the look of the version
 // before, and returns the submission.
 func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmission {
 	t.Helper()
@@ -429,9 +429,9 @@ func TestApprovedAndRejectedProofs(t *testing.T) {
 		b.pbBoard.stop()
 		messages := b.discord.messages(t, proofsName)
 		if len(messages) != 1 {
-			t.Fatalf("%d messages in #pb-and-split-proofs, want only the approved proof", len(messages))
+			t.Fatalf("%d messages in #submissions, want only the approved proof", len(messages))
 		}
-		if got := messages[0]; got.waits() || got.content != "" || got.reactions != 0 || got.embeds[0].Description != "Zezima" || got.embeds[0].Image.URL != "https://proofs.example/1.png" {
+		if got := messages[0]; got.waits() || got.content != "" || got.reactions != 0 || got.embeds[0].Description != "Zezima · 🥇 +3,000 points" || got.embeds[0].Image.URL != "https://proofs.example/1.png" {
 			t.Errorf("approved proof = %+v, want its last card with the screenshot", got)
 		}
 	})

@@ -2,15 +2,12 @@ package discord
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
-	"time"
 
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/splits"
-	"osrs-events/internal/usererr"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -57,30 +54,16 @@ func (b *Bot) handleSubmitSplit(s *discordgo.Session, i *discordgo.InteractionCr
 		ctx, cancel := cmdContext()
 		defer cancel()
 		split, err := b.submitSplit(ctx, i)
-		switch {
-		case errors.Is(err, splits.ErrPointsNotStarted):
-			editDeferredError(s, i.Interaction, "Not sent in", splitsBeforeStart(b.pointsService.Start()))
-		case err != nil:
+		if err != nil {
 			editDeferredError(s, i.Interaction, "Not sent in", err)
-		default:
-			editDeferredCard(s, i.Interaction, sentInCard("Your split waits for an admin", splitAnswer(split)))
+			return
 		}
+		editDeferredCard(s, i.Interaction, sentInCard("Your split awaits admin approval", splitAnswer(split)))
 	})
-}
-
-func splitsBeforeStart(start time.Time) error {
-	when := "have not started yet"
-	if !start.IsZero() {
-		when = "start " + countdown(start)
-	}
-	return usererr.New("splits give points, and those %s", when)
 }
 
 func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (*database.Split, error) {
 	senderID, senderName := interactionUserAndDisplayName(i)
-	if err := b.splitService.CheckStarted(); err != nil {
-		return nil, err
-	}
 	data := i.ApplicationCommandData()
 	text := func(option string) string {
 		if o := data.GetOption(option); o != nil {
@@ -111,11 +94,15 @@ func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (
 }
 
 func splitAnswer(split *database.Split) string {
-	name := ""
-	if split.DropName != "" {
-		name = "**" + escapeMarkdown(split.DropName) + "**"
+	return joinParts(boldDropName(split), splitValue(split), pointsWon(competition.SplitPoints(split.Value)))
+}
+
+// boldDropName is empty for a split without a name of the drop.
+func boldDropName(split *database.Split) string {
+	if split.DropName == "" {
+		return ""
 	}
-	return joinParts(name, splitValue(split), pointsWon(competition.SplitPoints(split.Value)))
+	return "**" + escapeMarkdown(split.DropName) + "**"
 }
 
 func splitTitle(split *database.Split) string {

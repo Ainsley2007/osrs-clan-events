@@ -11,7 +11,7 @@ import (
 func TestOriginalLinksKeepTheDiscordLink(t *testing.T) {
 	const link = "https://cdn.discordapp.com/attachments/1/2/proof.png"
 	submitted := newSubmitQueueStore()
-	submission, _, err := NewService(submitted, proofstorage.OriginalLinks{}, &fakeProofQueue{messageID: "m1"}, nil).SubmitPB(t.Context(), submitInput())
+	submission, _, err := NewService(submitted, proofstorage.OriginalLinks{}, &fakeProofQueue{messageID: "m1"}).SubmitPB(t.Context(), submitInput())
 	if err != nil {
 		t.Fatalf("SubmitPB: %v", err)
 	}
@@ -20,7 +20,7 @@ func TestOriginalLinksKeepTheDiscordLink(t *testing.T) {
 	}
 
 	store := &approvalMockStore{pending: submission, existing: &database.PBRecord{ProofSubmissionID: 1, TimeCentiseconds: *submission.TimeCentiseconds + 1}}
-	if _, err := NewService(store, proofstorage.OriginalLinks{}, nil, nil).HandleApproval(t.Context(), "g1", "m1", "mod"); err != nil {
+	if _, err := NewService(store, proofstorage.OriginalLinks{}, nil).HandleApproval(t.Context(), "g1", "m1", "mod"); err != nil {
 		t.Fatalf("HandleApproval: %v", err)
 	}
 	if store.upsertRecord == nil || store.upsertRecord.ProofURL != link {

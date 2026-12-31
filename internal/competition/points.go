@@ -57,14 +57,15 @@ type PointsStore interface {
 	PaidMembers(ctx context.Context, guildID string, source database.PointSource, onceKey string) (int, error)
 }
 
-// PointsService pays points when a week or a quarter ends.
+// PointsService pays points when a week or a quarter ends. Proofs pay without it,
+// see ProofAward.
 type PointsService struct {
 	store PointsStore
 	start time.Time
 }
 
 // NewPointsService returns a PointsService. The week that starts at start is
-// the first one that pays; a zero start pays nothing.
+// the first one that pays for the boss and the skill; with a zero start none does.
 func NewPointsService(store PointsStore, start time.Time) *PointsService {
 	return &PointsService{store: store, start: start}
 }
@@ -73,7 +74,7 @@ func NewPointsService(store PointsStore, start time.Time) *PointsService {
 // is not decided yet.
 func (s *PointsService) Start() time.Time { return s.start }
 
-// Pays reports whether the points have started in the given week.
+// Pays reports whether the boss and the skill of the given week pay points.
 func (s *PointsService) Pays(week Week) bool {
 	return !s.start.IsZero() && !week.Start.Before(s.start)
 }
@@ -289,9 +290,6 @@ func (s *PointsService) PaidWeek(ctx context.Context, event *database.Event) (We
 // SettleQuarters pays the bonuses of every quarter that is over and has no
 // running events left. It returns the guilds with a newly settled quarter.
 func (s *PointsService) SettleQuarters(ctx context.Context) ([]string, error) {
-	if s.start.IsZero() {
-		return nil, nil
-	}
 	unsettled, err := s.store.UnsettledQuarters(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load unsettled quarters: %w", err)

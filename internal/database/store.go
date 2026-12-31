@@ -335,7 +335,6 @@ type Award struct {
 	Reason       string
 	PaidAt       time.Time
 	Quarter      string // such as "2027-Q1"
-	QuarterLimit int    // per member for PBs and splits together
 	RankOf       func(points int) int
 }
 
@@ -344,8 +343,7 @@ type MemberAward struct {
 	ProofMember
 	Points     int
 	InServer   bool
-	PaidBefore int  // for the same category in the same quarter
-	Limited    bool // by the limit per quarter
+	PaidBefore int // for the same category in the same quarter
 }
 
 // AwardResult is what an Award paid.

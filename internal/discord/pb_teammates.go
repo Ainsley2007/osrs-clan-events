@@ -61,7 +61,6 @@ func (b *Bot) resolvePBTeammates(guildID, submitterID, raw string) ([]database.P
 
 	seen := map[string]struct{}{submitterID: {}}
 	teammates := make([]database.ProofMember, 0, len(ids))
-	var people []string // without bots
 	for _, id := range ids {
 		if _, dup := seen[id]; dup {
 			return nil, usererr.Error("you tagged somebody twice")
@@ -75,15 +74,15 @@ func (b *Bot) resolvePBTeammates(guildID, submitterID, raw string) ([]database.P
 		if err != nil {
 			return nil, fmt.Errorf("load teammate %s: %w", id, err)
 		}
-		if member.User == nil || !member.User.Bot {
-			people = append(people, id)
+		if member.User != nil && member.User.Bot {
+			return nil, usererr.New("<@%s> is a bot", id)
 		}
 		teammates = append(teammates, database.ProofMember{DiscordUserID: id, DisplayName: guildMemberDisplayName(member)})
 	}
 	ctx, cancel := cmdContext()
 	defer cancel()
-	for _, id := range people {
-		if err := b.members.ensure(ctx, guildID, id); err != nil {
+	for _, teammate := range teammates {
+		if err := b.members.ensure(ctx, guildID, teammate.DiscordUserID); err != nil {
 			return nil, err
 		}
 	}

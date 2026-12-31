@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
@@ -63,8 +62,7 @@ func TestStartOnADatabaseOfAnEarlierVersion(t *testing.T) {
 			}
 			defer store.Close()
 
-			points := competition.NewPointsService(store, time.Date(2027, 2, 7, 0, 0, 0, 0, time.UTC))
-			service := pb.NewService(store, proofstorage.OriginalLinks{}, nil, points)
+			service := pb.NewService(store, proofstorage.OriginalLinks{}, nil)
 			result, err := service.HandleApproval(ctx, "g1", "m2", "admin")
 			if err != nil {
 				t.Fatalf("approve the PB that waited: %v", err)

@@ -63,8 +63,8 @@ type Bot struct {
 }
 
 // New creates a Bot and its services. Call Start to connect. devClock adds
-// /dev-jump and /dev-players; it must be nil outside dev mode. The week that
-// starts at pointsStart is the first one that pays points; zero pays nothing.
+// /dev-jump and /dev-players; it must be nil outside dev mode. The boss and the
+// skill pay points from the week that starts at pointsStart; with zero never.
 func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper, pointsStart time.Time) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
@@ -84,7 +84,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	guildService := competition.NewGuildService(store)
 	accountService := competition.NewAccountService(store, snapshotService, members.hasLeft)
 	pbBoard := newPBBoard(store, api, problems)
-	pbService := pb.NewService(store, proofStore, pbBoard, pointsService)
+	pbService := pb.NewService(store, proofStore, pbBoard)
 	initializer := newGuildInitializer(api, store, leaderboardService, pbBoard, voteService, problems)
 
 	running, stopRunning := context.WithCancel(context.Background())
@@ -106,7 +106,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		leaderboardService: leaderboardService,
 		pointsService:      pointsService,
 		pbService:          pbService,
-		splitService:       splits.NewService(store, proofStore, pbBoard, pointsService),
+		splitService:       splits.NewService(store, proofStore, pbBoard),
 		pbBoard:            pbBoard,
 		reviewLocks:        newGuildLocks(),
 		turns:              newGuildLocks(),

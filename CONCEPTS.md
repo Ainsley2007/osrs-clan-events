@@ -101,12 +101,16 @@ A separate PB Category for an alternate ruleset of the same activity (for exampl
 _Avoid_: Shared leaderboard lane, mode flag on one category
 
 **Proof Queue**:
-The moderation stream of Pending Submissions and Drop Splits shown in the `#pb-and-split-proofs` channel. The post of an approved one stays there, green and with its picture.
+The moderation stream of Pending Submissions and Drop Splits shown in the `#submissions` channel. The post of an approved one stays there, green and with its picture.
 _Avoid_: Leaderboard feed, audit log
 
 **PB Moderation Reaction**:
 An admin ✅ or ❌ reaction on the post of a Pending Submission or a Drop Split in the Proof Queue; reactions elsewhere are ignored. Admins may review their own.
 _Avoid_: General emoji use, leaderboard reactions
+
+**Private Result**:
+The private message right after a PB Moderation Reaction that counted: to everyone on the team of a PB who is in the server, and to the sender of a Drop Split. It is sent once and never later.
+_Avoid_: Notification, Missing Account Notification
 
 **Unavailable Submission Proof**:
 Proof Media that cannot be persisted for an Accepted PB at approval time—because the Discord attachment is no longer available or durable storage upload failed; approval is blocked, the Pending Submission stays in the Proof Queue, and moderators may retry approval or reject for resubmission.
@@ -151,7 +155,7 @@ What a Weekly Post shows after its week: the winners per medal and how many memb
 _Avoid_: Archive, summary post
 
 **Warm-up Week**:
-A week before the points start. It has a Weekly Post but pays nothing and has no Quarter leaderboard.
+A week before the points for the boss and the skill start. It has a Weekly Post but pays nothing for them and has no Quarter leaderboard. PBs and Drop Splits that are approved in it do pay.
 _Avoid_: Test week, trial
 
 **Weekly Poll**:
@@ -187,12 +191,8 @@ One stored amount of points for one member, with its source, reason and Quarter:
 _Avoid_: Points per KC, points per XP, score
 
 **Drop Split**:
-A drop whose value a member shared with clan members, sent in with `/submit-split`. An approved one pays points only to the member who sent it in, if they are in the server.
+A drop whose value a member shared with clan members, sent in with `/submit-split`, from 10M in total. An approved one pays points only to the member who sent it in, if they are in the server.
 _Avoid_: Loot, PB Submission, share
-
-**Proof Limit**:
-The most points that a member gets for PBs and Drop Splits together in one Quarter. Other Point Payouts do not count for it.
-_Avoid_: Cap on points, quota
 
 **Quarter**:
 The season of the points leaderboard, from the first Sunday of January, April, July or October 00:00 UTC to the next one. A week belongs to the Quarter in which it starts, even if it is paid later.
@@ -256,7 +256,7 @@ _Avoid_: Removed account, deleted account
 
 ## Example Dialogue
 
-Dev: "A user posted a run in `#pb-and-split-proofs`; is that already their PB?"  
+Dev: "A user posted a run in `#submissions`; is that already their PB?"  
 Domain expert: "No, that is a **Pending Submission** in the **Proof Queue**. It becomes an **Accepted PB** only after moderator approval."  
 Dev: "So the public board updates from the accepted value, not from every submission?"  
 Domain expert: "Exactly. The **Group Bundle Message** reflects **Accepted PB** times per **PB Category** within its **Leaderboard Group**."

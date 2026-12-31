@@ -32,7 +32,8 @@ type fakeDiscord struct {
 	adminCards []*discordgo.MessageEmbed // the same as in adminLog
 	avatars    map[string]string         // hashes of pictures by user ID
 	dms        int
-	private    []shownMessage // to members
+	private    []shownMessage  // to members
+	nonces     map[string]bool // of those messages
 
 	roles       []*discordgo.Role   // without @everyone
 	names       map[string]string   // display names by user ID; without one it is the ID
@@ -105,7 +106,7 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, avatars: map[string]string{}, members: map[string][]string{}, admins: map[string]bool{"owner": true}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}}
+	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, avatars: map[string]string{}, members: map[string][]string{}, admins: map[string]bool{"owner": true}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}, nonces: map[string]bool{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }
@@ -219,6 +220,7 @@ type sentRow struct {
 }
 
 type shownMessage struct {
+	to      string // user ID, only of a private message
 	content string
 	embeds  []*discordgo.MessageEmbed
 	rows    []sentRow
@@ -234,8 +236,10 @@ type sentToDiscord struct {
 	Data          fakeReplyData
 	Components    *[]sentRow
 	Nonce         string
-	EnforceNonce  bool `json:"enforce_nonce"`
+	EnforceNonce  bool   `json:"enforce_nonce"`
+	Recipient     string `json:"recipient_id"`
 	file          []byte
+	rights        discordgo.PermissionOverwrite
 }
 
 func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, string) {
@@ -244,6 +248,9 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	body, file := splitFile(r, body)
 	_ = json.Unmarshal(body, &sent)
 	sent.file = file
+	if parts[len(parts)-2] == "permissions" {
+		_ = json.Unmarshal(body, &sent.rights)
+	}
 	if status, reply := checkPicture(slices.Concat(sent.Embeds, sent.Data.Embeds), file); status != 0 {
 		return status, reply
 	}
@@ -270,7 +277,7 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 			return http.StatusNoContent, ""
 		}
 		if kind := discordgo.InteractionResponseType(sent.Type); kind == discordgo.InteractionResponseUpdateMessage || kind == discordgo.InteractionResponseChannelMessageWithSource {
-			d.shown = append(d.shown, shownMessage{sent.Data.Content, sent.Data.Embeds, sent.Data.Components})
+			d.shown = append(d.shown, shownMessage{content: sent.Data.Content, embeds: sent.Data.Embeds, rows: sent.Data.Components})
 		}
 		d.firsts = append(d.firsts, discordgo.InteractionResponseType(sent.Type))
 		d.replies = append(d.replies, sent.Data.Content)
@@ -279,7 +286,7 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	case "webhooks":
 		reply := sent.Content
 		if sent.Components != nil {
-			d.shown = append(d.shown, shownMessage{sent.Content, sent.Embeds, *sent.Components})
+			d.shown = append(d.shown, shownMessage{content: sent.Content, embeds: sent.Embeds, rows: *sent.Components})
 		}
 		for _, card := range sent.Embeds {
 			reply += card.Title + "\n" + card.Description
@@ -305,7 +312,7 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	switch {
 	case path == "/users/@me/channels":
 		d.dms++
-		return http.StatusOK, `{"id":"dm"}`
+		return http.StatusOK, fmt.Sprintf(`{"id":"dm-%s"}`, sent.Recipient)
 	case parts[0] == "users":
 		return http.StatusOK, fmt.Sprintf(`{"id":%q}`, parts[1])
 	case path == "/guilds/g1":
@@ -318,8 +325,14 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 		return d.answerRoles(r.Method, parts[3:], body)
 	case path == "/guilds/g1/channels":
 		return d.answerGuildChannels(r.Method, body, sent)
-	case parts[0] == "channels" && parts[1] == "dm":
-		private := shownMessage{content: sent.Content, embeds: sent.Embeds}
+	case parts[0] == "channels" && strings.HasPrefix(parts[1], "dm-"):
+		if sent.EnforceNonce {
+			if d.nonces[sent.Nonce] {
+				return http.StatusOK, `{}`
+			}
+			d.nonces[sent.Nonce] = true
+		}
+		private := shownMessage{to: strings.TrimPrefix(parts[1], "dm-"), content: sent.Content, embeds: sent.Embeds}
 		if sent.Components != nil {
 			private.rows = *sent.Components
 		}
@@ -376,6 +389,11 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 			d.delete(id)
 		}
 		return http.StatusOK, asJSON(channel.Channel)
+	}
+	if rest[0] == "permissions" {
+		rights := sent.rights
+		channel.PermissionOverwrites = append(slices.DeleteFunc(channel.PermissionOverwrites, func(o *discordgo.PermissionOverwrite) bool { return o.ID == rest[1] }), &rights)
+		return http.StatusNoContent, ""
 	}
 	if len(rest) == 1 && r.Method == http.MethodGet {
 		var messages []map[string]any

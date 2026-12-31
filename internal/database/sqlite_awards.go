@@ -18,26 +18,21 @@ func payAward(ctx context.Context, tx *sql.Tx, guildID string, award *Award) (*A
 	result := &AwardResult{}
 	for _, member := range award.Members {
 		paid := MemberAward{ProofMember: member}
-		var inQuarter int
 		if err := tx.QueryRowContext(ctx, `
 			SELECT
 				EXISTS (SELECT 1 FROM participants WHERE guild_id = ?1 AND discord_user_id = ?2),
-				(SELECT COALESCE(SUM(amount), 0) FROM point_payouts
-					WHERE guild_id = ?1 AND discord_user_id = ?2 AND quarter = ?3 AND source IN (?4, ?5)),
 				(SELECT COALESCE(SUM(p.amount), 0) FROM point_payouts p
 					JOIN pb_submissions s ON s.id = CAST(p.once_key AS INTEGER)
-					WHERE p.guild_id = ?1 AND p.discord_user_id = ?2 AND p.quarter = ?3 AND p.source = ?4 AND s.category_slug = ?6)`,
-			guildID, member.DiscordUserID, award.Quarter, PointSourcePB, PointSourceSplit, award.CategorySlug,
-		).Scan(&paid.InServer, &inQuarter, &paid.PaidBefore); err != nil {
+					WHERE p.guild_id = ?1 AND p.discord_user_id = ?2 AND p.quarter = ?3 AND p.source = ?4 AND s.category_slug = ?5)`,
+			guildID, member.DiscordUserID, award.Quarter, PointSourcePB, award.CategorySlug,
+		).Scan(&paid.InServer, &paid.PaidBefore); err != nil {
 			return nil, fmt.Errorf("load earlier points of %s: %w", member.DiscordUserID, err)
 		}
 		if slices.Contains(award.Absent, member.DiscordUserID) {
 			paid.InServer = false
 		}
 		if paid.InServer {
-			owed := max(award.Points-paid.PaidBefore, 0)
-			paid.Points = min(owed, max(award.QuarterLimit-inQuarter, 0))
-			paid.Limited = paid.Points < owed
+			paid.Points = max(award.Points-paid.PaidBefore, 0)
 		}
 		if paid.Points > 0 {
 			rankChanged, err := payAndRank(ctx, tx, &PointPayout{

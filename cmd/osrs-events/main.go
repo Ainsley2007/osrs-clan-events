@@ -67,11 +67,7 @@ func run() error {
 		devClock = restoreDevClock(filepath.Dir(cfg.DatabasePath))
 	}
 
-	if cfg.PointsStart.IsZero() {
-		log.Println("POINTS_START is not set: no points are paid")
-	} else {
-		log.Printf("Points are paid from the week that starts on %s", cfg.PointsStart.Format("Monday 2 January 2006"))
-	}
+	log.Println(pointsStartText(cfg.PointsStart))
 
 	// ─── Database ─────────────────────────────────────────────────
 	db, err := database.NewSQLiteStore(cfg.DatabasePath)
@@ -153,4 +149,11 @@ func newProofStore(cfg *config.Config) (proofstorage.Store, error) {
 		return proofstorage.OriginalLinks{}, nil
 	}
 	return proofstorage.NewR2Store(cfg.R2)
+}
+
+func pointsStartText(start time.Time) string {
+	if start.IsZero() {
+		return "POINTS_START is not set: the boss and the skill pay no points"
+	}
+	return "The boss and the skill pay points from the week that starts on " + start.Format("Monday 2 January 2006")
 }

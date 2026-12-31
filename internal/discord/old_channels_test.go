@@ -20,7 +20,7 @@ import (
 
 var (
 	oldTree = []string{"logs", "BOTW", "BOTW/botw-weekly", "BOTW/botw-overall", "SOTW", "SOTW/sotw-weekly", "SOTW/sotw-overall", "PB", "PB/pb-leaderboard", "PB/pb-proofs"}
-	newTree = []string{"logs", "Clan Events", "Clan Events/weekly-boss-and-skill", "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard"}
+	newTree = []string{"logs", "Clan Events", "Clan Events/weekly-boss-and-skill", "Clan Events/submissions", "Clan Events/pb-leaderboard"}
 )
 
 // runUpgrade runs test on a server as the version before the Clan Events
@@ -166,7 +166,7 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 			t.Errorf("messages in #pb-leaderboard (-before +after):\n%s", diff)
 		}
 		if got := d.messages(t, proofsName); len(got) != 1 || got[0].reactions != 2 {
-			t.Errorf("#pb-and-split-proofs = %+v, want the waiting proof with its reactions", got)
+			t.Errorf("#submissions = %+v, want the waiting proof with its reactions", got)
 		}
 		if pending, err := b.store.PendingPBSubmissionByProofMessageID(t.Context(), "g1", proofs.messages[0].id); err != nil || pending == nil {
 			t.Errorf("the waiting proof is gone: %v, %v", pending, err)
@@ -482,7 +482,7 @@ func TestAChannelNameCanWait(t *testing.T) {
 		if took := time.Since(start); took > time.Minute {
 			t.Errorf("the setup took %v, want it not to wait for the rename", took)
 		}
-		b.wantTree(t, append(slices.DeleteFunc(slices.Clone(newTree), func(s string) bool { return s == "Clan Events/pb-and-split-proofs" }), "Clan Events/pb-proofs")...)
+		b.wantTree(t, append(slices.DeleteFunc(slices.Clone(newTree), func(s string) bool { return s == "Clan Events/submissions" }), "Clan Events/pb-proofs")...)
 
 		b.discord.intercept = nil
 		b.start(t)
@@ -515,8 +515,9 @@ func (b *devBot) openWithNames(t *testing.T, events, proofs string) {
 
 func TestChannelsGetTheirNewNames(t *testing.T) {
 	for _, tt := range []struct{ name, events, proofs, wantEvents, wantProofs string }{
-		{"of the version before", "events", "submissions", eventsName, proofsName},
-		{"of the clan bot", "events", "pb-proofs", eventsName, proofsName},
+		{"of the version before", "weekly-boss-and-skill", "pb-and-split-proofs", "weekly-boss-and-skill", "submissions"},
+		{"of an older version", "events", "submissions", eventsName, proofsName},
+		{"of the clan bot", "events", "pb-proofs", "weekly-boss-and-skill", "submissions"},
 		{"chosen by an admin", "weekly", "proof-pics", "weekly", "proof-pics"},
 		{"the old name of the other channel", "submissions", "events", "submissions", "events"},
 	} {
@@ -538,7 +539,7 @@ func TestChannelsGetTheirNewNames(t *testing.T) {
 				}
 				for _, id := range []string{before.EventsChannelID, before.PBProofsChannelID} {
 					channel := b.discord.channel(id)
-					if channel.messages[0].content != "old message" || len(channel.PermissionOverwrites) != 1 {
+					if channel.messages[0].content != "old message" || !cmp.Equal(channel.PermissionOverwrites[0], &discordgo.PermissionOverwrite{ID: "admins", Allow: 1}) {
 						t.Errorf("#%s lost its message or its rights", channel.Name)
 					}
 				}
@@ -549,7 +550,7 @@ func TestChannelsGetTheirNewNames(t *testing.T) {
 
 func TestRefusedNamesHoldUpNothing(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.openWithNames(t, "events", "submissions")
+		b.openWithNames(t, "events", "pb-and-split-proofs")
 		b.discord.setFail(func(method, path, _ string) (int, string) {
 			if method == http.MethodPatch && strings.HasPrefix(path, "/channels/") && !strings.Contains(path, "/messages") {
 				return http.StatusForbidden, missingPermissions
@@ -559,7 +560,7 @@ func TestRefusedNamesHoldUpNothing(t *testing.T) {
 		b.start(t)
 		b.mustInitialize(t)
 		b.command("owner", "start")
-		b.wantTree(t, "logs", "Clan Events", "Clan Events/events", "Clan Events/submissions", "Clan Events/pb-leaderboard")
+		b.wantTree(t, "logs", "Clan Events", "Clan Events/events", "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard")
 		if n := len(b.discord.messages(t, "events")); n != 2 {
 			t.Errorf("%d messages in #events, want the weekly post after the old message", n)
 		}

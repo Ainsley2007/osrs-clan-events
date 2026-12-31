@@ -13,7 +13,7 @@ import (
 // awardOf pays 3,000 points to each of the members of a submission.
 func awardOf(source PointSource, submissionID int64, category string, members ...ProofMember) *Award {
 	return &Award{Source: source, SubmissionID: submissionID, CategorySlug: category, Points: 3000, Members: members,
-		PaidAt: time.Now().UTC(), Quarter: "2027-Q1", QuarterLimit: 25_000, RankOf: func(points int) int { return 1 + points/3000 }}
+		PaidAt: time.Now().UTC(), Quarter: "2027-Q1", RankOf: func(points int) int { return 1 + points/3000 }}
 }
 
 func newAwardStore(t *testing.T) *SQLiteStore {

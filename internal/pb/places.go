@@ -46,12 +46,14 @@ func RankBoard(records []*database.PBRecord) []PlacedRecord {
 	return rows
 }
 
-// placeOf returns the place of a member on the board, or 0 without one.
-func placeOf(records []*database.PBRecord, discordUserID string) int {
-	for _, row := range RankBoard(records) {
-		if row.Record.DiscordUserID == discordUserID {
-			return row.Place
+// placeOf returns the place of a time among the PBs of a category, counted as on
+// the board but also below it.
+func placeOf(records []*database.PBRecord, timeCentiseconds int64) int {
+	faster := make(map[int64]bool)
+	for _, record := range records {
+		if record.TimeCentiseconds < timeCentiseconds {
+			faster[record.TimeCentiseconds] = true
 		}
 	}
-	return 0
+	return len(faster) + 1
 }

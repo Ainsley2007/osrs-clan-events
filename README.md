@@ -25,10 +25,10 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
   | Skill of the Week: reach the minimum | 2,000 |
   | Skill of the Week: weekly top 3, on top of that | 1,500 / 1,000 / 500 |
   | PB in the clan top 3, per team member | 3,000 / 2,000 / 1,000 |
-  | Drop split by total value, for the member who sends it in: from 1M / 10M / 50M / 200M / 1B | 500 / 1,000 / 2,000 / 3,500 / 5,000 |
+  | Drop split by total value, for the member who sends it in: from 10M / 50M / 200M / 1B | 1,000 / 2,000 / 3,500 / 5,000 |
   | Top 3 of the quarter, at the end of the quarter | 30,000 / 20,000 / 10,000 |
 
-- **PBs and drop splits** pay when an admin approves them. A PB pays everyone on the team, a drop split only the member who sent it in: the others already got money from the split. Whoever is not in the server at that moment gets nothing. The approval decides the quarter. Together they pay a member at most 25,000 points per quarter. A PB category pays a member once per quarter; a better place later in that quarter pays the difference. A PB that was sent in before the points started pays nothing. The bot never takes these points back; use `/addpoints` for that.
+- **PBs and drop splits** pay when an admin approves them, also before `POINTS_START` or without it. A PB pays everyone on the team, a drop split only the member who sent it in: the others already got money from the split. Whoever is not in the server at that moment gets nothing. The approval decides the quarter. A PB category pays a member once per quarter; a better place later in that quarter pays the difference. It does not matter when it was sent in. The bot never takes these points back; use `/addpoints` for that.
 
 - **Quarters** start on the first Sunday of January, April, July and October. The leaderboard of the quarter starts at zero; the total of a member keeps counting. The quarter bonus is for members who reached a minimum in at least 4 weeks of that quarter. A week counts for the quarter in which it starts.
 
@@ -64,17 +64,18 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - Players submit proofs with `/submit-pb` (screenshot + declared time).
 - Only **improving** submissions are accepted (faster than the player's current record, or no record yet).
-- Submissions land in the **proof queue** (`#pb-and-split-proofs` channel) for moderator review.
+- Submissions land in the **proof queue** (`#submissions` channel) for moderator review.
 - Admins approve with ✅ or reject with ❌ on the proof post, also their own. The post of an approved proof turns green and keeps its picture, with the names and the points; a rejected one is removed. The log channel gets a message about every decision, and about a ✅ or ❌ that did not count. If a post still shows ✅ and ❌ after a click, take your reaction off and put it on again, or click the other one. The bot then finishes the decision that was made, whichever of the two you click, and never pays twice.
+- After a ✅ or ❌ everyone on the team who is in the server gets a **private message** with the place and their points, or that it is not approved. For a drop split that is the sender. It comes once, right after the decision. Someone who takes no private messages gets none, and nobody else notices. The bot does not send it later if it stops at that moment.
 - Approved proofs are stored in **Cloudflare R2** with a durable public URL on the leaderboard. The screenshot of an older PB stays when the player gets a faster one, because its post still shows it. Only the screenshot of a rejected proof is deleted.
-- Optional **teammates** (up to 4) can be tagged on group PBs. The bot warns the sender and the admins about a PB for a team without teammates, because then only the sender gets points.
+- Optional **teammates** (up to 4, no bots) can be tagged on group PBs. The bot warns the sender and the admins about a PB for a team without teammates, because then only the sender gets points.
 - Leaderboards are grouped by activity (e.g. minigames, raids) with quick-link navigation at the bottom of the channel.
 
 ### Drop splits
 
-- Members send in a drop that they shared with clan members with `/submit-split` (total value + screenshot that shows the drop and who they shared it with). Only the sender gets the points. It works from the start of the points.
-- The value can be written as `45m`, `1.2b` or `45,000,000`. The bot refuses a value that can mean two things. There is no price lookup: the admin checks the value on the screenshot.
-- A split waits in `#pb-and-split-proofs` and is approved or rejected like a PB. The screenshot of a rejected split is deleted.
+- Members send in a drop that they shared with clan members with `/submit-split` (total value + screenshot that shows the drop and who they shared it with). Only the sender gets the points.
+- The value can be written as `45m`, `1.2b` or `45,000,000`. The bot refuses a value that can mean two things. A split starts at 10M. There is no price lookup: the admin checks the value on the screenshot.
+- A split waits in `#submissions` and is approved or rejected like a PB, and the sender hears the result in a private message. The screenshot of a rejected split is deleted.
 
 ### Automation
 
@@ -93,15 +94,17 @@ When the bot joins a server it **auto-creates** its category, channels, and lead
 
 ## Discord channels
 
-The bot creates and maintains one category, **Clan Events**, with these channels. Members can read them but not type.
+The bot creates and maintains one category, **Clan Events**, with these channels. Members can read them but not type or start threads.
 
 | Channel | Purpose |
 |---------|---------|
 | `#weekly-boss-and-skill` | The weekly post, and the two polls from Friday to Sunday |
-| `#pb-and-split-proofs` | Proof queue: PBs and drop splits that wait for review, and the approved ones, with their pictures |
+| `#submissions` | Proof queue: PBs and drop splits that wait for review, and the approved ones, with their pictures |
 | `#pb-leaderboard` | PB category boards and quick links |
 
 The channel for admin messages is the one that admins choose with `/setup-logging-channel`. The bot never moves, renames or deletes it.
+
+**Threads:** at its start and after a week change the bot denies @everyone Create Public Threads, Create Private Threads and Send Messages in Threads in these channels. A right that an admin allowed or denied there stays, and so do all other rights. Discord refuses this if the bot does not have those rights itself; then there is only a line in the program log, and an admin can deny them by hand. The bot leaves the channel for admin messages alone, also if it is one of the three.
 
 A channel or message that was deleted by hand is made again. If Discord gives another error, the bot leaves it and tries again later.
 
@@ -109,9 +112,9 @@ The bot needs these permissions: Manage Channels, Add Reactions, View Channels, 
 
 It also needs **Server Members Intent**, a switch in the [developer portal](https://discord.com/developers/applications) on the page **Bot** of the application. Without it the bot can't see who is in the server: it still works, but only people who used the bot, were tagged on a PB or got points have a rank role, and whoever leaves the server stays on the lists. The log channel says so.
 
-**Updating from a version with BOTW and SOTW channels:** `#pb-leaderboard` moves into the new category, and `pb-proofs` moves too and becomes `#pb-and-split-proofs`; both keep their messages. Once the new channels and the weekly post are there, the bot deletes `botw-weekly`, `botw-overall`, `sotw-weekly` and `sotw-overall`, and then the old categories if they are empty. A channel with a poll that is still needed stays until the new week starts.
+**Updating from a version with BOTW and SOTW channels:** `#pb-leaderboard` moves into the new category, and `pb-proofs` moves too and becomes `#submissions`; both keep their messages. Once the new channels and the weekly post are there, the bot deletes `botw-weekly`, `botw-overall`, `sotw-weekly` and `sotw-overall`, and then the old categories if they are empty. A channel with a poll that is still needed stays until the new week starts.
 
-**Updating from a version with `#events` and `#submissions`:** the bot renames them to `#weekly-boss-and-skill` and `#pb-and-split-proofs`. Their messages, order and rights stay. A channel that an admin gave another name keeps it.
+**Updating from a version with `#events` or `#pb-and-split-proofs`:** the bot renames them to `#weekly-boss-and-skill` and `#submissions` at its next start. Their messages, order and rights stay. A channel that an admin gave another name keeps it.
 
 ## Commands
 
@@ -137,7 +140,7 @@ Admins can also use `/accounts` `user` to see and change the accounts of another
 
 In [dev mode](#configuration) there are two more admin commands: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC, and `/dev-players` `action` adds or removes 12 test players. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
 
-The review of PBs and drop splits uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `#pb-and-split-proofs` and only by server administrators.
+The review of PBs and drop splits uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `#submissions` and only by server administrators.
 
 ## Configuration
 
@@ -154,7 +157,7 @@ Environment variables (typically via `.env` on the host — see [DEPLOY.md](DEPL
 | `R2_BUCKET` | No | Bucket name (default: `pb-challenge`) |
 | `DATABASE_PATH` | No | SQLite path (default: `osrs_events.db`) |
 | `LOG_FILE` | No | Rotating log file path (default: `logs/app.log`) |
-| `POINTS_START` | No | The first week that pays points, as the date of its Sunday, such as `2027-02-07`. Not set: no points are paid. Another day than a Sunday stops the bot at startup |
+| `POINTS_START` | No | The first week in which the boss and the skill pay points, as the date of its Sunday, such as `2027-02-07`. Not set: the boss and the skill pay no points. PBs and drop splits always pay. Another day than a Sunday stops the bot at startup |
 | `DEV_MODE` | No | `true` runs the bot as the dev bot: it adds `/dev-jump` and `/dev-players`, needs no `R2_*` settings and ignores them, and proofs keep their Discord link |
 
 Verify R2 connectivity: `go run cmd/r2-check/main.go`

@@ -70,11 +70,11 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 		return
 	}
 	log.Printf("[Guild %s] PB submission %d queued: %s %s by %s (%s)", i.GuildID, submission.ID, category.Slug, derefString(submission.TimeText), submission.DisplayName, submission.DiscordUserID)
-	text := joinParts("**"+category.DisplayName+"**", derefString(submission.TimeText), pbNames(submission))
+	text := pbLine(submission, category)
 	if pb.MissesTeammates(submission, category) {
 		text += "\n⚠️ No teammates tagged, so only you get points. Forgot them? Send it in again"
 	}
-	editDeferredCard(s, i.Interaction, sentInCard("Your PB waits for an admin", text))
+	editDeferredCard(s, i.Interaction, sentInCard("Your PB awaits admin approval", text))
 }
 
 func (b *Bot) submitPB(i *discordgo.InteractionCreate) (*database.PBSubmission, *database.PBCategory, error) {
@@ -157,6 +157,8 @@ func pbCategoryAutocompleteQuery(options []*discordgo.ApplicationCommandInteract
 	return ""
 }
 
+// pbCategoryAutocompleteChoices finds the names with the text in them: first those
+// that start with it.
 func pbCategoryAutocompleteChoices(categories []*database.PBCategory, query string) []*discordgo.ApplicationCommandOptionChoice {
 	query = strings.ToLower(strings.TrimSpace(query))
 
@@ -165,14 +167,22 @@ func pbCategoryAutocompleteChoices(categories []*database.PBCategory, query stri
 		if category == nil || !category.IsActive {
 			continue
 		}
-		if query != "" && !strings.HasPrefix(strings.ToLower(category.DisplayName), query) {
+		if !strings.Contains(strings.ToLower(category.DisplayName), query) {
 			continue
 		}
 		matches = append(matches, category)
 	}
 
 	slices.SortFunc(matches, func(a, b *database.PBCategory) int {
-		return strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName))
+		nameA, nameB := strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)
+		startsA, startsB := strings.HasPrefix(nameA, query), strings.HasPrefix(nameB, query)
+		if startsA != startsB {
+			if startsA {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(nameA, nameB)
 	})
 
 	choices := make([]*discordgo.ApplicationCommandOptionChoice, 0, min(len(matches), maxPBCategoryAutocompleteChoices))

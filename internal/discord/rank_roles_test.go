@@ -713,7 +713,7 @@ func TestRateLimitsAreWaitedFor(t *testing.T) {
 		limited := map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset-After": "20"}
 		requests := 0
 		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
-			if r.Method != http.MethodPut {
+			if r.Method != http.MethodPut || !strings.Contains(r.URL.Path, "/roles/") {
 				return nil, nil
 			}
 			if requests++; requests%5 == 0 {
@@ -735,7 +735,7 @@ func TestRemovedMembersStayRemoved(t *testing.T) {
 		b.players("owner", "add")
 		b.discord.mu.Lock()
 		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
-			if r.Method == http.MethodPut { // while the bot gives a role
+			if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/roles/") { // while the bot gives a role
 				b.discord.intercept = nil
 				if _, err := b.devPlayers.Remove(t.Context(), "g1"); err != nil {
 					t.Errorf("Remove: %v", err)
