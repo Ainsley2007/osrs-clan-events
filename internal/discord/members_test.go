@@ -16,12 +16,20 @@ import (
 	"osrs-events/internal/osrs"
 )
 
-func (b *devBot) exec(t *testing.T, query string, args ...any) {
+// openDB opens a second connection to the database of the bot. It waits while the
+// bot writes.
+func (b *devBot) openDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(b.clock), "dev.db"))
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(filepath.Dir(b.clock), "dev.db"))+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func (b *devBot) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	db := b.openDB(t)
 	defer db.Close()
 	if _, err := db.Exec(query, args...); err != nil {
 		t.Fatalf("%s: %v", query, err)

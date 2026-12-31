@@ -2,9 +2,7 @@ package discord
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -234,10 +232,7 @@ func wantPoints(t *testing.T, b *devBot, quarter string, want map[string]int) {
 // wantNoTestPlayers looks for test players in every table and on every board.
 func wantNoTestPlayers(t *testing.T, b *devBot) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(b.clock), "dev.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := b.openDB(t)
 	defer db.Close()
 	names := func(query string) []string {
 		t.Helper()

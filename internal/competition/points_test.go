@@ -40,7 +40,7 @@ func runPoints(t *testing.T, start time.Time, test func(p *pointsTest)) {
 			t.Fatalf("NewSQLiteStore: %v", err)
 		}
 		defer store.Close()
-		db, err := sql.Open("sqlite", path)
+		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)") // waits while the store writes
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}

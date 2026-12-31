@@ -2,11 +2,9 @@ package discord
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -123,10 +121,7 @@ func TestSplitOfAMemberWhoLeft(t *testing.T) {
 // and paid them too.
 func TestSplitsThatWereSentInWithTags(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(b.clock), "dev.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		db := b.openDB(t)
 		defer db.Close()
 		exec := func(query string, args ...any) {
 			t.Helper()
