@@ -325,8 +325,8 @@ func TestQuarterStarts(t *testing.T) {
 			if next := QuarterOf(q.End()); next == q || next.Start() != q.End() {
 				t.Errorf("after %s comes %s", q, next)
 			}
-			if parsed, err := parseQuarter(q.String()); err != nil || parsed != q {
-				t.Errorf("parseQuarter(%q) = %v, %v", q, parsed, err)
+			if parsed, err := ParseQuarter(q.String()); err != nil || parsed != q {
+				t.Errorf("ParseQuarter(%q) = %v, %v", q, parsed, err)
 			}
 		}
 	}
@@ -334,8 +334,8 @@ func TestQuarterStarts(t *testing.T) {
 		t.Errorf("quarter lengths = %v, want %v", lengths, want)
 	}
 	for _, bad := range []string{"", "2027", "2027-Q0", "2027-Q5", "2027-Q1x"} {
-		if _, err := parseQuarter(bad); err == nil {
-			t.Errorf("parseQuarter(%q) succeeded", bad)
+		if _, err := ParseQuarter(bad); err == nil {
+			t.Errorf("ParseQuarter(%q) succeeded", bad)
 		}
 	}
 }
@@ -405,7 +405,7 @@ func TestQuarterBonus(t *testing.T) {
 			p.Errorf("QuarterStandings() = %v, %v, want an empty second quarter", standings, err)
 		}
 		winners, err := p.points.QuarterWinners(p.Context(), "g1", Quarter{2027, 1})
-		if want := []QuarterStanding{{"e", 30000, 1}, {"c", 20000, 2}, {"d", 20000, 2}}; err != nil || !cmp.Equal(winners, want) {
+		if want := []QuarterWinner{{"e", 3*7000 + 2000 + 3500, 30000, 1}, {"c", 3*7000 + 2000 + 500, 20000, 2}, {"d", 3*7000 + 2000 + 500, 20000, 2}}; err != nil || !cmp.Equal(winners, want) {
 			p.Errorf("QuarterWinners() = %v, %v, want %v", winners, err, want)
 		}
 		p.wantTotals(map[string]int{"e": 3*7000 + 2000 + 3500 + 30000})

@@ -39,6 +39,8 @@ type eventBoardStore interface {
 	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
 	WeeklyPosts(ctx context.Context, guildID string) ([]*database.WeeklyPost, error)
 	SaveWeeklyPost(ctx context.Context, post *database.WeeklyPost) error
+	WinnersPosts(ctx context.Context, guildID string) (due, messageIDs []string, err error)
+	SaveWinnersPost(ctx context.Context, guildID, quarter, messageID string) error
 }
 
 func newEventBoard(store eventBoardStore, points *competition.PointsService, api api, problems *problemLog) *eventBoard {
@@ -116,6 +118,12 @@ func (b *eventBoard) refresh(ctx context.Context, guild *database.Guild) (posted
 		}
 		if err := b.finishPost(ctx, post, week); err != nil {
 			errs = append(errs, err)
+		}
+	}
+	if err := b.postWinners(ctx, guild); err != nil {
+		errs = append(errs, err)
+		if !isRefused(err) {
+			return false, errors.Join(errs...) // the post of the new week comes after it
 		}
 	}
 	for _, week := range sortedWeeks(weeks) {

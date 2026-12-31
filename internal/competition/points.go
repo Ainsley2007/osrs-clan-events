@@ -53,7 +53,7 @@ type PointsStore interface {
 	SettleQuarter(ctx context.Context, guildID, quarter string, bonuses []*database.PointPayout, settledAt time.Time) (bool, error)
 	UnsettledQuarters(ctx context.Context) ([]database.GuildQuarter, error)
 	QuarterScores(ctx context.Context, guildID, quarter string) ([]database.QuarterScore, error)
-	QuarterBonuses(ctx context.Context, guildID, quarter string) ([]database.QuarterScore, error)
+	QuarterBonuses(ctx context.Context, guildID, quarter string) ([]database.QuarterBonus, error)
 	PaidMembers(ctx context.Context, guildID string, source database.PointSource, onceKey string) (int, error)
 }
 
@@ -287,6 +287,16 @@ func (s *PointsService) PaidWeek(ctx context.Context, event *database.Event) (We
 // SettleQuarters pays the bonuses of every quarter that is over and has no
 // running events left. It returns the guilds with a newly settled quarter.
 func (s *PointsService) SettleQuarters(ctx context.Context) ([]string, error) {
+	return s.settleQuarters(ctx, func(string) bool { return true })
+}
+
+// SettleQuartersOf is like SettleQuarters for one guild.
+func (s *PointsService) SettleQuartersOf(ctx context.Context, guildID string) error {
+	_, err := s.settleQuarters(ctx, func(id string) bool { return id == guildID })
+	return err
+}
+
+func (s *PointsService) settleQuarters(ctx context.Context, isWanted func(guildID string) bool) ([]string, error) {
 	unsettled, err := s.store.UnsettledQuarters(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load unsettled quarters: %w", err)
@@ -294,6 +304,9 @@ func (s *PointsService) SettleQuarters(ctx context.Context) ([]string, error) {
 	var guildIDs []string
 	var errs []error
 	for _, q := range unsettled {
+		if !isWanted(q.GuildID) {
+			continue
+		}
 		settled, err := s.settleQuarter(ctx, q.GuildID, q.Quarter)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("guild %s, %s: %w", q.GuildID, q.Quarter, err))
@@ -306,7 +319,7 @@ func (s *PointsService) SettleQuarters(ctx context.Context) ([]string, error) {
 }
 
 func (s *PointsService) settleQuarter(ctx context.Context, guildID, name string) (bool, error) {
-	quarter, err := parseQuarter(name)
+	quarter, err := ParseQuarter(name)
 	if err != nil {
 		return false, err
 	}
@@ -439,14 +452,29 @@ func (s *PointsService) MemberWeeks(ctx context.Context, guildID, discordUserID 
 	return weeks, nil
 }
 
-// QuarterWinners returns the members who got a bonus for a quarter; nobody as
-// long as the bonuses are not paid. Their points are the bonus.
-func (s *PointsService) QuarterWinners(ctx context.Context, guildID string, quarter Quarter) ([]QuarterStanding, error) {
+// QuarterWinner is a member who got a bonus for a quarter.
+type QuarterWinner struct {
+	DiscordUserID string
+	Points        int // without the bonus
+	Bonus         int
+	Place         int
+}
+
+// QuarterWinners returns the members who got a bonus for a quarter, the first
+// place first; nobody as long as the bonuses are not paid.
+func (s *PointsService) QuarterWinners(ctx context.Context, guildID string, quarter Quarter) ([]QuarterWinner, error) {
 	bonuses, err := s.store.QuarterBonuses(ctx, guildID, quarter.String())
 	if err != nil {
 		return nil, fmt.Errorf("load bonuses: %w", err)
 	}
-	return rankQuarter(bonuses), nil
+	winners := make([]QuarterWinner, len(bonuses))
+	for i, b := range bonuses {
+		winners[i] = QuarterWinner{b.DiscordUserID, b.Points, b.Bonus, i + 1}
+		if i > 0 && b.Bonus == bonuses[i-1].Bonus {
+			winners[i].Place = winners[i-1].Place
+		}
+	}
+	return winners, nil
 }
 
 // rankQuarter gives places to scores, which are sorted from high to low.

@@ -299,6 +299,7 @@ CREATE TABLE settled_quarters (
 guild_id TEXT NOT NULL,
 quarter TEXT NOT NULL,
 settled_at DATETIME NOT NULL,
+winners_post TEXT NOT NULL DEFAULT '',
 PRIMARY KEY (guild_id, quarter)
 )
 
@@ -426,7 +427,7 @@ id | guild_id | discord_user_id | source | amount | quarter | once_key | reason 
 guild_id | rank | role_id | name | picture_id | color
 
 -- rows settled_quarters
-guild_id | quarter | settled_at
+guild_id | quarter | settled_at | winners_post
 
 -- rows snapshots
 id | event_id | account_id | start_value | current_value

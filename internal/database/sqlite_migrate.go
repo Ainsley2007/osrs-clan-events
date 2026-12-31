@@ -145,6 +145,17 @@ func (s *SQLiteStore) migrateGuildChannels() error {
 	return nil
 }
 
+// migrateWinnersPost adds settled_quarters.winners_post. The quarters that were
+// settled before it get no post.
+func (s *SQLiteStore) migrateWinnersPost() error {
+	has, err := s.hasTableColumn("settled_quarters", "winners_post")
+	if err != nil || has {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE settled_quarters ADD COLUMN winners_post TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
 // migrateRemovedPolls adds metric_polls.message_removed. Polls that were
 // resolved before that go away together with the old BOTW channel.
 func (s *SQLiteStore) migrateRemovedPolls() error {

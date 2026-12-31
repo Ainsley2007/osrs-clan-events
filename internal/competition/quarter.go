@@ -25,8 +25,8 @@ func QuarterOf(t time.Time) Quarter {
 	return Quarter{q.Year, q.Number - 1}
 }
 
-// parseQuarter reads what String writes.
-func parseQuarter(s string) (Quarter, error) {
+// ParseQuarter reads what String writes.
+func ParseQuarter(s string) (Quarter, error) {
 	var q Quarter
 	if _, err := fmt.Sscanf(s, "%d-Q%d", &q.Year, &q.Number); err != nil || q.String() != s || q.Number < 1 || q.Number > 4 {
 		return Quarter{}, fmt.Errorf("invalid quarter %q", s)

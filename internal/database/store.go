@@ -383,6 +383,13 @@ type MemberRank struct {
 	PostAfter     string // the ID of the post is higher than this
 }
 
+// QuarterBonus is what a member of the top 3 of a quarter got.
+type QuarterBonus struct {
+	DiscordUserID string
+	Bonus         int
+	Points        int // of the quarter, without the bonus
+}
+
 // GuildQuarter is a quarter in a guild.
 type GuildQuarter struct {
 	GuildID string

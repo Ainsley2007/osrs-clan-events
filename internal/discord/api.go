@@ -240,7 +240,12 @@ func (a api) deleteChannel(ctx context.Context, channelID string) error {
 
 // send posts a message that pings nobody.
 func (a api) send(ctx context.Context, channelID string, message *discordgo.MessageSend) (*discordgo.Message, error) {
-	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+	return a.sendTo(ctx, channelID, message, nil)
+}
+
+// sendTo posts a message that pings only the given users, if it tags them.
+func (a api) sendTo(ctx context.Context, channelID string, message *discordgo.MessageSend, userIDs []string) (*discordgo.Message, error) {
+	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}, Users: userIDs}
 	var sent discordgo.Message
 	endpoint := discordgo.EndpointChannelMessages(channelID)
 	return &sent, a.call(ctx, http.MethodPost, endpoint, endpoint, message, &sent)

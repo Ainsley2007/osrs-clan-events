@@ -32,6 +32,8 @@ func (b *devBot) linesIn(t *testing.T, channel string) []string {
 			line = "poll: " + message.poll.question
 		case message.resultOf != "":
 			line = "result message"
+		case message.container != "":
+			line, _, _ = strings.Cut(message.container, "\n")
 		case line == "" && len(message.embeds) == 1:
 			line = message.embeds[0].Title
 		}

@@ -217,6 +217,7 @@ func (s *SQLiteStore) init() error {
 			guild_id TEXT NOT NULL,
 			quarter TEXT NOT NULL,
 			settled_at DATETIME NOT NULL,
+			winners_post TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (guild_id, quarter)
 		);`,
 		`CREATE TABLE IF NOT EXISTS weekly_posts (
@@ -307,6 +308,9 @@ func (s *SQLiteStore) init() error {
 	}
 	if err := s.migrateGuildChannels(); err != nil {
 		return fmt.Errorf("migrate events channels: %w", err)
+	}
+	if err := s.migrateWinnersPost(); err != nil {
+		return fmt.Errorf("migrate winners post: %w", err)
 	}
 	if err := s.migrateRemovedPolls(); err != nil {
 		return fmt.Errorf("migrate removed polls: %w", err)

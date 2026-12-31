@@ -135,3 +135,39 @@ func TestCreateEventsWithSnapshotsSavesAllOrNone(t *testing.T) {
 		t.Errorf("%d events and %d snapshots, want 2 of each", events, snapshots)
 	}
 }
+
+// Quarters that were settled by the version before get no post about their winners.
+func TestWinnersPostsOnAnExistingDatabase(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "existing.db")
+	store, err := NewSQLiteStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`ALTER TABLE settled_quarters DROP COLUMN winners_post;
+		INSERT INTO settled_quarters (guild_id, quarter, settled_at) VALUES ('g1', '2026-Q4', '2027-01-03')`); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	if store, err = NewSQLiteStore(path); err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	defer store.Close()
+	bonus := &PointPayout{GuildID: "g1", DiscordUserID: "u1", Source: PointSourceQuarterTop3, Amount: 5, Quarter: "2027-Q1", OnceKey: "2027-Q1", PaidAt: time.Now()}
+	if _, err := store.SettleQuarter(ctx, "g1", "2027-Q1", []*PointPayout{bonus}, time.Now()); err != nil {
+		t.Fatalf("SettleQuarter: %v", err)
+	}
+	// The version before does not know the column.
+	if _, err := store.db.Exec(`INSERT INTO settled_quarters (guild_id, quarter, settled_at) VALUES ('g1', '2027-Q2', '2027-07-04')`); err != nil {
+		t.Fatal(err)
+	}
+	if due, posted, err := store.WinnersPosts(ctx, "g1"); err != nil || len(due) != 1 || due[0] != "2027-Q1" || len(posted) != 0 {
+		t.Errorf("WinnersPosts() = %v, %v, %v, want only 2027-Q1 due", due, posted, err)
+	}
+	if err := store.SaveWinnersPost(ctx, "g1", "2027-Q1", "m1"); err != nil {
+		t.Fatalf("SaveWinnersPost: %v", err)
+	}
+	if due, posted, err := store.WinnersPosts(ctx, "g1"); err != nil || len(due) != 0 || len(posted) != 1 || posted[0] != "m1" {
+		t.Errorf("WinnersPosts() = %v, %v, %v, want the message m1", due, posted, err)
+	}
+}

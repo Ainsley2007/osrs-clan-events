@@ -84,6 +84,9 @@ type fakeMessage struct {
 	buttons    []string
 	nonce      string
 	file       []byte
+	container  string // its text
+	color      int    // of the container
+	notified   []string // user IDs that get a notification
 }
 
 type fakePoll struct {
@@ -210,7 +213,11 @@ func fakeReply(r *http.Request, status int, body string, header map[string]strin
 }
 
 type sentRow struct {
-	Components []struct {
+	Type        discordgo.ComponentType
+	AccentColor int `json:"accent_color"`
+	Components  []struct {
+		Type        discordgo.ComponentType
+		Content     string
 		CustomID    string `json:"custom_id"`
 		Label       string
 		Style       discordgo.ButtonStyle
@@ -236,6 +243,8 @@ type sentToDiscord struct {
 	Embeds        []*discordgo.MessageEmbed
 	Data          fakeReplyData
 	Components    *[]sentRow
+	Mentions      discordgo.MessageAllowedMentions `json:"allowed_mentions"`
+	Flags         discordgo.MessageFlags
 	Nonce         string
 	EnforceNonce  bool   `json:"enforce_nonce"`
 	Recipient     string `json:"recipient_id"`
@@ -414,7 +423,21 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 			return http.StatusOK, asJSON(channel.messages[i].json())
 		}
 		message := &fakeMessage{id: d.newID(), author: "bot", content: sent.Content, embeds: sent.Embeds, nonce: sent.Nonce, file: sent.file}
-		message.setButtons(sent.Components)
+		if sent.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
+			if sent.Content != "" || len(sent.Embeds) > 0 {
+				return http.StatusBadRequest, `{"message":"no content or embeds with components V2","code":50035}`
+			}
+			container := (*sent.Components)[0]
+			message.container, message.color = container.Components[0].Content, container.AccentColor
+			for _, id := range sent.Mentions.Users {
+				if strings.Contains(message.container, "<@"+id+">") {
+					message.notified = append(message.notified, id)
+				}
+			}
+			name, _, _ = strings.Cut(message.container, "\n")
+		} else {
+			message.setButtons(sent.Components)
+		}
 		if sent.Poll != nil {
 			message.poll = &fakePoll{channelID: id, question: sent.Poll.Question.Text, endsAt: time.Now().Add(time.Duration(sent.Poll.Duration) * time.Hour)}
 			for _, answer := range sent.Poll.Answers {
@@ -515,6 +538,9 @@ func (m *fakeMessage) json() map[string]any {
 	if m.button != "" {
 		out["components"] = []any{map[string]any{"type": 1, "components": []any{map[string]any{"type": 2, "style": 3, "label": m.label, "custom_id": m.button}}}}
 	}
+	if m.container != "" {
+		out["components"] = []any{map[string]any{"type": 17, "accent_color": m.color, "components": []any{map[string]any{"type": 10, "content": m.container}}}}
+	}
 	var reactions []*discordgo.MessageReactions
 	for _, emoji := range []string{"✅", "❌"}[:min(m.reactions, 2)] {
 		reactions = append(reactions, &discordgo.MessageReactions{Count: 1, Me: true, Emoji: &discordgo.Emoji{Name: emoji}})
@@ -566,11 +592,11 @@ func (d *fakeDiscord) messages(t *testing.T, channelName string) []fakeMessage {
 	return out
 }
 
-// weeklyPost returns the last message in the weekly channel that is not about a poll.
+// weeklyPost returns the last weekly post.
 func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 	t.Helper()
 	for _, message := range slices.Backward(d.messages(t, eventsName)) {
-		if message.poll == nil && message.resultOf == "" {
+		if message.poll == nil && message.resultOf == "" && message.container == "" {
 			return message
 		}
 	}
