@@ -248,7 +248,14 @@ func (a api) sendTo(ctx context.Context, channelID string, message *discordgo.Me
 	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}, Users: userIDs}
 	var sent discordgo.Message
 	endpoint := discordgo.EndpointChannelMessages(channelID)
-	return &sent, a.call(ctx, http.MethodPost, endpoint, endpoint, message, &sent)
+	// discordgo sends these two as null when they are empty, and Discord does not
+	// allow them in a message with components V2.
+	body := struct {
+		*discordgo.MessageSend
+		Embeds     []*discordgo.MessageEmbed `json:"embeds,omitempty"`
+		StickerIDs []string                  `json:"sticker_ids,omitempty"`
+	}{message, message.Embeds, message.StickerIDs}
+	return &sent, a.call(ctx, http.MethodPost, endpoint, endpoint, body, &sent)
 }
 
 func (a api) sendEmbed(ctx context.Context, channelID string, embed *discordgo.MessageEmbed) error {

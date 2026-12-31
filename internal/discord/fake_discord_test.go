@@ -270,6 +270,15 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	if status, reply := checkPicture(slices.Concat(sent.Embeds, sent.Data.Embeds), file); status != 0 {
 		return status, reply
 	}
+	if sent.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(body, &fields)
+		for _, field := range []string{"content", "embeds", "sticker_ids", "poll"} {
+			if value, ok := fields[field]; ok {
+				return http.StatusBadRequest, fmt.Sprintf(`{"message":"%s is %s in a message with components V2","code":50035}`, field, strings.ReplaceAll(string(value), `"`, "'"))
+			}
+		}
+	}
 	name := sent.Name + sent.Content
 	if name == "" && len(sent.Embeds) > 0 {
 		name = sent.Embeds[0].Title
@@ -430,9 +439,6 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 		}
 		message := &fakeMessage{id: d.newID(), author: "bot", content: sent.Content, embeds: sent.Embeds, nonce: sent.Nonce, file: sent.file}
 		if sent.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
-			if sent.Content != "" || len(sent.Embeds) > 0 {
-				return http.StatusBadRequest, `{"message":"no content or embeds with components V2","code":50035}`
-			}
 			container := (*sent.Components)[0]
 			message.container, message.color = container.Components[0].Content, container.AccentColor
 			for _, id := range sent.Mentions.Users {
