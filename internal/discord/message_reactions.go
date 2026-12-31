@@ -34,6 +34,8 @@ type proof interface {
 	labels() proofLabels
 	approve(ctx context.Context, adminID string) (*approval, error)
 	reject(ctx context.Context, adminID string) error
+	// rejection returns who hears in private that it was rejected, and the card.
+	rejection() (members []database.ProofMember, card *discordgo.MessageEmbed)
 	// reviewer is the ID of who decided.
 	reviewer() string
 	// approvedEarlier returns what an earlier approval changed.
@@ -61,6 +63,8 @@ type approval struct {
 	card   *discordgo.MessageEmbed // replaces the one of the post
 	points string                  // lines for the admins: who got how many, or why nobody
 	award  *database.AwardResult
+	// private are the messages to the team; an earlier approval has none.
+	private []privateResult
 }
 
 func (a *approval) isPaid() bool {
@@ -142,11 +146,14 @@ func (b *Bot) review(guildID, channelID, messageID, adminID, emoji string) {
 		b.logReview(ctx, guildID, notCountedText(emoji, labels, err, discordMessageJumpURL(guildID, channelID, messageID)), colorProblem)
 	case approved == nil:
 		log.Printf("[Guild %s] %s rejected message %s", guildID, adminID, messageID)
+		members, card := proof.rejection()
+		b.tellRejected(guildID, members, card)
 		if b.logReview(ctx, guildID, rejectedText(labels, adminID, false), colorProblem) {
 			b.removePost(channelID, messageID)
 		}
 	default:
 		log.Printf("[Guild %s] %s approved message %s", guildID, adminID, messageID)
+		b.tellApproved(guildID, approved.private)
 		logged := b.logReview(ctx, guildID, approvedText(labels, approved.points, adminID, false), colorSolved)
 		if approved.award.RankChanged {
 			b.ranks.publishSoon() // after the line about the points, which is the reason for the post
@@ -389,7 +396,12 @@ func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error
 	}
 	p.submission = result.Submission
 	p.bot.pbBoard.refreshSoon(p.submission.GuildID)
-	return &approval{card: p.card(result.Place, result.Award.Members), points: p.pointsForAdmins(result), award: result.Award}, nil
+	return &approval{
+		card:    p.card(result.Place, result.Award.Members),
+		points:  p.pointsForAdmins(result),
+		award:   result.Award,
+		private: p.privateResults(result, absent),
+	}, nil
 }
 
 func (p *pbProof) pointsForAdmins(result *pb.ModerationResult) string {
@@ -409,6 +421,10 @@ func (p *pbProof) unknownTeammates() string {
 func (p *pbProof) reject(ctx context.Context, adminID string) error {
 	_, err := p.bot.pbService.HandleRejection(ctx, p.submission.GuildID, *p.submission.ProofMessageID, adminID)
 	return err
+}
+
+func (p *pbProof) rejection() ([]database.ProofMember, *discordgo.MessageEmbed) {
+	return pb.Members(p.submission), rejectedPrivately("PB", pbLine(p.submission, p.category))
 }
 
 func (p *pbProof) reviewer() string { return derefString(p.submission.ReviewedByDiscordID) }
@@ -435,6 +451,11 @@ func (p *pbProof) card(place int, paid []database.MemberAward) *discordgo.Messag
 
 func pbTitle(submission *database.PBSubmission, category *database.PBCategory) string {
 	return joinParts(category.DisplayName, derefString(submission.TimeText))
+}
+
+// pbLine tells a member which PB a message is about.
+func pbLine(submission *database.PBSubmission, category *database.PBCategory) string {
+	return joinParts("**"+category.DisplayName+"**", derefString(submission.TimeText), pbNames(submission))
 }
 
 func pbNames(submission *database.PBSubmission) string {

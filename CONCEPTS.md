@@ -108,6 +108,10 @@ _Avoid_: Leaderboard feed, audit log
 An admin ✅ or ❌ reaction on the post of a Pending Submission or a Drop Split in the Proof Queue; reactions elsewhere are ignored. Admins may review their own.
 _Avoid_: General emoji use, leaderboard reactions
 
+**Private Result**:
+The private message right after a PB Moderation Reaction that counted: to everyone on the team of a PB who is in the server, and to the sender of a Drop Split. It is sent once and never later.
+_Avoid_: Notification, Missing Account Notification
+
 **Unavailable Submission Proof**:
 Proof Media that cannot be persisted for an Accepted PB at approval time—because the Discord attachment is no longer available or durable storage upload failed; approval is blocked, the Pending Submission stays in the Proof Queue, and moderators may retry approval or reject for resubmission.
 _Avoid_: Accepted PB without proof, silent approval

@@ -56,7 +56,7 @@ func (b *devBot) split(user, value, drop string) string {
 // sendSplit sends in a split that is accepted, and returns the ID of the post.
 func (b *devBot) sendSplit(t *testing.T, user, value, drop string) string {
 	t.Helper()
-	wantContains(t, "/submit-split answer", b.split(user, value, drop), "⏳ Your split waits for an admin\n")
+	wantContains(t, "/submit-split answer", b.split(user, value, drop), "⏳ Your split awaits admin approval\n")
 	return b.lastProof(t)
 }
 
@@ -90,7 +90,7 @@ func TestSubmitSplitFields(t *testing.T) {
 func TestSubmitSplit(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		answer := b.split(ada, "45m", "**Twisted bow** <@12>")
-		if want := "⏳ Your split waits for an admin\n**Twisted bow 12** · 45M (45,000,000 gp) · +1,000 points"; answer != want {
+		if want := "⏳ Your split awaits admin approval\n**Twisted bow 12** · 45M (45,000,000 gp) · +1,000 points"; answer != want {
 			t.Errorf("answer = %q, want %q", answer, want)
 		}
 		posts := b.discord.messages(t, proofsName)

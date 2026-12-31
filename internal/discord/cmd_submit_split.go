@@ -58,7 +58,7 @@ func (b *Bot) handleSubmitSplit(s *discordgo.Session, i *discordgo.InteractionCr
 			editDeferredError(s, i.Interaction, "Not sent in", err)
 			return
 		}
-		editDeferredCard(s, i.Interaction, sentInCard("Your split waits for an admin", splitAnswer(split)))
+		editDeferredCard(s, i.Interaction, sentInCard("Your split awaits admin approval", splitAnswer(split)))
 	})
 }
 
@@ -94,11 +94,15 @@ func (b *Bot) submitSplit(ctx context.Context, i *discordgo.InteractionCreate) (
 }
 
 func splitAnswer(split *database.Split) string {
-	name := ""
-	if split.DropName != "" {
-		name = "**" + escapeMarkdown(split.DropName) + "**"
+	return joinParts(boldDropName(split), splitValue(split), pointsWon(competition.SplitPoints(split.Value)))
+}
+
+// boldDropName is empty for a split without a name of the drop.
+func boldDropName(split *database.Split) string {
+	if split.DropName == "" {
+		return ""
 	}
-	return joinParts(name, splitValue(split), pointsWon(competition.SplitPoints(split.Value)))
+	return "**" + escapeMarkdown(split.DropName) + "**"
 }
 
 func splitTitle(split *database.Split) string {

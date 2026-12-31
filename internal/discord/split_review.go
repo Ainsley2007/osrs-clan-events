@@ -38,7 +38,7 @@ func (p *splitProof) approve(ctx context.Context, adminID string) (*approval, er
 	if err != nil {
 		return nil, err
 	}
-	return &approval{card: p.card(award.Members), points: p.pointsForAdmins(award.Members, adminPoints), award: award}, nil
+	return &approval{card: p.card(award.Members), points: p.pointsForAdmins(award.Members, adminPoints), award: award, private: p.privateResults(award.Members)}, nil
 }
 
 // pointsForAdmins has lines for the admins, also about a split that was sent in
@@ -56,6 +56,10 @@ func belowSplitMinimum() string {
 
 func (p *splitProof) reject(ctx context.Context, adminID string) error {
 	return p.bot.splitService.Reject(ctx, p.split, adminID)
+}
+
+func (p *splitProof) rejection() ([]database.ProofMember, *discordgo.MessageEmbed) {
+	return []database.ProofMember{p.split.Member}, rejectedPrivately("split", p.line())
 }
 
 func (p *splitProof) reviewer() string { return p.split.ReviewedBy }

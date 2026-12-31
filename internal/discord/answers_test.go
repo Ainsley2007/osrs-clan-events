@@ -38,7 +38,7 @@ func TestAnswersToASentInPB(t *testing.T) {
 			}
 			b.wantAnswer(t, want, ada, "submit-pb", options...)
 		}
-		send("⏳ Your PB waits for an admin\n**TFA Duo** · 01:50.00 · Ada, Bram", "tfa_duo", "1:50.00", tags(bram))
+		send("⏳ Your PB awaits admin approval\n**TFA Duo** · 01:50.00 · Ada, Bram", "tfa_duo", "1:50.00", tags(bram))
 		card := b.discord.answers[len(b.discord.answers)-1]
 		if card.Color != 0xF97316 || card.Image != nil || card.Footer != nil {
 			t.Errorf("answer = %+v, want an orange card without a picture", card)
@@ -86,8 +86,8 @@ func TestAnswersToASentInSplit(t *testing.T) {
 				t.Errorf("answer to %q, %q = %q, want %q", value, drop, got, want)
 			}
 		}
-		send("⏳ Your split waits for an admin\n**Twisted bow** · 45M (45,000,000 gp) · +1,000 points", "45m", "Twisted bow")
-		send("⏳ Your split waits for an admin\n45M (45,000,000 gp) · +1,000 points", "45m", "")
+		send("⏳ Your split awaits admin approval\n**Twisted bow** · 45M (45,000,000 gp) · +1,000 points", "45m", "Twisted bow")
+		send("⏳ Your split awaits admin approval\n45M (45,000,000 gp) · +1,000 points", "45m", "")
 		if card := b.discord.answers[len(b.discord.answers)-1]; card.Color != 0xF97316 || card.Image != nil {
 			t.Errorf("answer = %+v, want an orange card without a picture", card)
 		}

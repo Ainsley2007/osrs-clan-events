@@ -70,11 +70,11 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 		return
 	}
 	log.Printf("[Guild %s] PB submission %d queued: %s %s by %s (%s)", i.GuildID, submission.ID, category.Slug, derefString(submission.TimeText), submission.DisplayName, submission.DiscordUserID)
-	text := joinParts("**"+category.DisplayName+"**", derefString(submission.TimeText), pbNames(submission))
+	text := pbLine(submission, category)
 	if pb.MissesTeammates(submission, category) {
 		text += "\n⚠️ No teammates tagged, so only you get points. Forgot them? Send it in again"
 	}
-	editDeferredCard(s, i.Interaction, sentInCard("Your PB waits for an admin", text))
+	editDeferredCard(s, i.Interaction, sentInCard("Your PB awaits admin approval", text))
 }
 
 func (b *Bot) submitPB(i *discordgo.InteractionCreate) (*database.PBSubmission, *database.PBCategory, error) {

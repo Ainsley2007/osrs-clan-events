@@ -311,14 +311,21 @@ func (a api) endPoll(ctx context.Context, channelID, messageID string) error {
 	return a.call(ctx, http.MethodPost, endpoint, endpoint, nil, nil)
 }
 
-func (a api) directMessage(ctx context.Context, userID string, message *discordgo.MessageSend) error {
+// openPrivateChat returns the ID of the private channel with a user. Asking for
+// it again gives the same one.
+func (a api) openPrivateChat(ctx context.Context, userID string) (string, error) {
 	var channel discordgo.Channel
 	endpoint := discordgo.EndpointUserChannels("@me")
-	body := map[string]string{"recipient_id": userID}
-	if err := a.call(ctx, http.MethodPost, endpoint, endpoint, body, &channel); err != nil {
+	err := a.call(ctx, http.MethodPost, endpoint, endpoint, map[string]string{"recipient_id": userID}, &channel)
+	return channel.ID, err
+}
+
+func (a api) directMessage(ctx context.Context, userID string, message *discordgo.MessageSend) error {
+	channelID, err := a.openPrivateChat(ctx, userID)
+	if err != nil {
 		return err
 	}
-	_, err := a.send(ctx, channel.ID, message)
+	_, err = a.send(ctx, channelID, message)
 	return err
 }
 

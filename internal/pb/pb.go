@@ -119,7 +119,7 @@ type SubmissionInput struct {
 type ModerationResult struct {
 	Submission *database.PBSubmission
 	Category   *database.PBCategory
-	Place      int // on the board right after the approval; 0 without one
+	Place      int // in the category right after the approval, also below the board
 	Award      *database.AwardResult
 }
 
@@ -341,7 +341,7 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 	}
 	result := &ModerationResult{Submission: submission, Category: category}
 	result.Award, err = s.store.ApprovePBSubmissionWithRecord(ctx, submission.ID, reviewerDiscordID, now, record, func(board []*database.PBRecord) *database.Award {
-		result.Place = placeOf(board, submission.DiscordUserID)
+		result.Place = placeOf(board, *submission.TimeCentiseconds)
 		points := competition.PBPoints(result.Place)
 		if points == 0 {
 			return nil
