@@ -77,7 +77,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	eventService := competition.NewEventService(store, snapshotService, firebaseClient)
 	api := api{session: dg}
 	problems := newProblemLog(store, api)
-	leaderboardService := newEventBoard(store, pointsService, api, problems)
+	leaderboardService := newEventBoard(store, pointsService, api, problems, firebaseClient)
 	members := newMemberKeeper(store, api, leaderboardService.refreshSoon)
 	voteService := competition.NewVoteService(store, firebaseClient, &voteBoard{api: api}, problems)
 

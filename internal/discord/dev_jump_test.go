@@ -177,7 +177,7 @@ func (b *devBot) build(t *testing.T) {
 	points := competition.NewPointsService(b.store, b.pointsStart)
 	api := api{session: session}
 	problems := newProblemLog(b.store, api)
-	board := newEventBoard(b.store, points, api, problems)
+	board := newEventBoard(b.store, points, api, problems, b.metrics)
 	members := newMemberKeeper(b.store, api, board.refreshSoon)
 	votes := competition.NewVoteService(b.store, b.metrics, &voteBoard{api: api}, problems)
 	pbBoard := newPBBoard(b.store, api, problems)

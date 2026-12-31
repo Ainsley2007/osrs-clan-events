@@ -55,7 +55,7 @@ func gains(t *testing.T, store *database.SQLiteStore, event *database.Event, val
 }
 
 func newTestBoard(store *database.SQLiteStore, pointsStart time.Time) *eventBoard {
-	return newEventBoard(store, competition.NewPointsService(store, pointsStart), api{}, nil)
+	return newEventBoard(store, competition.NewPointsService(store, pointsStart), api{}, nil, fakePictures{})
 }
 
 // addEvent adds the Boss or the Skill of the week that starts at start, and ends
@@ -132,7 +132,7 @@ func TestBossCard(t *testing.T) {
 	card := eventCard(t, store, pointsStart, event)
 	four := []string{goal, "", "🥇 <@multi> · 1,204 kills", "🥈 <@tie-a> · 15 kills", "🥈 <@tie-b> · 15 kills", "▫️ <@low> · 7 kills"}
 	wantCard(t, "a shared place", card, bossSmall, "Zulrah", bossFooter, four...)
-	if want := "https://oldschool.runescape.wiki/images/thumb/Zulrah_%28serpentine%29.png/280px-Zulrah_%28serpentine%29.png"; card.Thumbnail == nil || card.Thumbnail.URL != want {
+	if want := "https://pictures.example/zulrah.png"; card.Thumbnail == nil || card.Thumbnail.URL != want {
 		t.Errorf("picture = %+v, want %s", card.Thumbnail, want)
 	}
 	if card.Color != 0x00FF00 {
@@ -381,22 +381,5 @@ func TestWeeklyPostFitsWithFullListsAndLongNames(t *testing.T) {
 	t.Logf("text %d of 2,000, cards %d of 6,000, finished card %d", utf8.RuneCountInString(content), total, utf8.RuneCountInString(finished.Description))
 	if len(cards) != 3 || total > 6000 || utf8.RuneCountInString(content) > 2000 || utf8.RuneCountInString(finished.Description) > 4096 {
 		t.Errorf("the post does not fit: text %d, %d cards with %d characters", utf8.RuneCountInString(content), len(cards), total)
-	}
-}
-
-func TestMetricPictures(t *testing.T) {
-	for _, tt := range []struct {
-		eventType  database.EventType
-		name, want string
-	}{
-		{database.EventTypeBOTW, "Kree'Arra", wikiImages + "thumb/Kree%27arra.png/280px-Kree%27arra.png"},
-		{database.EventTypeSOTW, "Mining", wikiImages + "Mining_icon_%28detail%29.png"},
-		{database.EventTypeSOTW, "sailing", wikiImages + "Sailing_icon.png"},
-		{database.EventTypeBOTW, "Some new boss", ""},
-		{database.EventTypeSOTW, "Vorkath", ""},
-	} {
-		if got := metricPicture(tt.eventType, tt.name); got != tt.want {
-			t.Errorf("metricPicture(%s, %q) = %q, want %q", tt.eventType, tt.name, got, tt.want)
-		}
 	}
 }

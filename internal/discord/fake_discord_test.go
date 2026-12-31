@@ -262,6 +262,11 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	if parts[len(parts)-2] == "permissions" {
 		_ = json.Unmarshal(body, &sent.rights)
 	}
+	for _, card := range sent.Embeds {
+		if card.Thumbnail != nil && strings.Contains(card.Thumbnail.URL, "refused") {
+			return http.StatusBadRequest, `{"message":"Invalid Form Body","code":50035}`
+		}
+	}
 	if status, reply := checkPicture(slices.Concat(sent.Embeds, sent.Data.Embeds), file); status != 0 {
 		return status, reply
 	}

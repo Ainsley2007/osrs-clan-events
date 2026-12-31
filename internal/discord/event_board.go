@@ -26,6 +26,7 @@ type eventBoard struct {
 	points   *competition.PointsService
 	api      api
 	problems *problemLog
+	pictures *pictures
 	locks    *guildLocks
 	soon     *guildWorkDebouncer
 }
@@ -43,8 +44,8 @@ type eventBoardStore interface {
 	SaveWinnersPost(ctx context.Context, guildID, quarter, messageID string) error
 }
 
-func newEventBoard(store eventBoardStore, points *competition.PointsService, api api, problems *problemLog) *eventBoard {
-	b := &eventBoard{store: store, points: points, api: api, problems: problems, locks: newGuildLocks()}
+func newEventBoard(store eventBoardStore, points *competition.PointsService, api api, problems *problemLog, pools competition.OSRSConfigProvider) *eventBoard {
+	b := &eventBoard{store: store, points: points, api: api, problems: problems, pictures: newPictures(pools), locks: newGuildLocks()}
 	b.soon = newGuildWorkDebouncer(weeklyPostDelay, func(guildID string) {
 		ctx, cancel := cmdContext()
 		defer cancel()
@@ -189,7 +190,9 @@ func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts 
 	}
 	if i := slices.IndexFunc(posts, func(p *database.WeeklyPost) bool { return p.WeekStart.Equal(week.Start) }); i >= 0 {
 		post := posts[i]
-		err := b.api.edit(ctx, post.ChannelID, post.MessageID, content, cards, weeklyPostButtons())
+		err := b.pictures.withoutRefused(cards, func(cards []*discordgo.MessageEmbed) error {
+			return b.api.edit(ctx, post.ChannelID, post.MessageID, content, cards, weeklyPostButtons())
+		})
 		if err == nil && post.Finished {
 			post.Finished = false
 			return b.savePost(ctx, post)
@@ -205,11 +208,16 @@ func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts 
 		return err
 	}
 	if messageID == "" {
-		message, err := b.api.send(ctx, guild.EventsChannelID, &discordgo.MessageSend{Content: content, Embeds: cards, Components: weeklyPostButtons()})
+		err := b.pictures.withoutRefused(cards, func(cards []*discordgo.MessageEmbed) error {
+			message, err := b.api.send(ctx, guild.EventsChannelID, &discordgo.MessageSend{Content: content, Embeds: cards, Components: weeklyPostButtons()})
+			if err == nil {
+				messageID = message.ID
+			}
+			return err
+		})
 		if err != nil {
 			return err
 		}
-		messageID = message.ID
 	}
 	log.Printf("[Guild %s] Posted the week of %s", guild.GuildID, week.Start.Format("2006-01-02"))
 	return b.savePost(ctx, &database.WeeklyPost{GuildID: guild.GuildID, WeekStart: week.Start, ChannelID: guild.EventsChannelID, MessageID: messageID})
@@ -337,7 +345,7 @@ func (b *eventBoard) eventCard(ctx context.Context, event *database.Event) (*dis
 	if result.Status == competition.WeekPays {
 		card.Footer = &discordgo.MessageEmbedFooter{Text: "Top 3 extra: " + prizeList(result.Top3Points)}
 	}
-	if picture := metricPicture(event.Type, event.MetricJSONID); picture != "" {
+	if picture := b.pictures.link(ctx, event.Type, event.MetricJSONID); picture != "" {
 		card.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: picture}
 	}
 	return card, nil
