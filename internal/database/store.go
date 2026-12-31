@@ -115,8 +115,8 @@ type Guild struct {
 	IntervalTime           string
 }
 
-// Participant is a Discord member who takes part in a guild's competitions. The
-// totals are from before point payouts were stored and no longer change.
+// Participant is someone who is in the server of a guild and is not a bot. The
+// row goes when they leave; what else is stored about them stays. The totals are from before point payouts were stored and no longer change.
 type Participant struct {
 	DiscordUserID   string
 	GuildID         string
@@ -330,6 +330,7 @@ type Award struct {
 	CategorySlug string // of a PB: a member gets at most Points for it per quarter
 	Points       int    // per member
 	Members      []ProofMember
+	Absent       []string // user IDs of members who left the server; they get nothing
 	Reason       string
 	PaidAt       time.Time
 	Quarter      string // such as "2027-Q1"
@@ -341,7 +342,7 @@ type Award struct {
 type MemberAward struct {
 	ProofMember
 	Points     int
-	SignedUp   bool
+	InServer   bool
 	PaidBefore int  // for the same category in the same quarter
 	Limited    bool // by the limit per quarter
 }
@@ -366,7 +367,7 @@ type RankRole struct {
 // RoleRankUnknown is the MemberRank.RoleRank while the bot changes the roles.
 const RoleRankUnknown = -1
 
-// MemberRank is the rank of a member. It stays stored after /exit.
+// MemberRank is the rank of a member. It stays stored when they leave the server.
 type MemberRank struct {
 	GuildID       string
 	DiscordUserID string

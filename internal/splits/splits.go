@@ -20,12 +20,8 @@ import (
 	"osrs-events/internal/usererr"
 )
 
-var (
-	// ErrPointsNotStarted is returned as long as a split would pay nothing.
-	ErrPointsNotStarted = errors.New("points have not started yet")
-	// ErrNotSignedUp is returned when the sender does not take part.
-	ErrNotSignedUp = errors.New("not signed up")
-)
+// ErrPointsNotStarted is returned as long as a split would pay nothing.
+var ErrPointsNotStarted = errors.New("points have not started yet")
 
 const (
 	abandonTimeout = 10 * time.Second // for closing a split whose own time may be over
@@ -35,7 +31,6 @@ const (
 // Store is the storage Service needs.
 type Store interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
 	CreateSplit(ctx context.Context, split *database.Split) error
 	SaveSplitProof(ctx context.Context, splitID int64, proofURL, messageID string) error
 	SplitByProofMessageID(ctx context.Context, guildID, messageID string) (*database.Split, error)
@@ -63,18 +58,10 @@ func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueu
 	return &Service{store: store, proofStore: proofStore, proofQueue: proofQueue, points: points}
 }
 
-// CheckSender returns ErrPointsNotStarted or ErrNotSignedUp if a member cannot
-// send in a split now.
-func (s *Service) CheckSender(ctx context.Context, guildID, discordUserID string) error {
+// CheckStarted returns ErrPointsNotStarted if a split that is sent in now pays nothing.
+func (s *Service) CheckStarted() error {
 	if !s.points.PaysProofs() {
 		return ErrPointsNotStarted
-	}
-	_, err := s.store.Participant(ctx, discordUserID, guildID)
-	if errors.Is(err, database.ErrNotFound) {
-		return ErrNotSignedUp
-	}
-	if err != nil {
-		return fmt.Errorf("look up participant: %w", err)
 	}
 	return nil
 }
@@ -156,9 +143,9 @@ func (s *Service) ByProofMessage(ctx context.Context, guildID, messageID string)
 	return s.store.SplitByProofMessageID(ctx, guildID, messageID)
 }
 
-// Approve approves a split and pays the member who sent it in, if they are signed
-// up. The result has no members if the split was sent in before the points started.
-func (s *Service) Approve(ctx context.Context, split *database.Split, adminID string) (*database.AwardResult, error) {
+// Approve approves a split and pays the member who sent it in, unless they are
+// among absent, the IDs of who is not in the server any more. The result has no members if the split was sent in before the points started.
+func (s *Service) Approve(ctx context.Context, split *database.Split, adminID string, absent ...string) (*database.AwardResult, error) {
 	var award *database.Award
 	if s.points.PaysProofFrom(split.CreatedAt) {
 		award = s.points.ProofAward(database.Award{
@@ -166,6 +153,7 @@ func (s *Service) Approve(ctx context.Context, split *database.Split, adminID st
 			SubmissionID: split.ID,
 			Points:       competition.SplitPoints(split.Value),
 			Members:      []database.ProofMember{split.Member},
+			Absent:       absent,
 			Reason:       "drop split of " + FormatValue(split.Value),
 		})
 	}

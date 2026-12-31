@@ -1,7 +1,6 @@
 package discord
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -19,15 +18,12 @@ func (b *Bot) rankCommand() Command {
 			Name:        "rank",
 			Description: "Show your rank and points (only you see it)",
 		},
-		Handler: func(s *discordgo.Session, i *discordgo.InteractionCreate) {
-			b.showRank(s, i, "You are not signed up yet. Join with `/add`.")
-		},
+		Handler: b.showRank,
 	}
 }
 
-// showRank answers a command or a button with the rank of who used it. Someone
-// who does not take part gets the text notSignedUp.
-func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate, notSignedUp string) {
+// showRank answers a command or a button with the rank of who used it.
+func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	actor, ok := requireGuildActor(s, i)
 	if !ok {
 		return
@@ -39,10 +35,6 @@ func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate, not
 	defer cancel()
 	week := competition.WeekOf(clock.Now())
 	standing, err := b.pointsService.MemberStanding(ctx, i.GuildID, userID, week.Quarter())
-	if errors.Is(err, competition.ErrParticipantNotFound) {
-		respondEphemeral(s, i.Interaction, notSignedUp)
-		return
-	}
 	if err != nil {
 		respondError(s, i.Interaction, err)
 		return

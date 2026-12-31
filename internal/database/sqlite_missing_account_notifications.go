@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ownerInServer leaves out the notifications of members who left the server.
+const ownerInServer = `
+	EXISTS (SELECT 1 FROM participants p
+		WHERE p.guild_id = missing_account_notifications.guild_id AND p.discord_user_id = missing_account_notifications.discord_user_id)`
+
 // UpsertMissingAccountNotificationFailure records a failed hiscore lookup,
 // updating the account's open notification or creating one.
 func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Context, notification *MissingAccountNotification) error {
@@ -59,12 +64,13 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 }
 
 // PendingMissingAccountNotifications returns open notifications whose owner
-// has not been sent a DM yet.
+// is in the server and has
+// not been sent a DM yet.
 func (s *SQLiteStore) PendingMissingAccountNotifications(ctx context.Context) ([]*MissingAccountNotification, error) {
 	query := `
 		SELECT id, account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at, dm_sent_at, resolved_at
 		FROM missing_account_notifications
-		WHERE resolved_at IS NULL AND dm_sent_at IS NULL
+		WHERE resolved_at IS NULL AND dm_sent_at IS NULL AND ` + ownerInServer + `
 		ORDER BY first_failed_at ASC`
 
 	rows, err := s.db.QueryContext(ctx, query)
@@ -109,12 +115,13 @@ func (s *SQLiteStore) ResolveMissingAccountNotification(ctx context.Context, acc
 	return nil
 }
 
-// UnresolvedMissingAccountNotificationsByGuild returns a guild's open notifications.
+// UnresolvedMissingAccountNotificationsByGuild returns the open
+// notifications of the members in a guild.
 func (s *SQLiteStore) UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*MissingAccountNotification, error) {
 	query := `
 		SELECT id, account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at, dm_sent_at, resolved_at
 		FROM missing_account_notifications
-		WHERE guild_id = ? AND resolved_at IS NULL
+		WHERE guild_id = ? AND resolved_at IS NULL AND ` + ownerInServer + `
 		ORDER BY last_failed_at DESC`
 
 	rows, err := s.db.QueryContext(ctx, query, guildID)

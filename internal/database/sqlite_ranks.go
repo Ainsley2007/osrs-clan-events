@@ -10,20 +10,18 @@ import (
 // they have a higher one. rankOf returns the rank for a number of points. The
 // admins count as knowing the first rank that a member gets.
 func (s *SQLiteStore) SettleRanks(ctx context.Context, rankOf func(points int) int) error {
-	return s.settleRanks(ctx, rankOf, `1`)
-}
-
-// SettleNewMemberRank does the same for one participant without a rank.
-func (s *SQLiteStore) SettleNewMemberRank(ctx context.Context, guildID, discordUserID string, rankOf func(points int) int) error {
-	return s.settleRanks(ctx, rankOf, `r.rank IS NULL AND p.guild_id = ? AND p.discord_user_id = ?`, guildID, discordUserID)
-}
-
-func (s *SQLiteStore) settleRanks(ctx context.Context, rankOf func(points int) int, where string, args ...any) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := settleRanks(ctx, tx, rankOf, `1`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func settleRanks(ctx context.Context, tx *sql.Tx, rankOf func(points int) int, where string, args ...any) error {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT p.guild_id, p.discord_user_id, COALESCE(r.rank, 0),
 			(SELECT COALESCE(SUM(amount), 0) FROM point_payouts o WHERE o.guild_id = p.guild_id AND o.discord_user_id = p.discord_user_id)
@@ -57,7 +55,7 @@ func (s *SQLiteStore) settleRanks(ctx context.Context, rankOf func(points int) i
 			return fmt.Errorf("save rank of %s: %w", m.DiscordUserID, err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // SaveCorrection stores the correction of an admin, and gives the member the

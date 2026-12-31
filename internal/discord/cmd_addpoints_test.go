@@ -14,6 +14,7 @@ func TestAddPoints(t *testing.T) {
 		b.pointsStart = time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
 		b.start(t)
 		b.command("owner", "start")
+		b.discord.gone["stranger"] = true
 		add := func(admin, user string, amount float64) string {
 			return b.command(admin, "addpoints",
 				&discordgo.ApplicationCommandInteractionDataOption{Name: "user", Type: discordgo.ApplicationCommandOptionUser, Value: user},
@@ -27,7 +28,8 @@ func TestAddPoints(t *testing.T) {
 		}
 		wantContains(t, "reply", add("owner", "user", 1500), "✅ <@user> got 1,500 points")
 		wantContains(t, "reply", add("owner", "user", -300), "✅ <@user> lost 300 points")
-		wantContains(t, "reply for a stranger", add("owner", "stranger", 5), "❌ <@stranger> does not take part yet. They join with `/add`")
+		wantContains(t, "reply for a stranger", add("owner", "stranger", 5), "❌ <@stranger> is not in this server")
+		wantContains(t, "reply for a bot", add("owner", "bot", 5), "❌ <@bot> is a bot")
 		wantContains(t, "reply for a member", add("user", "user", 5), "❌ Only admins can do that")
 		if total, err := b.store.TotalPoints(t.Context(), "g1", "user"); err != nil || total != 1200 {
 			t.Errorf("total = %d, %v, want 1200", total, err)

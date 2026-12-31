@@ -262,6 +262,11 @@ func (a api) latestMessages(ctx context.Context, channelID string) ([]*discordgo
 	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{})
 }
 
+func (a api) member(ctx context.Context, guildID, userID string) (*discordgo.Member, error) {
+	var member discordgo.Member
+	return &member, a.call(ctx, http.MethodGet, discordgo.EndpointGuildMember(guildID, userID), discordgo.EndpointGuildMember(guildID, ""), nil, &member)
+}
+
 // messagesAfter returns up to 100 messages that directly follow messageID.
 func (a api) messagesAfter(ctx context.Context, channelID, messageID string) ([]*discordgo.Message, error) {
 	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{"after": {messageID}})

@@ -48,7 +48,7 @@ func (k *rankKeeper) keepRoles(ctx context.Context, guildID string) (roles map[i
 		made = true
 	}
 	if made {
-		k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.signedUp = time.Time{}, true })
+		k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.known = time.Time{}, true })
 		if guild, err = k.guild(ctx, guildID); err != nil {
 			return nil, refusals, err
 		}

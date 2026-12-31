@@ -20,9 +20,7 @@ type AccountStore interface {
 	AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
 	DeleteAccount(ctx context.Context, id int64) error
 	UpdateAccountRSN(ctx context.Context, id int64, newRSN string) error
-	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	EnsureParticipant(ctx context.Context, discordUserID, guildID string) error
-	SettleNewMemberRank(ctx context.Context, guildID, discordUserID string, rankOf func(points int) int) error
+	EnsureMember(ctx context.Context, guildID, discordUserID string, rankOf func(points int) int) (added bool, err error)
 	DeleteParticipant(ctx context.Context, discordUserID, guildID string) error
 	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
 }
@@ -34,7 +32,6 @@ type SnapshotStore interface {
 	CreateSnapshot(ctx context.Context, snap *database.Snapshot) error
 	Snapshot(ctx context.Context, eventID, accountID int64) (*database.Snapshot, error)
 	UpdateSnapshotCurrentValue(ctx context.Context, snapshotID int64, currentValue int64) error
-	SnapshotsByEvent(ctx context.Context, eventID int64) ([]*database.Snapshot, error)
 	Account(ctx context.Context, id int64) (*database.Account, error)
 	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
 	UnresolvedMissingAccountNotificationsByGuild(ctx context.Context, guildID string) ([]*database.MissingAccountNotification, error)

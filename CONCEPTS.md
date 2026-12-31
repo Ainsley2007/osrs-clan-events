@@ -187,7 +187,7 @@ One stored amount of points for one member, with its source, reason and Quarter:
 _Avoid_: Points per KC, points per XP, score
 
 **Drop Split**:
-A drop whose value a member shared with clan members, sent in with `/submit-split`. An approved one pays points only to the member who sent it in, if they are signed up.
+A drop whose value a member shared with clan members, sent in with `/submit-split`. An approved one pays points only to the member who sent it in, if they are in the server.
 _Avoid_: Loot, PB Submission, share
 
 **Proof Limit**:
@@ -206,12 +206,16 @@ _Avoid_: Active week, participation
 The points for the top 3 of a Quarter among members with at least 4 Joined Weeks, paid after the last week of that Quarter is paid.
 _Avoid_: Season prize
 
+**Participant**:
+Everybody in the server, except bots, with or without an account. The bot reads the full member list to know them. Whoever leaves the server is no longer a Participant, but their accounts, points and Rank are kept for when they come back.
+_Avoid_: Signed-up member, player with an account
+
 **Rank**:
-One of ten steps that a participant reaches with their total points over all Quarters. Whoever never signed up counts as the first. It never drops, except when an admin correction takes points away.
+One of ten steps that a Participant reaches with their total points over all Quarters, starting with the first. It never drops, except when an admin correction takes points away.
 _Avoid_: Level, tier, PB Leaderboard Place
 
 **Rank Role**:
-The Discord role of a Rank, made by the bot. Everybody in the server has exactly one, except bots and people who did not accept the rules of the server yet; someone who left with `/exit` keeps theirs. The member list is grouped by them. Other roles with the name of a Rank are not Rank Roles.
+The Discord role of a Rank, made by the bot. Everybody in the server has exactly one, except bots and people who did not accept the rules of the server yet. The member list is grouped by them. Other roles with the name of a Rank are not Rank Roles.
 _Avoid_: Clan rank, in-game rank
 
 **Rank-up Post**:

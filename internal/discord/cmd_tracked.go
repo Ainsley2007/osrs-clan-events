@@ -84,7 +84,7 @@ func (b *Bot) memberName(guildID, userID string) (string, error) {
 	if err == nil {
 		return guildMemberDisplayName(member), nil
 	}
-	if !isNoMemberErr(err) {
+	if !isNoMember(err) {
 		return "", fmt.Errorf("load member %s: %w", userID, err)
 	}
 	user, err := b.session.User(userID)

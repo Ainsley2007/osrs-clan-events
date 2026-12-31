@@ -31,7 +31,8 @@ func TestStartOnADatabaseOfAnEarlierVersion(t *testing.T) {
 			for _, query := range []string{
 				string(schema),
 				`INSERT INTO guilds (guild_id, pb_proofs_channel_id) VALUES ('g1', 'proofs')`,
-				`INSERT INTO participants (guild_id, discord_user_id) VALUES ('g1', 'ada'), ('g1', 'bram')`,
+				`INSERT INTO participants (guild_id, discord_user_id) VALUES ('g1', 'ada'), ('g1', 'bram'), ('g1', 'cleo')`,
+				`INSERT INTO accounts (id, rsn, discord_user_id, error_count, is_active) VALUES (1, 'Cleo Main', 'cleo', 0, 1)`,
 				`INSERT INTO pb_categories (slug, display_name) VALUES ('vorkath', 'Vorkath')`,
 				`INSERT INTO pb_submissions (id, guild_id, category_slug, discord_user_id, display_name, leaderboard_display_name, time_text, time_centiseconds, proof_url, proof_message_id, status, created_at, updated_at) VALUES
 					(1, 'g1', 'vorkath', 'bram', 'Bram', 'Bram', '01:00.00', 6000, 'https://proofs.example/1.png', 'm1', 'accepted', '2027-02-08 12:00:00 +0000 UTC', '2027-02-08 12:00:00 +0000 UTC'),
@@ -55,6 +56,10 @@ func TestStartOnADatabaseOfAnEarlierVersion(t *testing.T) {
 				if store, err = database.NewSQLiteStore(path); err != nil {
 					t.Fatalf("NewSQLiteStore: %v", err)
 				}
+				// Cleo is not in the server any more, and Dirk never had a row.
+				if _, err := store.SyncMembers(ctx, "g1", []string{"ada", "bram", "dirk"}, func(string) bool { return false }, func(int) int { return 1 }); err != nil {
+					t.Fatalf("SyncMembers: %v", err)
+				}
 			}
 			defer store.Close()
 
@@ -71,6 +76,12 @@ func TestStartOnADatabaseOfAnEarlierVersion(t *testing.T) {
 				if got, err := store.TotalPoints(ctx, "g1", user); err != nil || got != want {
 					t.Errorf("points of %s = %d, %v, want %d", user, got, err, want)
 				}
+			}
+			if accounts, err := store.AccountsByDiscordID(ctx, "cleo"); err != nil || len(accounts) != 1 {
+				t.Errorf("accounts of who left = %v, %v, want the one from before", accounts, err)
+			}
+			if ranks, err := store.MemberRanks(ctx, "g1"); err != nil || len(ranks) != 3 {
+				t.Errorf("%d participants with a rank, %v, want 3", len(ranks), err)
 			}
 			records, err := store.PBRecordsByCategory(ctx, "g1", "vorkath")
 			if err != nil || len(records) != 2 || records[0].DisplayName != "Ada, Bram" || records[1].DisplayName != "Bram" {

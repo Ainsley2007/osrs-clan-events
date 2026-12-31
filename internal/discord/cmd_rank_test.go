@@ -60,8 +60,9 @@ func TestRankCommand(t *testing.T) {
 			t.Errorf("answer = %q\n%s\nwant\n%s", title, text, want)
 		}
 
-		if _, text, card := b.rank(t, "stranger"); card != nil || text != "You are not signed up yet. Join with `/add`." {
-			t.Errorf("answer to someone who is not signed up = %q", text)
+		title, text, _ = b.rank(t, "guest")
+		if title != "Your rank: Sapphire" || text != "**0 points**\n▱▱▱▱▱▱▱▱▱▱\n12,500 to go to **Emerald**\n\n🏆 Quarter 4: no points yet" {
+			t.Errorf("answer to someone without points = %q\n%s", title, text)
 		}
 		if options := b.handlers["rank"].Definition.Options; len(options) != 0 {
 			t.Errorf("/rank has %d options, want none for someone else", len(options))

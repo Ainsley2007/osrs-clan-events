@@ -283,7 +283,8 @@ func (s *SnapshotService) fetchWork(ctx context.Context, work map[int64]*account
 
 // collectAccountWork lists every account to fetch for events: those with
 // a snapshot in an event, and those in an event's guild without one yet.
-// Snapshots or accounts that fail to load are logged and skipped.
+// Members who left the server are not in it. What fails to load is logged and
+// skipped.
 func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*database.Event) map[int64]*accountWork {
 	work := make(map[int64]*accountWork)
 	add := func(account *database.Account, sd snapData) {
@@ -294,20 +295,15 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 	}
 
 	for _, event := range events {
-		snapshots, err := s.store.SnapshotsByEvent(ctx, event.ID)
+		snapshots, err := s.store.SnapshotsWithAccounts(ctx, event.ID)
 		if err != nil {
 			log.Printf("Failed to get snapshots for event %d: %v", event.ID, err)
 			continue
 		}
 		hasSnapshot := make(map[int64]struct{}, len(snapshots))
 		for _, snapshot := range snapshots {
-			hasSnapshot[snapshot.AccountID] = struct{}{}
-			account := s.accountFor(ctx, work, snapshot.AccountID)
-			if account == nil {
-				log.Printf("Skipping snapshot update for account %d in event %d: account failed to load", snapshot.AccountID, event.ID)
-				continue
-			}
-			add(account, snapData{snapshot: snapshot, event: event})
+			hasSnapshot[snapshot.Account.ID] = struct{}{}
+			add(snapshot.Account, snapData{snapshot: snapshot.Snapshot, event: event})
 		}
 
 		accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
@@ -322,20 +318,6 @@ func (s *SnapshotService) collectAccountWork(ctx context.Context, events []*data
 		}
 	}
 	return work
-}
-
-// accountFor returns the account with id, reusing one already in work.
-// It returns nil, after logging, if the account fails to load.
-func (s *SnapshotService) accountFor(ctx context.Context, work map[int64]*accountWork, id int64) *database.Account {
-	if w, ok := work[id]; ok {
-		return w.account
-	}
-	account, err := s.store.Account(ctx, id)
-	if err != nil {
-		log.Printf("Load account %d: %v", id, err)
-		return nil
-	}
-	return account
 }
 
 // failuresPerGuild reports a failed fetch once per guild the account is

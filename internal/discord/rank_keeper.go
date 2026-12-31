@@ -43,6 +43,7 @@ type rankKeeper struct {
 	store    rankStore
 	api      api
 	problems *problemLog
+	members  *memberKeeper
 	due      chan struct{} // see Due
 
 	mu    sync.Mutex
@@ -53,7 +54,7 @@ type rankKeeper struct {
 // because everything is compared after a start.
 type rankTasks struct {
 	everyone time.Time       // when to compare the ten roles and everybody in the server, in the real time
-	signedUp bool            // also ask for everyone who is signed up, if the bot can't see who is in the server
+	known    bool            // also ask for everyone who is stored, if the bot can't see who is in the server
 	members  map[string]bool // user IDs of single members
 	have     map[string]bool // not a task: user IDs of those who have the role of their rank
 }
@@ -78,8 +79,8 @@ type rankStore interface {
 	SaveRankRole(ctx context.Context, role *database.RankRole) error
 }
 
-func newRankKeeper(store rankStore, api api, problems *problemLog) *rankKeeper {
-	return &rankKeeper{store: store, api: api, problems: problems, due: make(chan struct{}, 1), tasks: make(map[string]*rankTasks)}
+func newRankKeeper(store rankStore, api api, problems *problemLog, members *memberKeeper) *rankKeeper {
+	return &rankKeeper{store: store, api: api, problems: problems, members: members, due: make(chan struct{}, 1), tasks: make(map[string]*rankTasks)}
 }
 
 // Settle gives every member the rank of their points, without asking Discord.
@@ -90,7 +91,7 @@ func (k *rankKeeper) Settle(ctx context.Context) error {
 // CheckAll makes the next Publish compare the roles of a guild and of everybody
 // in it with Discord, also if the last time was less than ten minutes ago.
 func (k *rankKeeper) CheckAll(guildID string) {
-	k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.signedUp = time.Time{}, true })
+	k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.known = time.Time{}, true })
 }
 
 // checkMember makes the next Publish compare the roles of one member with Discord.
@@ -113,7 +114,7 @@ func (k *rankKeeper) change(guildID string, change func(tasks *rankTasks)) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.tasks[guildID] == nil {
-		k.tasks[guildID] = &rankTasks{signedUp: true, members: make(map[string]bool), have: make(map[string]bool)}
+		k.tasks[guildID] = &rankTasks{known: true, members: make(map[string]bool), have: make(map[string]bool)}
 	}
 	change(k.tasks[guildID])
 }
@@ -187,13 +188,32 @@ func (k *rankKeeper) everyoneIsDue(guildID string) (due bool) {
 }
 
 // singleMembers returns the members who must be compared without waiting for the
-// check of everybody, such as those with a new rank.
+// check of everybody, such as those with a new rank. Newcomers, of whom there can
+// be thousands, come last.
 func (k *rankKeeper) singleMembers(ctx context.Context, guildID string) ([]string, error) {
 	members, err := k.store.MembersWithOtherRole(ctx, guildID)
 	if err != nil {
 		return nil, fmt.Errorf("load the ranks: %w", err)
 	}
-	return k.addMembers(guildID, members), nil
+	var newcomers []string
+	members = slices.DeleteFunc(members, func(m *database.MemberRank) bool {
+		isNew := m.Rank == 1 && m.RoleRank == 0
+		if isNew {
+			newcomers = append(newcomers, m.DiscordUserID)
+		}
+		return isNew
+	})
+	userIDs := k.addMembers(guildID, members)
+	first := make(map[string]bool, len(userIDs))
+	for _, userID := range userIDs {
+		first[userID] = true
+	}
+	for _, userID := range newcomers {
+		if !first[userID] {
+			userIDs = append(userIDs, userID)
+		}
+	}
+	return userIDs, nil
 }
 
 // addMembers adds single members to the tasks and returns all of them.
@@ -207,12 +227,13 @@ func (k *rankKeeper) addMembers(guildID string, members []*database.MemberRank) 
 	return userIDs
 }
 
-// everyone returns who is in the server, or nobody if Discord does not let the
-// bot see that. Then everyone who is signed up becomes a single member, after a
-// start and a change of the week.
+// everyone returns who is in the server, and makes them the ones who take part.
+// It returns nobody if Discord does not let the bot see the list. Then everyone
+// who is stored becomes a single member, after a start and a change of the week.
 func (k *rankKeeper) everyone(ctx context.Context, guildID string) ([]*discordgo.Member, error) {
 	limited, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
+	began := realNow()
 	var everyone []*discordgo.Member
 	for after := "0"; ; {
 		var page []*discordgo.Member
@@ -222,9 +243,9 @@ func (k *rankKeeper) everyone(ctx context.Context, guildID string) ([]*discordgo
 		})
 		if isForbidden(err) {
 			everyone = nil
-			k.problems.Report(ctx, guildID, problemMemberList, "⚠️ The bot can't see who is in the server, so only members with an account have a rank role. "+
+			k.problems.Report(ctx, guildID, problemMemberList, "⚠️ The bot can't see who is in the server, so not everyone has a rank role, and someone who leaves stays on the lists. "+
 				"Turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. The bot keeps trying.")
-			if err := k.addSignedUp(ctx, guildID); err != nil {
+			if err := k.addKnown(ctx, guildID); err != nil {
 				return nil, err
 			}
 			break
@@ -235,17 +256,20 @@ func (k *rankKeeper) everyone(ctx context.Context, guildID string) ([]*discordgo
 		everyone = append(everyone, page...)
 		if len(page) < membersPerPage {
 			k.problems.Solve(ctx, guildID, problemMemberList, "✅ The bot sees everyone in the server now.")
+			if err := k.members.sync(ctx, guildID, began, everyone); err != nil {
+				return nil, err
+			}
 			break
 		}
 		after = slices.MaxFunc(page, func(a, b *discordgo.Member) int { return compareIDs(a.User.ID, b.User.ID) }).User.ID
 	}
-	k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.signedUp = realNow().Add(everyoneInterval), false })
+	k.change(guildID, func(tasks *rankTasks) { tasks.everyone, tasks.known = realNow().Add(everyoneInterval), false })
 	return everyone, nil
 }
 
-func (k *rankKeeper) addSignedUp(ctx context.Context, guildID string) error {
+func (k *rankKeeper) addKnown(ctx context.Context, guildID string) error {
 	var wanted bool
-	k.change(guildID, func(tasks *rankTasks) { wanted = tasks.signedUp })
+	k.change(guildID, func(tasks *rankTasks) { wanted = tasks.known })
 	if !wanted {
 		return nil
 	}
@@ -364,7 +388,7 @@ func (k *rankKeeper) keepMembers(ctx context.Context, guildID string, roles map[
 }
 
 // keepMember makes sure that someone has the role of their rank and none of the
-// other nine. Whoever never signed up has the first rank. member is nil if it is
+// other nine. Someone without a stored rank has the first one. member is nil if it is
 // not known yet. asked tells whether Discord was needed.
 func (k *rankKeeper) keepMember(ctx context.Context, round *roleRound, userID string, member *discordgo.Member) (asked bool, err error) {
 	saved, err := k.store.MemberRank(ctx, round.guildID, userID)

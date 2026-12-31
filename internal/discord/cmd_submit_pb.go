@@ -93,13 +93,13 @@ func (b *Bot) submitPB(i *discordgo.InteractionCreate) (*database.PBSubmission, 
 	if teammatesOpt := data.GetOption("teammates"); teammatesOpt != nil {
 		teammatesRaw = teammatesOpt.StringValue()
 	}
-	teammates, err := resolvePBTeammates(b.session, i.GuildID, userID, teammatesRaw)
+	ctx, cancel := cmdContext()
+	defer cancel()
+	teammates, err := b.resolvePBTeammates(ctx, i.GuildID, userID, teammatesRaw)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	ctx, cancel := cmdContext()
-	defer cancel()
 	timeText := timeOpt.StringValue()
 	return b.pbService.SubmitPB(ctx, &pb.SubmissionInput{
 		GuildID:       i.GuildID,

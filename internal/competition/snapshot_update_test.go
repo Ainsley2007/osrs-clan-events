@@ -20,7 +20,7 @@ type memSnapshotStore struct {
 	guildAccounts   map[string][]int64
 	snapshots       map[int64]*database.Snapshot // by snapshot ID
 	nextSnapshotID  int64
-	snapshotsErr    error // returned by SnapshotsByEvent
+	snapshotsErr    error // returned by SnapshotsWithAccounts
 	createErr       error // returned by CreateSnapshot
 	unresolvedNotes map[string][]*database.MissingAccountNotification
 }
@@ -59,19 +59,6 @@ func (m *memSnapshotStore) Account(_ context.Context, id int64) (*database.Accou
 	return nil, fmt.Errorf("account %d: %w", id, database.ErrNotFound)
 }
 
-func (m *memSnapshotStore) SnapshotsByEvent(_ context.Context, eventID int64) ([]*database.Snapshot, error) {
-	if m.snapshotsErr != nil {
-		return nil, m.snapshotsErr
-	}
-	var out []*database.Snapshot
-	for _, s := range m.snapshots {
-		if s.EventID == eventID {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-
 func (m *memSnapshotStore) CreateSnapshot(_ context.Context, snap *database.Snapshot) error {
 	if m.createErr != nil {
 		return m.createErr
@@ -86,6 +73,9 @@ func (m *memSnapshotStore) UpdateSnapshotCurrentValue(_ context.Context, snapsho
 }
 
 func (m *memSnapshotStore) SnapshotsWithAccounts(_ context.Context, eventID int64) ([]*database.SnapshotWithAccount, error) {
+	if m.snapshotsErr != nil {
+		return nil, m.snapshotsErr
+	}
 	var out []*database.SnapshotWithAccount
 	for _, s := range m.snapshots {
 		if s.EventID == eventID {

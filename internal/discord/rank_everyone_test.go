@@ -6,17 +6,19 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"osrs-events/internal/database"
+	"github.com/google/go-cmp/cmp"
+
 	"osrs-events/internal/ranks"
 )
 
 const (
-	switchIsOff = " ⚠️ The bot can't see who is in the server, so only members with an account have a rank role. Turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. The bot keeps trying."
+	switchIsOff = " ⚠️ The bot can't see who is in the server, so not everyone has a rank role, and someone who leaves stays on the lists. Turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. The bot keeps trying."
 	switchIsOn  = " ✅ The bot sees everyone in the server now."
 )
 
@@ -35,8 +37,8 @@ func (d *fakeDiscord) takeListed() int {
 	return listed
 }
 
-// mixedServer has one of every kind: with points, someone who left with /exit, two
-// who never signed up, a bot, and someone who did not accept the rules yet.
+// mixedServer has one of every kind: with points, someone who left, two
+// without an account, a bot, and someone who did not accept the rules yet.
 func (b *devBot) mixedServer(t *testing.T) {
 	t.Helper()
 	b.member(t, "rich", 40_000)
@@ -47,8 +49,26 @@ func (b *devBot) mixedServer(t *testing.T) {
 	if err := b.store.SettleRanks(t.Context(), ranks.For); err != nil {
 		t.Fatal(err)
 	}
-	b.command("left", "exit")
+	b.discord.leave("left")
 	b.discord.takeAdminLog()
+}
+
+// wantIn checks who takes part.
+func (b *devBot) wantIn(t *testing.T, want ...string) {
+	t.Helper()
+	participants, err := b.store.ParticipantsByGuild(t.Context(), "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, participant := range participants {
+		got = append(got, participant.DiscordUserID)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("who takes part (-want +got):\n%s", diff)
+	}
 }
 
 func TestEverybodyInTheServerHasARankRole(t *testing.T) {
@@ -61,12 +81,13 @@ func TestEverybodyInTheServerHasARankRole(t *testing.T) {
 		b.mixedServer(t)
 		b.start(t)
 		letSchedulerRun()
-		all := []string{"user: Sapphire", "rich: Ruby", "left: Emerald", "guest1: Sapphire", "guest2: Sapphire", "robot:", "reader:"}
+		all := []string{"user: Sapphire", "rich: Ruby", "left:", "guest1: Sapphire", "guest2: Sapphire", "robot:", "reader:"}
 		b.wantRoles(t, all...)
 		b.wantAdminLog(t, ranksLine+"5 members got their rank.")
-		if _, err := b.store.MemberRank(t.Context(), "g1", "guest1"); !errors.Is(err, database.ErrNotFound) {
-			t.Errorf("MemberRank(guest1) error = %v, want no row for someone without an account", err)
+		if rank, err := b.store.MemberRank(t.Context(), "g1", "guest1"); err != nil || rank.Rank != 1 || rank.ToldRank != 1 {
+			t.Errorf("MemberRank(guest1) = %+v, %v, want the first rank", rank, err)
 		}
+		b.wantIn(t, "user", "owner", "rich", "guest1", "guest2", "reader")
 		if lines := out.String(); strings.Count(lines, "Gave a rank role to 5 people") != 1 || strings.Contains(lines, "guest") {
 			t.Errorf("the bot's own log must have the number once, and no names:\n%s", lines)
 		}
@@ -141,7 +162,7 @@ func TestWithoutServerMembersIntent(t *testing.T) {
 		b.mixedServer(t)
 		letSchedulerRun()
 		b.wantRoles(t, "user: Sapphire", "rich: Ruby", "guest1:", "guest2:", "robot:", "reader:")
-		b.wantAdminLog(t, switchIsOff, ranksLine+"3 members got their rank.")
+		b.wantAdminLog(t, switchIsOff, ranksLine+"2 members got their rank.")
 		b.pay(t, "user", 13_000)
 		letSchedulerRun()
 		b.wantRoles(t, "user: Emerald")
@@ -157,7 +178,7 @@ func TestWithoutServerMembersIntent(t *testing.T) {
 		b.discord.noList = false
 		b.discord.mu.Unlock()
 		nextCheckOfEverybody()
-		b.wantRoles(t, "user: Emerald", "rich: Ruby", "left: Emerald", "guest1: Sapphire", "guest2: Sapphire", "robot:", "reader:")
+		b.wantRoles(t, "user: Emerald", "rich: Ruby", "left:", "guest1: Sapphire", "guest2: Sapphire", "robot:", "reader:")
 		b.wantAdminLog(t, switchIsOn)
 		b.restart(t)
 		nextCheckOfEverybody()

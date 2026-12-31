@@ -291,7 +291,9 @@ func (s *Service) SubmissionByProofMessage(ctx context.Context, guildID, proofMe
 // makes it the user's PB. Approval, the record update and the points for the
 // team happen in one transaction: if the time no longer beats the current PB,
 // nothing changes and the submission stays pending so it can be rejected.
-func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string) (*ModerationResult, error) {
+// absent has the IDs of team members who are not in the server any more; they get
+// no points.
+func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, reviewerDiscordID string, absent ...string) (*ModerationResult, error) {
 	submission, err := s.store.PendingPBSubmissionByProofMessageID(ctx, guildID, proofMessageID)
 	if err != nil {
 		return nil, err
@@ -354,6 +356,7 @@ func (s *Service) HandleApproval(ctx context.Context, guildID, proofMessageID, r
 			CategorySlug: submission.CategorySlug,
 			Points:       points,
 			Members:      Members(submission),
+			Absent:       absent,
 			Reason:       fmt.Sprintf("%s: place %d", submission.CategorySlug, result.Place),
 		})
 	})

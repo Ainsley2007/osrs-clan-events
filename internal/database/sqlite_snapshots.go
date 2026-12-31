@@ -70,12 +70,15 @@ func (s *SQLiteStore) UpdateSnapshotCurrentValue(ctx context.Context, snapshotID
 	return err
 }
 
-// SnapshotsWithAccounts returns an event's snapshots with their accounts.
+// SnapshotsWithAccounts returns an event's snapshots with their accounts. It
+// leaves out members who are not in the server any more.
 func (s *SQLiteStore) SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*SnapshotWithAccount, error) {
 	query := `SELECT s.id, s.event_id, s.account_id, s.start_value, s.current_value,
 		a.id, a.rsn, a.discord_user_id, a.error_count, a.is_active
 		FROM snapshots s
 		JOIN accounts a ON s.account_id = a.id
+		JOIN events e ON e.id = s.event_id
+		JOIN participants p ON p.guild_id = e.guild_id AND p.discord_user_id = a.discord_user_id
 		WHERE s.event_id = ?`
 
 	rows, err := s.db.QueryContext(ctx, query, eventID)

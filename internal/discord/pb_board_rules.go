@@ -20,7 +20,7 @@ const submissionRulesText = "Send in a PB with `/submit-pb`: the category, a scr
 	"**3.** The screenshot is full-screen. It shows your account name and the time, and for a team also who took part.\n" +
 	"**4.** Turn on Precise Timing in the game. Without it, fill in the slowest time it can be: 58.8 and not 58.2.\n" +
 	"**5.** For a raid the total time counts, as the game announces it.\n\n" +
-	"**Points:** 1st, 2nd or 3rd place gives 3,000 / 2,000 / 1,000 to everyone on the team who joined with `/add`. Once per category per quarter."
+	"**Points:** 1st, 2nd or 3rd place gives 3,000 / 2,000 / 1,000 to everyone on the team. Once per category per quarter."
 
 func (b *pbBoard) buildSubmissionRulesEmbed() *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{

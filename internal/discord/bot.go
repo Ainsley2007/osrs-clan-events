@@ -44,6 +44,7 @@ type Bot struct {
 	api                api
 	problems           *problemLog
 	proofReminder      *proofReminder
+	members            *memberKeeper
 	ranks              *rankKeeper
 	notifier           scheduler.Notifier
 	devClock           *clock.Jumper       // nil unless in dev mode
@@ -77,6 +78,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	api := api{session: dg}
 	problems := newProblemLog(store, api)
 	leaderboardService := newEventBoard(store, pointsService, api, problems)
+	members := newMemberKeeper(store, api, leaderboardService.refreshSoon)
 	voteService := competition.NewVoteService(store, firebaseClient, &voteBoard{api: api}, problems)
 
 	guildService := competition.NewGuildService(store)
@@ -95,8 +97,9 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		initializer:        initializer,
 		api:                api,
 		problems:           problems,
+		members:            members,
 		proofReminder:      &proofReminder{store: store, problems: problems},
-		ranks:              newRankKeeper(store, api, problems),
+		ranks:              newRankKeeper(store, api, problems, members),
 		eventService:       eventService,
 		voteService:        voteService,
 		snapshotService:    snapshotService,
@@ -180,6 +183,9 @@ func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 }
 
 func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if i.Type != discordgo.InteractionApplicationCommandAutocomplete {
+		b.noteActor(i)
+	}
 	switch i.Type {
 	case discordgo.InteractionApplicationCommand:
 		cmdName := i.ApplicationCommandData().Name
@@ -218,7 +224,7 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 		case joinButton:
 			b.handleJoinButton(s, i)
 		case myRankButton:
-			b.showRank(s, i, "You are not signed up yet. Click **Join**")
+			b.showRank(s, i)
 		}
 	case discordgo.InteractionModalSubmit:
 		if i.ModalSubmitData().CustomID == joinWindow {

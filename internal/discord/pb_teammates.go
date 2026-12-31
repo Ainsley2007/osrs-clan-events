@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -43,7 +44,9 @@ func guildMemberDisplayName(member *discordgo.Member) string {
 	return "Unknown"
 }
 
-func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw string) ([]database.ProofMember, error) {
+// resolvePBTeammates returns the members that are tagged in raw, who take part
+// from then on.
+func (b *Bot) resolvePBTeammates(ctx context.Context, guildID, submitterID, raw string) ([]database.ProofMember, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
@@ -65,19 +68,19 @@ func resolvePBTeammates(session *discordgo.Session, guildID, submitterID, raw st
 		}
 		seen[id] = struct{}{}
 
-		member, err := session.GuildMember(guildID, id)
-		if isNoMemberErr(err) {
+		member, err := b.session.GuildMember(guildID, id)
+		if isNoMember(err) {
 			return nil, usererr.New("<@%s> is not in this server", id)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("load teammate %s: %w", id, err)
 		}
+		if member.User == nil || !member.User.Bot {
+			if err := b.members.ensure(ctx, guildID, id); err != nil {
+				return nil, err
+			}
+		}
 		teammates = append(teammates, database.ProofMember{DiscordUserID: id, DisplayName: guildMemberDisplayName(member)})
 	}
 	return teammates, nil
-}
-
-// isNoMemberErr reports whether Discord says that a user is not in the server.
-func isNoMemberErr(err error) bool {
-	return hasCode(err, discordgo.ErrCodeUnknownMember, discordgo.ErrCodeUnknownUser)
 }

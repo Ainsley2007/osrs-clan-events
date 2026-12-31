@@ -247,6 +247,20 @@ func (d *fakeDiscord) join(kind string, users ...string) {
 	}
 }
 
+// leave lets someone leave the server, and comeBack lets them return.
+func (d *fakeDiscord) leave(user string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gone[user] = true
+	d.members[user] = nil
+}
+
+func (d *fakeDiscord) comeBack(user string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gone[user] = false
+}
+
 func (d *fakeDiscord) answerMember(method string, parts []string) (int, string) {
 	user := parts[0]
 	if d.gone[user] || strings.HasPrefix(user, "test:") {

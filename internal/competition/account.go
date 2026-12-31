@@ -55,14 +55,8 @@ func (s *AccountService) AddAccount(ctx context.Context, discordUserID, guildID,
 		return "", fmt.Errorf("look up account %s: %w", rsn, err)
 	}
 
-	// EnsureParticipant never overwrites an existing row, so a returning
-	// member keeps their accumulated points.
-	if err := s.store.EnsureParticipant(ctx, discordUserID, guildID); err != nil {
+	if _, err := s.store.EnsureMember(ctx, guildID, discordUserID, ranks.For); err != nil {
 		return "", fmt.Errorf("create participant: %w", err)
-	}
-	// From here on every other rank is a rank-up.
-	if err := s.store.SettleNewMemberRank(ctx, guildID, discordUserID, ranks.For); err != nil {
-		return "", fmt.Errorf("save first rank: %w", err)
 	}
 
 	if existing != nil {

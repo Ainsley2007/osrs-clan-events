@@ -175,8 +175,9 @@ func TestMyRankButton(t *testing.T) {
 		if diff := cmp.Diff(command, answer.Embeds[0]); diff != "" {
 			t.Errorf("card (-/rank +button):\n%s", diff)
 		}
-		if got := b.press(t, "stranger", "weekly-rank"); got != "You are not signed up yet. Click **Join**" {
-			t.Errorf("answer to someone who is not signed up = %q", got)
+		b.press(t, "guest", "weekly-rank")
+		if card := b.discord.cards[len(b.discord.cards)-1].Embeds; len(card) != 1 || card[0].Title != "Your rank: Sapphire" || !strings.HasPrefix(card[0].Description, "**0 points**\n") {
+			t.Errorf("answer to someone without an account = %+v", card)
 		}
 	})
 }

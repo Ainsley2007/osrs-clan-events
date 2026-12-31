@@ -64,9 +64,9 @@ func (f *failingAccountStore) AccountByRSN(context.Context, string, string) (*da
 	return nil, errBoom
 }
 
-func (f *failingAccountStore) EnsureParticipant(context.Context, string, string) error {
+func (f *failingAccountStore) EnsureMember(context.Context, string, string, func(int) int) (bool, error) {
 	f.ensured = true
-	return nil
+	return true, nil
 }
 
 func (f *failingAccountStore) SaveAccount(context.Context, *database.Account) error {

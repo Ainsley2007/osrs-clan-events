@@ -263,7 +263,7 @@ func TestPostStaysUntilTheLineIsThere(t *testing.T) {
 		b.react(t, "owner", pb.RejectEmoji, approved)
 		b.react(t, "owner", pb.ApproveEmoji, rejected)
 		b.wantLogLines(t,
-			"✅ **PB approved: Vorkath** · 01:00.00\n<@11>: +3,000 points\n<@19>: nothing\nApproved by <@owner>, earlier",
+			"✅ **PB approved: Vorkath** · 01:00.00\n<@11>, <@19>: +3,000 points each\nApproved by <@owner>, earlier",
 			"❌ **Drop split rejected: Bow** · 1B\n<@11>\nRejected by <@owner>, earlier")
 		if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].waits() {
 			t.Errorf("#pb-and-split-proofs = %+v, want one finished post", posts)

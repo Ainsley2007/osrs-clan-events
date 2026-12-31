@@ -122,7 +122,8 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 			t.Fatalf("SaveAccount: %v", err)
 		}
 		b := &devBot{store: store, discord: newFakeDiscord(), hiscores: &fakeHiscores{}, clock: filepath.Join(dir, "dev-clock.txt")}
-		b.discord.join("", "user")
+		b.discord.join("", "user", "owner")
+		b.discord.join("bot", "bot")
 		b.start(t)
 		defer func() { b.stop() }()
 		test(t, b)
@@ -171,6 +172,7 @@ func (b *devBot) build(t *testing.T) {
 	api := api{session: session}
 	problems := newProblemLog(b.store, api)
 	board := newEventBoard(b.store, points, api, problems)
+	members := newMemberKeeper(b.store, api, board.refreshSoon)
 	votes := competition.NewVoteService(b.store, b.metrics, &voteBoard{api: api}, problems)
 	pbBoard := newPBBoard(b.store, api, problems)
 	running, stopRunning := context.WithCancel(context.Background())
@@ -194,8 +196,9 @@ func (b *devBot) build(t *testing.T) {
 		initializer:        newGuildInitializer(api, b.store, board, pbBoard, votes, problems),
 		api:                api,
 		problems:           problems,
+		members:            members,
 		proofReminder:      &proofReminder{store: b.store, problems: problems},
-		ranks:              newRankKeeper(b.store, api, problems),
+		ranks:              newRankKeeper(b.store, api, problems, members),
 		notifier:           NewSessionNotifier(api),
 		initInProgress:     make(map[string]bool),
 	}
@@ -215,7 +218,7 @@ func (b *devBot) command(user, name string, options ...*discordgo.ApplicationCom
 
 // beginCommand does not wait for the part of the command that runs in the background.
 func (b *devBot) beginCommand(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) {
-	b.handlers[name].Handler(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
+	b.interactionCreate(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
 		Member: &discordgo.Member{User: b.discord.user(user)},
 		Data: discordgo.ApplicationCommandInteractionData{Name: name, Options: options, Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
