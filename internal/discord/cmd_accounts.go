@@ -196,9 +196,13 @@ func (b *Bot) renameAccount(ctx context.Context, i *discordgo.InteractionCreate,
 		return accountsMessage{}, err
 	}
 	if result.Problem == 0 {
-		b.accountsChanged(i, owner, fmt.Sprintf("✏️ %s is now %s", codeName(from), codeName(result.Name)))
+		b.accountsChanged(i, owner, renamedLine(from, result.Name))
 	}
 	return b.accountsCardWith(newsAboutRenamed(from, result, owner.self))(ctx, owner)
+}
+
+func renamedLine(from, to string) string {
+	return fmt.Sprintf("✏️ %s is now %s", codeName(from), codeName(to))
 }
 
 // rename gives the account that a custom ID is about another name.
@@ -248,13 +252,13 @@ func codeNames(names []string) string {
 
 // accountsChanged updates the weekly post and tells the admins.
 func (b *Bot) accountsChanged(i *discordgo.InteractionCreate, owner accountOwner, what string) {
-	b.leaderboardService.refreshSoon(i.GuildID)
+	b.leaderboardService.refreshSoon(owner.guildID)
 	actorID, _ := interactionActorID(i)
 	line := what + " of <@" + owner.id + ">"
 	if !owner.self {
 		line += ", by <@" + actorID + ">"
 	}
-	b.wg.Go(func() { b.logAction(context.Background(), i.GuildID, line) })
+	b.wg.Go(func() { b.logAction(context.Background(), owner.guildID, line) })
 }
 
 // accountsCardWith returns what draws the card of a member again.

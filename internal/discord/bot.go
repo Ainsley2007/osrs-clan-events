@@ -220,6 +220,10 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 			b.handleAccountsClick(s, i, click)
 			return
 		}
+		if click, ok := parseMissingAccountID(button); ok {
+			b.handleChangeName(s, i, click)
+			return
+		}
 		if postKey, ok := strings.CutPrefix(button, rankDoneButton); ok {
 			b.handleRankDone(s, i, postKey)
 			return
@@ -234,6 +238,8 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 		window := i.ModalSubmitData().CustomID
 		if click, ok := parseAccountsID(window); ok {
 			b.handleAccountsWindow(s, i, click)
+		} else if click, ok := parseMissingAccountID(window); ok {
+			b.handleNewName(s, i, click)
 		} else if window == oldJoinWindow {
 			b.handleOldJoinWindow(s, i)
 		}

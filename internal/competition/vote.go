@@ -69,9 +69,9 @@ type ProblemLog interface {
 	Report(ctx context.Context, guildID, problem, message string)
 	// Solve tells that a problem is over if the admins know about it.
 	Solve(ctx context.Context, guildID, problem, message string)
-	// ReportMissingAccounts tells which accounts are not on the hiscores, and
-	// which no longer are missing.
-	ReportMissingAccounts(ctx context.Context, guildID string, rsns []string)
+	// ReportMissingAccounts tells about the accounts that are not on the
+	// hiscores, once each until they are found again.
+	ReportMissingAccounts(ctx context.Context, guildID string, missing []*database.MissingAccountNotification)
 }
 
 // VoteService runs the weekly polls for the next boss and skill. OpenPolls,

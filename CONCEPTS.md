@@ -243,7 +243,7 @@ The single guild log-channel message that reports completed and newly started BO
 _Avoid_: Per-competition completion message, separate weekly missing-accounts message, per-account log embed
 
 **Missing Account Notification**:
-A persisted record that a participant's RSN could not be found on Hiscores; the affected player is notified by DM. A new name closes the record, so a later miss is a new one.
+A persisted record that a participant's RSN could not be found on Hiscores; the affected player is notified by DM, with a button to change the name. A new name closes the record, so a later miss is a new one.
 _Avoid_: Account Not Found log embed, per-account log warning, hourly log spam
 
 **Parked Account**:

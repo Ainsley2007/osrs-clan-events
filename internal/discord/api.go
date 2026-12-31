@@ -311,14 +311,15 @@ func (a api) endPoll(ctx context.Context, channelID, messageID string) error {
 	return a.call(ctx, http.MethodPost, endpoint, endpoint, nil, nil)
 }
 
-func (a api) directMessage(ctx context.Context, userID string, embed *discordgo.MessageEmbed) error {
+func (a api) directMessage(ctx context.Context, userID string, message *discordgo.MessageSend) error {
 	var channel discordgo.Channel
 	endpoint := discordgo.EndpointUserChannels("@me")
 	body := map[string]string{"recipient_id": userID}
 	if err := a.call(ctx, http.MethodPost, endpoint, endpoint, body, &channel); err != nil {
 		return err
 	}
-	return a.sendEmbed(ctx, channel.ID, embed)
+	_, err := a.send(ctx, channel.ID, message)
+	return err
 }
 
 // isOwn reports whether the bot wrote the message.

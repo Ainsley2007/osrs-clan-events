@@ -30,6 +30,7 @@ type fakeDiscord struct {
 	adminLog []string       // embeds in the channel "logs"
 	colors   []int          // of the embeds in adminLog
 	dms      int
+	private  []shownMessage // to members
 
 	roles       []*discordgo.Role   // without @everyone
 	names       map[string]string   // display names by user ID; without one it is the ID
@@ -316,6 +317,11 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	case path == "/guilds/g1/channels":
 		return d.answerGuildChannels(r.Method, body, sent)
 	case parts[0] == "channels" && parts[1] == "dm":
+		private := shownMessage{content: sent.Content, embeds: sent.Embeds}
+		if sent.Components != nil {
+			private.rows = *sent.Components
+		}
+		d.private = append(d.private, private)
 		return http.StatusOK, `{}`
 	case parts[0] == "channels":
 		return d.answerChannel(r, parts[1], parts[2:], sent, name)

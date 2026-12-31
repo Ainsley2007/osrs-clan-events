@@ -163,7 +163,7 @@ func TestStartWithManyAccounts(t *testing.T) {
 					return
 				}
 				wantContains(t, "reply", reply, "⚠️ **The week did not start:** "+tt.why, "ry `/start` again")
-				fixNames := strings.Contains(reply, "fix it with `/rename` or `/remove`") && strings.Contains(reply, "try again later")
+				fixNames := strings.Contains(reply, "fix it with `/accounts` and try `/start` again") && strings.Contains(reply, "try again later")
 				if tooFew := len(notFound) == manyAccounts/2; fixNames != tooFew {
 					t.Errorf("reply = %q, tells to check the names: %v, want %v", reply, fixNames, tooFew)
 				}

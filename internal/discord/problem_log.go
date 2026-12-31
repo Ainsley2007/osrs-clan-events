@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -96,30 +95,28 @@ func (l *problemLog) reportPBBoards(ctx context.Context, guildID string, err err
 }
 
 // ReportMissingAccounts compares the accounts that are not on the hiscores with
-// those the admins know of. All new ones go in one message.
-func (l *problemLog) ReportMissingAccounts(ctx context.Context, guildID string, rsns []string) {
+// those the admins know of. All new ones go in one message. One that is found
+// again is forgotten, so that the next time it is a new one.
+func (l *problemLog) ReportMissingAccounts(ctx context.Context, guildID string, missing []*database.MissingAccountNotification) {
 	l.withProblems(ctx, guildID, func(ctx context.Context, reported map[string]time.Time) {
-		missing := make(map[string]bool)
-		var added, found []string
-		for _, rsn := range slices.Sorted(slices.Values(rsns)) {
-			if _, known := reported[problemAccount+rsn]; !known && !missing[rsn] {
-				added = append(added, rsn)
+		still := make(map[string]bool)
+		var added, names []string
+		for _, account := range slices.SortedFunc(slices.Values(missing), func(a, b *database.MissingAccountNotification) int { return strings.Compare(a.RSN, b.RSN) }) {
+			problem := problemAccount + account.RSN
+			if _, known := reported[problem]; !known {
+				added = append(added, problem)
+				names = append(names, codeName(account.RSN)+" of "+memberLabel(account.DiscordUserID))
 			}
-			missing[rsn] = true
+			still[problem] = true
 		}
-		for _, problem := range slices.Sorted(maps.Keys(reported)) {
-			if rsn, ok := strings.CutPrefix(problem, problemAccount); ok && !missing[rsn] {
-				found = append(found, rsn)
-			}
-		}
-		if len(added) > 0 && l.post(ctx, guildID, fmt.Sprintf("⚠️ Not found on the hiscores: %s. If a name changed, fix it with `/rename`.", rsnPreview(added)), colorProblem) {
-			for _, rsn := range added {
-				l.save(ctx, guildID, problemAccount+rsn)
+		for problem := range reported {
+			if strings.HasPrefix(problem, problemAccount) && !still[problem] {
+				l.forget(ctx, guildID, problem)
 			}
 		}
-		if len(found) > 0 && l.post(ctx, guildID, fmt.Sprintf("✅ No longer missing on the hiscores: %s.", rsnPreview(found)), colorSolved) {
-			for _, rsn := range found {
-				l.forget(ctx, guildID, problemAccount+rsn)
+		if len(added) > 0 && l.post(ctx, guildID, "⚠️ Not on the hiscores: "+rsnPreview(names)+"\nIf a name changed, fix it with `/accounts`", colorProblem) {
+			for _, problem := range added {
+				l.save(ctx, guildID, problem)
 			}
 		}
 	})

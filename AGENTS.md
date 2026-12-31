@@ -86,6 +86,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Ranks: list and pictures | `internal/ranks/`; the database stores only the number of a rank |
 | Who is in: everybody in the server except bots | `internal/discord/members.go` (full list, and one person sooner), `internal/database/sqlite_participants.go` |
 | `/accounts`: the card, its buttons and windows | `internal/discord/cmd_accounts.go`, `accounts_card.go` (texts, custom IDs), `internal/competition/account.go` (rules), `internal/database/sqlite_account_names.go` (one owner per name) |
+| Private message about a missing account and its button | `internal/discord/missing_account.go` |
 | Rank of a member | `internal/database/sqlite_ranks.go` (never drops, except by a correction), `internal/scheduler/ranks.go` (when) |
 | Rank roles, rank-up posts | `internal/discord/rank_keeper.go`, `rank_roles.go`, `rank_posts.go`; `rank_api.go` keeps their rate limits apart |
 | `/rank` | `internal/discord/cmd_rank.go` |

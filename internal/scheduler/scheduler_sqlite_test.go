@@ -87,16 +87,19 @@ func (r *recordingDiscord) Solve(_ context.Context, _, problem, _ string) {
 	r.solved = append(r.solved, problem)
 }
 
-func (r *recordingDiscord) ReportMissingAccounts(_ context.Context, _ string, rsns []string) {
-	r.missing = rsns
+func (r *recordingDiscord) ReportMissingAccounts(_ context.Context, _ string, missing []*database.MissingAccountNotification) {
+	r.missing = nil
+	for _, m := range missing {
+		r.missing = append(r.missing, m.RSN)
+	}
 }
 
 func (r *recordingDiscord) SendRolloverCompleteLog(_ context.Context, channelID string, completed, next []RolloverEvent, unresolvedRSNs []string) {
 	r.rolloverLogs = append(r.rolloverLogs, rolloverLog{channelID, completed, next, unresolvedRSNs})
 }
 
-func (r *recordingDiscord) SendAccountNotFoundDM(_ context.Context, _, _, rsn string) error {
-	r.dms = append(r.dms, rsn)
+func (r *recordingDiscord) SendAccountNotFoundDM(_ context.Context, missing *database.MissingAccountNotification) error {
+	r.dms = append(r.dms, missing.RSN)
 	return nil
 }
 

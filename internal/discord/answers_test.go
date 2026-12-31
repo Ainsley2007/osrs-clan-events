@@ -2,9 +2,7 @@ package discord
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -189,40 +187,6 @@ func TestErrorText(t *testing.T) {
 	}
 }
 
-func TestPrivateMessageAboutAnAccount(t *testing.T) {
-	runDevBot(t, func(t *testing.T, b *devBot) {
-		message := func() *discordgo.MessageEmbed {
-			t.Helper()
-			var sent []byte
-			b.setIntercept(func(r *http.Request) (*http.Response, error) {
-				if strings.HasSuffix(r.URL.Path, "/channels/dm/messages") {
-					sent = readBody(t, r)
-				}
-				return nil, nil
-			})
-			if err := b.notifier.SendAccountNotFoundDM(t.Context(), "user", "g1", "Zezima"); err != nil {
-				t.Fatal(err)
-			}
-			b.setIntercept(nil)
-			return cardIn(t, sent)
-		}
-		const text = "Did you change the name? Type `/rename` in %s. Until then its kills and XP do not count."
-		want := &discordgo.MessageEmbed{Title: "Zezima is not on the hiscores", Description: strings.Replace(text, "%s", "your server", 1), Color: 0xFF9900}
-		if diff := cmp.Diff(want, message()); diff != "" {
-			t.Errorf("message (-want +got):\n%s", diff)
-		}
-		guild, err := b.session.State.Guild("g1")
-		if err != nil {
-			t.Fatal(err)
-		}
-		guild.Name = "Iron_Clan"
-		want.Description = strings.Replace(text, "%s", "**Iron\\_Clan**", 1)
-		if diff := cmp.Diff(want, message()); diff != "" {
-			t.Errorf("message (-want +got):\n%s", diff)
-		}
-	})
-}
-
 func TestListOfCommands(t *testing.T) {
 	b := &Bot{}
 	b.setupCommands()
@@ -243,24 +207,4 @@ func TestListOfCommands(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("descriptions (-want +got):\n%s", diff)
 	}
-}
-
-func cardIn(t *testing.T, body []byte) *discordgo.MessageEmbed {
-	t.Helper()
-	var sent discordgo.MessageSend
-	if err := json.Unmarshal(body, &sent); err != nil || len(sent.Embeds) != 1 {
-		t.Fatalf("message = %s, %v, want one card", body, err)
-	}
-	return sent.Embeds[0]
-}
-
-// readBody reads what a request sends, and leaves it there.
-func readBody(t *testing.T, r *http.Request) []byte {
-	t.Helper()
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	return body
 }

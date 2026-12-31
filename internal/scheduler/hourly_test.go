@@ -140,7 +140,7 @@ type dmNotifier struct {
 	calls int
 }
 
-func (n *dmNotifier) SendAccountNotFoundDM(context.Context, string, string, string) error {
+func (n *dmNotifier) SendAccountNotFoundDM(context.Context, *database.MissingAccountNotification) error {
 	n.calls++
 	return n.err
 }
