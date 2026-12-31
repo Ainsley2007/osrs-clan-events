@@ -384,7 +384,7 @@ func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 		if time.Since(start) < cmdTimeout {
 			t.Fatal("the command did not use up its time")
 		}
-		b.wantLogLines(t, "➕ Added `Second` of <@11>")
+		b.wantLogLines(t, "➕ Added `Second`")
 		slowLog()
 		b.addPoints(ada, 40)
 		b.wantLogLines(t, "➕ <@owner> gave <@11> 40 points")
@@ -399,7 +399,7 @@ func TestStopStillSendsTheLineOfACommand(t *testing.T) {
 		if err := b.Stop(); err != nil {
 			t.Fatal(err)
 		}
-		b.wantLogLines(t, "➕ Added `Second` of <@11>")
+		b.wantLogLines(t, "➕ Added `Second`")
 	})
 }
 

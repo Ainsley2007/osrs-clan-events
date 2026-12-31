@@ -44,6 +44,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - **Add** takes several names at once and looks each of them up on the hiscores. A name that is not there, or that somebody else in the server has, is refused. If the hiscores do not answer, the account is added and the hourly check looks at it later.
 - An account of someone who left the server goes to the next member who adds it, and starts fresh for that week.
 - **Rename** keeps what the account did this week. **Remove** asks first; the points and the rank of the member stay.
+- The log channel gets a card about every change, with the member on top and the admin who did it, if it was not the member.
 
 ### Ranks
 

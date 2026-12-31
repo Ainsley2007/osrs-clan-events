@@ -2,7 +2,10 @@ package discord
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -86,7 +89,9 @@ func TestChangeTheNameInThePrivateMessage(t *testing.T) {
 			b.wantShown(t, "Acc 11 is not on the hiscores\n"+missingText+"\n"+line+"\n[Change the name]")
 			b.pressPrivately(t, ada, b.lastShown(t).buttonIn(t, "Change the name"))
 		}
+		b.discord.takeAdminLog()
 		b.sendPrivately(t, ada, "Ada_Iron")
+		b.wantAccountCards(t, "Ada (https://cdn.discordapp.com/embed/avatars/0.png)\n✏️ `Acc 11` is now `Ada_Iron`\n80848e")
 		if done := b.wantShown(t, "Acc 11 is now Ada\\_Iron\nIts kills and XP count again."); done.embeds[0].Color != colorSolved {
 			t.Errorf("color = %x, want green", done.embeds[0].Color)
 		}
@@ -104,7 +109,16 @@ func TestChangeTheNameInThePrivateMessage(t *testing.T) {
 		message = b.goMissing(t, "Ada_Iron")
 		b.pressPrivately(t, ada, message.buttonIn(t, "Change the name"))
 		b.hiscoresSay(map[string]error{"Ada Main": errNoAnswer})
+		b.setIntercept(func(r *http.Request) (*http.Response, error) { // no answer about the member
+			if strings.HasSuffix(r.URL.Path, "/members/"+ada) {
+				return nil, errors.New("connection reset")
+			}
+			return nil, nil
+		})
+		b.discord.takeAdminLog()
 		b.sendPrivately(t, ada, "Ada Main")
+		b.setIntercept(nil)
+		b.wantAccountCards(t, "Ada (https://cdn.discordapp.com/embed/avatars/0.png)\n✏️ `Ada_Iron` is now `Ada Main`\n80848e")
 		b.wantShown(t, "Ada\\_Iron is now Ada Main\nThe hiscores do not answer now, so the bot checks it later.")
 
 		b.hiscoresSay(nil)

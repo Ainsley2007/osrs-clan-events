@@ -204,7 +204,7 @@ func (d *fakeDiscord) takeRoleChanges() []string {
 }
 
 func (d *fakeDiscord) user(id string) *discordgo.User {
-	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id)}
+	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id), Avatar: d.avatars[id]}
 }
 
 // clicker is who uses a button or a command, as Discord sends them along.
@@ -219,7 +219,7 @@ func (d *fakeDiscord) clicker(id string) *discordgo.Member {
 func (d *fakeDiscord) memberJSON(id string) map[string]any {
 	kind := d.people[id]
 	return map[string]any{
-		"user":  map[string]any{"id": id, "username": d.user(id).Username, "bot": kind == "bot"},
+		"user":  map[string]any{"id": id, "username": d.user(id).Username, "avatar": d.avatars[id], "bot": kind == "bot"},
 		"roles": append([]string{}, d.members[id]...), "pending": kind == "pending",
 	}
 }

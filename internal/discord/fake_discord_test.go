@@ -20,17 +20,19 @@ import (
 // or when the bot ends it. A few seconds later its results are final and
 // Discord posts a message about them by itself.
 type fakeDiscord struct {
-	mu       sync.Mutex
-	lastID   int64
-	channels []*fakeChannel // all that exist
-	made     []string       // names of the channels and messages the bot made, in order
-	changes  []string       // "METHOD path" of every request that changes the server
-	polls    []*fakePoll    // also deleted ones
-	replies  []string       // what the admin sees
-	adminLog []string       // embeds in the channel "logs"
-	colors   []int          // of the embeds in adminLog
-	dms      int
-	private  []shownMessage // to members
+	mu         sync.Mutex
+	lastID     int64
+	channels   []*fakeChannel            // all that exist
+	made       []string                  // names of the channels and messages the bot made, in order
+	changes    []string                  // "METHOD path" of every request that changes the server
+	polls      []*fakePoll               // also deleted ones
+	replies    []string                  // what the admin sees
+	adminLog   []string                  // embeds in the channel "logs"
+	colors     []int                     // of the embeds in adminLog
+	adminCards []*discordgo.MessageEmbed // the same as in adminLog
+	avatars    map[string]string         // hashes of pictures by user ID
+	dms        int
+	private    []shownMessage // to members
 
 	roles       []*discordgo.Role   // without @everyone
 	names       map[string]string   // display names by user ID; without one it is the ID
@@ -103,7 +105,7 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, members: map[string][]string{}, admins: map[string]bool{"owner": true}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}}
+	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, avatars: map[string]string{}, members: map[string][]string{}, admins: map[string]bool{"owner": true}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }
@@ -403,6 +405,7 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 			for _, embed := range sent.Embeds {
 				d.adminLog = append(d.adminLog, embed.Title+" "+embed.Description)
 				d.colors = append(d.colors, embed.Color)
+				d.adminCards = append(d.adminCards, embed)
 			}
 		} else {
 			d.made = append(d.made, name)
@@ -544,7 +547,7 @@ func (d *fakeDiscord) takeAdminLog() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	taken := d.adminLog
-	d.adminLog, d.colors = nil, nil
+	d.adminLog, d.colors, d.adminCards = nil, nil, nil
 	return taken
 }
 

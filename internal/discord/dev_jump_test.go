@@ -213,6 +213,9 @@ func (b *devBot) command(user, name string, options ...*discordgo.ApplicationCom
 	b.wg.Wait()
 	b.discord.mu.Lock()
 	defer b.discord.mu.Unlock()
+	if len(b.discord.replies) == 0 {
+		return "" // only a window
+	}
 	return b.discord.replies[len(b.discord.replies)-1]
 }
 

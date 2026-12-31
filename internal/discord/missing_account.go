@@ -102,7 +102,7 @@ func (b *Bot) newNameResult(ctx context.Context, i *discordgo.InteractionCreate,
 		card.Description += "\n" + refusedName(result, true)
 		return card, buttons
 	}
-	b.accountsChanged(i, accountOwner{guildID: click.guildID, id: userID, self: true}, renamedLine(from, result.Name))
+	b.renamedPrivately(ctx, i, click.guildID, renamedLine(from, result.Name))
 	text := "Its kills and XP count again."
 	if result.Unchecked {
 		text = checkedLater + "."
@@ -112,6 +112,21 @@ func (b *Bot) newNameResult(ctx context.Context, i *discordgo.InteractionCreate,
 		Description: text,
 		Color:       colorSolved,
 	}, []discordgo.MessageComponent{}
+}
+
+// renamedPrivately tells the admins about a new name, unless the member left.
+func (b *Bot) renamedPrivately(ctx context.Context, i *discordgo.InteractionCreate, guildID, what string) {
+	user, _ := interactionActor(i)
+	member, err := b.members.find(ctx, guildID, user.ID)
+	if errors.Is(err, errNotHere) {
+		return
+	}
+	if member == nil {
+		member = &discordgo.Member{User: user}
+	}
+	owner := ownerFrom(guildID, member)
+	owner.self = true
+	b.accountsChanged(i, owner, what, colorRenamed)
 }
 
 func solvedAlready(click missingAccountClick) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {

@@ -90,11 +90,15 @@ func parseAccountsID(customID string) (accountsClick, bool) {
 	return accountsClick{action, ownerID, rest}, ownerID != ""
 }
 
+// colorRenamed is the grey of a change that is not good or bad.
+const colorRenamed = 0x80848E
+
 // accountOwner is whose accounts are on a card.
 type accountOwner struct {
 	guildID string
 	id      string
 	name    string
+	picture string
 	self    bool // they look at it themselves
 }
 

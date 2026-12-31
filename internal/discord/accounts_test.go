@@ -569,3 +569,87 @@ func TestLongTextsAboutAccountsFit(t *testing.T) {
 		t.Errorf("text of %d characters", len(text))
 	}
 }
+
+// wantAccountCards checks the cards in the log channel since the last call: who
+// is on top, what happened, the color and who did it.
+func (b *devBot) wantAccountCards(t *testing.T, want ...string) {
+	t.Helper()
+	b.discord.mu.Lock()
+	cards := b.discord.adminCards
+	b.discord.mu.Unlock()
+	b.discord.takeAdminLog()
+	var got []string
+	for _, card := range cards {
+		line := fmt.Sprintf("%s\n%x", card.Description, card.Color)
+		if card.Author != nil {
+			line = card.Author.Name + " (" + card.Author.IconURL + ")\n" + line
+		}
+		if card.Footer != nil {
+			line += "\n" + card.Footer.Text
+		}
+		got = append(got, line)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("cards for the admins (-want +got):\n%s", diff)
+	}
+}
+
+func TestAdminsSeeChangedAccounts(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.discord.names[nora], b.discord.avatars[nora] = "No_ra*", "abc"
+		b.discord.names["owner"] = "Cleo_"
+		const top = "No_ra* (https://cdn.discordapp.com/avatars/19/abc.png)\n"
+		b.discord.takeAdminLog()
+
+		b.command(nora, "accounts")
+		b.hiscoresSay(map[string]error{"Nobody": errNotFound})
+		b.send(t, nora, "Nobody")
+		b.wantAccountCards(t)
+		b.clickOn(t, nora, "Add")
+		b.send(t, nora, "Ada Main\nNobody\nAda Alt\nada main")
+		b.wantAccountCards(t, top+"➕ Added `Ada Main` and `Ada Alt`\n57f287")
+		b.clickOn(t, nora, "Rename")
+		b.pick(t, nora, b.lastShown(t), "Ada Alt")
+		b.send(t, nora, "Nobody")
+		b.wantAccountCards(t)
+		b.clickOn(t, nora, "Rename")
+		b.pick(t, nora, b.lastShown(t), "Ada Alt")
+		b.send(t, nora, "Ada Iron")
+		b.wantAccountCards(t, top+"✏️ `Ada Alt` is now `Ada Iron`\n80848e")
+		b.clickOn(t, nora, "Remove")
+		b.pick(t, nora, b.lastShown(t), "Ada Iron")
+		b.clickOn(t, nora, "Keep it")
+		b.wantAccountCards(t)
+
+		b.command("owner", "accounts", userOption(nora))
+		b.clickOn(t, "owner", "Add")
+		b.send(t, "owner", "A, B, C")
+		b.wantAccountCards(t, top+"➕ Added `A`, `B` and `C`\n57f287\nDone by Cleo_")
+		b.clickOn(t, "owner", "Rename")
+		b.pick(t, "owner", b.lastShown(t), "C")
+		b.send(t, "owner", "D")
+		b.wantAccountCards(t, top+"✏️ `C` is now `D`\n80848e\nDone by Cleo_")
+		b.clickOn(t, "owner", "Remove")
+		b.pick(t, "owner", b.lastShown(t), "D")
+		b.clickOn(t, "owner", "Remove")
+		b.wantAccountCards(t, top+"➖ Removed `D`\ned4245\nDone by Cleo_")
+
+		// Discord does not answer about the member.
+		b.clickOn(t, "owner", "Add")
+		b.setIntercept(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/members/"+nora) {
+				return nil, errors.New("connection reset")
+			}
+			return nil, nil
+		})
+		b.send(t, "owner", "E")
+		b.wantAccountCards(t, "No_ra* ()\n➕ Added `E`\n57f287\nDone by Cleo_")
+	})
+}
+
+func TestAPictureForThisServer(t *testing.T) {
+	owner := ownerFrom("g1", &discordgo.Member{Nick: "Ada", Avatar: "abc", User: &discordgo.User{ID: "11"}})
+	if owner.picture != "https://cdn.discordapp.com/guilds/g1/users/11/avatars/abc.png" || owner.name != "Ada" {
+		t.Errorf("owner = %+v", owner)
+	}
+}

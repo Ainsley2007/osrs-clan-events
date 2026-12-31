@@ -178,7 +178,7 @@ func (b *Bot) addAccounts(s *discordgo.Session, i *discordgo.InteractionCreate, 
 			}
 		}
 		if len(added) > 0 {
-			b.accountsChanged(i, owner, "➕ Added "+codeNames(added))
+			b.accountsChanged(i, owner, "➕ Added "+codeNames(added), colorSolved)
 		}
 		if err != nil {
 			return accountsMessage{}, err
@@ -196,7 +196,7 @@ func (b *Bot) renameAccount(ctx context.Context, i *discordgo.InteractionCreate,
 		return accountsMessage{}, err
 	}
 	if result.Problem == 0 {
-		b.accountsChanged(i, owner, renamedLine(from, result.Name))
+		b.accountsChanged(i, owner, renamedLine(from, result.Name), colorRenamed)
 	}
 	return b.accountsCardWith(newsAboutRenamed(from, result, owner.self))(ctx, owner)
 }
@@ -234,7 +234,7 @@ func (b *Bot) removeAccount(ctx context.Context, i *discordgo.InteractionCreate,
 	if err != nil {
 		return accountsMessage{}, err
 	}
-	b.accountsChanged(i, owner, "➖ Removed "+codeName(account.RSN))
+	b.accountsChanged(i, owner, "➖ Removed "+codeName(account.RSN), colorProblem)
 	return b.accountsCardWith(accountNews{lines: []string{"➖ " + codeName(account.RSN) + " is removed"}})(ctx, owner)
 }
 
@@ -251,14 +251,14 @@ func codeNames(names []string) string {
 }
 
 // accountsChanged updates the weekly post and tells the admins.
-func (b *Bot) accountsChanged(i *discordgo.InteractionCreate, owner accountOwner, what string) {
+func (b *Bot) accountsChanged(i *discordgo.InteractionCreate, owner accountOwner, what string, color int) {
 	b.leaderboardService.refreshSoon(owner.guildID)
-	actorID, _ := interactionActorID(i)
-	line := what + " of <@" + owner.id + ">"
+	card := adminEmbed(what, color)
+	card.Author = &discordgo.MessageEmbedAuthor{Name: owner.name, IconURL: owner.picture}
 	if !owner.self {
-		line += ", by <@" + actorID + ">"
+		card.Footer = &discordgo.MessageEmbedFooter{Text: "Done by " + guildMemberDisplayName(i.Member)}
 	}
-	b.wg.Go(func() { b.logAction(context.Background(), owner.guildID, line) })
+	b.wg.Go(func() { b.logCard(context.Background(), owner.guildID, card) })
 }
 
 // accountsCardWith returns what draws the card of a member again.
@@ -357,15 +357,42 @@ func (b *Bot) answerWithCard(s *discordgo.Session, i *discordgo.InteractionCreat
 // one who clicks must be in the server.
 func (b *Bot) accountOwner(ctx context.Context, i *discordgo.InteractionCreate, ownerID string) (accountOwner, error) {
 	if ownerID == i.Member.User.ID {
-		return accountOwner{guildID: i.GuildID, id: ownerID, name: guildMemberDisplayName(i.Member), self: true}, nil
+		owner := ownerFrom(i.GuildID, i.Member)
+		owner.self = true
+		return owner, nil
 	}
 	member, err := b.members.find(ctx, i.GuildID, ownerID)
 	if err != nil {
 		return accountOwner{}, err
 	}
-	name := ownerID // if Discord does not answer
-	if member != nil {
-		name = guildMemberDisplayName(member)
+	if member == nil {
+		return accountOwner{guildID: i.GuildID, id: ownerID, name: nameWithoutDiscord(i, ownerID)}, nil
 	}
-	return accountOwner{guildID: i.GuildID, id: ownerID, name: name}, nil
+	return ownerFrom(i.GuildID, member), nil
+}
+
+func ownerFrom(guildID string, member *discordgo.Member) accountOwner {
+	inServer := *member
+	inServer.GuildID = guildID // Discord leaves it out, and a picture for this server needs it
+	return accountOwner{guildID: guildID, id: member.User.ID, name: guildMemberDisplayName(member), picture: inServer.AvatarURL("")}
+}
+
+// nameWithoutDiscord is the best name that a click or a command has itself, for
+// when Discord does not answer about a member.
+func nameWithoutDiscord(i *discordgo.InteractionCreate, userID string) string {
+	switch data := i.Data.(type) {
+	case discordgo.ApplicationCommandInteractionData:
+		if data.Resolved != nil && data.Resolved.Users[userID] != nil {
+			member := discordgo.Member{User: data.Resolved.Users[userID]}
+			if resolved := data.Resolved.Members[userID]; resolved != nil {
+				member.Nick = resolved.Nick
+			}
+			return guildMemberDisplayName(&member)
+		}
+	case discordgo.ModalSubmitInteractionData:
+		if click, ok := parseAccountsID(data.CustomID); ok && click.action == accountsAdd && click.rest != "" {
+			return click.rest
+		}
+	}
+	return userID
 }
