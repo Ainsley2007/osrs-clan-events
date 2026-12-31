@@ -338,7 +338,7 @@ func TestReminderCountsSplits(t *testing.T) {
 
 func TestWholeRoundWithPBAndSplit(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.payFrom(t, database.PointSourceCorrection, ada, 5_000)
 		b.startOfMinute(t)
 

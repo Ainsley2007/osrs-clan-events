@@ -84,7 +84,7 @@ func TestAWholeRound(t *testing.T) {
 			letSchedulerRun()
 		}
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.players("owner", "add")
 		// From Wednesday 30 December 12:00 to Sunday 00:00.
 		b.wantEvents(t, "# Quarter 4, week 13 of 13")
@@ -166,7 +166,7 @@ func TestWeeklyPostIsUpdatedEveryHour(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
 		b.players("owner", "add")
-		b.command("owner", "start")
+		b.startWeek(t)
 		before := b.discord.weeklyPost(t)
 		time.Sleep(26 * time.Hour)
 		synctest.Wait()
@@ -180,7 +180,7 @@ func TestWeeklyPostIsUpdatedEveryHour(t *testing.T) {
 func TestWarmUpWeek(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		text := render(b.discord.weeklyPost(t))
 		wantContains(t, "warm-up post", text, "# Warm-up week\n", "\nPoints for the boss and the skill start later")
 		if strings.Contains(text, " points") || strings.Contains(text, "Quarter") {
@@ -198,7 +198,7 @@ func TestWarmUpWeek(t *testing.T) {
 func TestMissedWeeksAreCaughtUp(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.stop()
 		time.Sleep(3 * 7 * 24 * time.Hour)
 		b.start(t)
@@ -212,7 +212,7 @@ func TestMissedWeeksAreCaughtUp(t *testing.T) {
 func TestDeletedPostAndPollDoNotStopTheBot(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		events, vote := b.discord.channelNamed(eventsName), b.discord.channelNamed(voteName)
@@ -243,7 +243,7 @@ func TestLostReplyDoesNotGiveASecondPost(t *testing.T) {
 			}
 			return nil, errors.New("connection reset")
 		}
-		b.command("owner", "start")
+		b.startWeek(t)
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		b.wantEvents(t, "# Quarter 4, week 13 of 13")
@@ -254,7 +254,7 @@ func TestBrokenWeeklyPostIsReportedOnceAndWhenSolved(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.skipRanksLine(t)
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.discord.takeAdminLog()
 		b.discord.setFail(func(method, path, name string) (int, string) {
 			if method == http.MethodPatch && name == eventsName {
@@ -282,7 +282,7 @@ func TestBrokenWeeklyPostIsReportedOnceAndWhenSolved(t *testing.T) {
 func TestRefusedPollRemovalGoesOn(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		b.discord.takeAdminLog()
@@ -306,13 +306,13 @@ func TestRefusedPollRemovalGoesOn(t *testing.T) {
 func TestOnlyOneOfTheTwoEventsRuns(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
-		if err := b.store.DeactivateEvent(t.Context(), b.event(t, database.EventTypeSOTW).ID); err != nil {
+		b.startWeek(t)
+		b.stop() // it would start the other one
+		b.exec(t, `DELETE FROM events WHERE type = 'sotw'`)
+		if err := b.initializer.Publish(t.Context(), "g1", false); err != nil {
 			t.Fatal(err)
 		}
-		b.jump("owner", "sunday")
-		letSchedulerRun()
-		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
 		if got := len(b.discord.weeklyPost(t).embeds); got != 2 {
 			t.Errorf("%d cards, want the Boss and the quarter", got)
 		}
@@ -342,7 +342,7 @@ func TestDiscordTroubleNeverHoldsUpANewWeek(t *testing.T) {
 			runWithBoards(t, func(t *testing.T, b *devBot) {
 				b.mustInitialize(t)
 				b.players("owner", "add")
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.jump("owner", "sunday")
 				b.discord.mu.Lock()
 				b.discord.intercept = func(r *http.Request) (*http.Response, error) { return answer(r) }
@@ -488,7 +488,7 @@ func TestWaitingProofsGiveOneReminderADay(t *testing.T) {
 		}
 		time.Sleep(72 * time.Hour)
 		synctest.Wait()
-		if got := b.discord.takeAdminLog(); len(got) != 0 {
+		if got := strings.Join(b.discord.takeAdminLog(), "\n"); strings.Contains(got, "📋") {
 			t.Errorf("admin log without waiting proofs = %q", got)
 		}
 	})

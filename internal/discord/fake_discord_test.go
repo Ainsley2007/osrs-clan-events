@@ -28,6 +28,7 @@ type fakeDiscord struct {
 	polls      []*fakePoll               // also deleted ones
 	replies    []string                  // what the admin sees
 	adminLog   []string                  // embeds in the channel "logs"
+	weekLog    []string                  // messages about a week that the bot started; they come in every test
 	colors     []int                     // of the embeds in adminLog
 	adminCards []*discordgo.MessageEmbed // the same as in adminLog
 	avatars    map[string]string         // hashes of pictures by user ID
@@ -84,8 +85,8 @@ type fakeMessage struct {
 	buttons    []string
 	nonce      string
 	file       []byte
-	container  string // its text
-	color      int    // of the container
+	container  string   // its text
+	color      int      // of the container
 	notified   []string // user IDs that get a notification
 }
 
@@ -449,6 +450,10 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 		channel.messages = append(channel.messages, message)
 		if id == "logs" {
 			for _, embed := range sent.Embeds {
+				if strings.HasPrefix(embed.Description, "✅ **The week started**") {
+					d.weekLog = append(d.weekLog, embed.Description)
+					continue
+				}
 				d.adminLog = append(d.adminLog, embed.Title+" "+embed.Description)
 				d.colors = append(d.colors, embed.Color)
 				d.adminCards = append(d.adminCards, embed)

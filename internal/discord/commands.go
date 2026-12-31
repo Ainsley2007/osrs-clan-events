@@ -13,7 +13,6 @@ func (b *Bot) setupCommands() {
 
 	b.registerCommand(b.setupLoggingChannelCommand())
 	b.registerCommand(b.accountsCommand())
-	b.registerCommand(b.startCommand())
 	b.registerCommand(b.addPointsCommand())
 	b.registerCommand(b.rankCommand())
 	b.registerCommand(b.submitPBCommand())

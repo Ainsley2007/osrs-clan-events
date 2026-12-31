@@ -80,7 +80,7 @@ func TestThreadsInChannelsThatExist(t *testing.T) {
 func TestThreadsAfterAWeekChangeOnly(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.discord.mu.Lock()
 		b.discord.channelNamed(eventsName).PermissionOverwrites = nil
 		b.discord.changes = nil

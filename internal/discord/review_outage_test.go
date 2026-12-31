@@ -359,7 +359,7 @@ func TestManyApprovalsAtTheSameMoment(t *testing.T) {
 
 func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.startOfMinute(t)
 		slowLog := func() {
 			until := time.Now().Add(cmdTimeout + 5*time.Second)

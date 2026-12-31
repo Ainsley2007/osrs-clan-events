@@ -88,7 +88,7 @@ func TestOnlyTheRunningPostHasButtons(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			run(t, func(t *testing.T, b *devBot) {
 				b.mustInitialize(t)
-				b.command("owner", "start")
+				b.startWeek(t)
 				want := func(when string) {
 					t.Helper()
 					if diff := cmp.Diff(wantButtons, b.discord.weeklyPost(t).buttons); diff != "" {

@@ -36,7 +36,7 @@ func (b *devBot) gain(t *testing.T, rsn string, gain int) {
 
 func TestWithoutAnAccountSomebodyTakesPart(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		if got := b.addPoints(nora, 10_000); got != "✅ <@19> got 10,000 points" {
 			t.Errorf("answer to /addpoints = %q", got)
 		}
@@ -65,7 +65,7 @@ func TestWithoutAnAccountSomebodyTakesPart(t *testing.T) {
 // Ada leaves in the middle of a week with an account that is not on the hiscores.
 func TestLeavingAndComingBack(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.pay(t, ada, 13_000)
 		b.pay(t, bram, 1_000)
 		b.gain(t, "Acc 11", 40)
@@ -120,7 +120,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 
 func TestWhoeverLeftGetsNothingAtTheEnd(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		for i := range 4 { // enough weeks for the bonus of the quarter
 			for user, points := range map[string]int{ada: 9_000, bram: 8_000} {
 				if err := b.store.SavePointPayout(t.Context(), &database.PointPayout{GuildID: "g1", DiscordUserID: user, Source: database.PointSourceBOTWMinimum,

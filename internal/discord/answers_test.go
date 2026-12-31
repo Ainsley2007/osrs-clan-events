@@ -110,31 +110,16 @@ func TestAnswersToAPictureThatIsTooBig(t *testing.T) {
 func TestAnswersToForceNext(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		b.wantAnswer(t, "❌ Choose a boss, a skill or both", "owner", "force-next")
+		for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+			if err := b.store.DeactivateEvent(t.Context(), b.event(t, eventType).ID); err != nil {
+				t.Fatal(err)
+			}
+		}
 		b.wantAnswer(t, "❌ Boss of the Week: no week runs, so there is no next one to choose for", "owner", "force-next", textOption("boss", "Zulrah"))
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.wantAnswer(t, "✅ Next Boss of the Week: **Zulrah**, starts <t:1798934400:R>\n❌ Skill of the Week: Bob is not in the list of skills",
 			"owner", "force-next", textOption("boss", "zulrah"), textOption("skill", "Bob"))
 		b.wantAnswer(t, "❌ Boss of the Week: Bob is not in the list of bosses", "owner", "force-next", textOption("boss", "Bob"))
-	})
-}
-
-func TestAnswersToStart(t *testing.T) {
-	runProofs(t, func(t *testing.T, b *devBot) {
-		b.discord.replies = nil
-		got := b.command("owner", "start")
-		if want := "⏳ Looking up every account. This can take a few minutes"; b.discord.replies[0] != want {
-			t.Errorf("first answer = %q, want %q", b.discord.replies[0], want)
-		}
-		boss, skill := b.event(t, database.EventTypeBOTW).MetricJSONID, b.event(t, database.EventTypeSOTW).MetricJSONID
-		want := "✅ **The week started**\n🎯 " + boss + "\n📚 " + skill + "\nEnds <t:1798934400:R>. Picked at random"
-		if got != want {
-			t.Errorf("answer = %q, want %q", got, want)
-		}
-		if log := b.lastAdminLog(); log != " "+want+"\n\nStarted by <@owner>" {
-			t.Errorf("admin log = %q", log)
-		}
-		b.wantAnswer(t, "⏰ This week runs already. It ends <t:1798934400:R>", "owner", "start")
-		b.wantAnswer(t, "❌ Only admins can do that", ada, "start")
 	})
 }
 
@@ -155,7 +140,7 @@ func TestCommandsOutsideAServer(t *testing.T) {
 // TestTechnicalErrorsStayInTheLog breaks the database under every command.
 func TestTechnicalErrorsStayInTheLog(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.stop()
 		b.store.Close()
 		var output bytes.Buffer
@@ -163,7 +148,7 @@ func TestTechnicalErrorsStayInTheLog(t *testing.T) {
 		defer log.SetOutput(os.Stderr)
 		user := userOption(ada)
 		for name, options := range map[string][]*discordgo.ApplicationCommandInteractionDataOption{
-			"accounts": nil, "rank": nil, "start": nil,
+			"accounts": nil, "rank": nil,
 			"submit-pb":             {textOption("category", "vorkath"), screenshotOption(), textOption("time", "01:00.00")},
 			"submit-split":          {textOption("value", "45m"), screenshotOption()},
 			"addpoints":             {user, {Name: "amount", Type: discordgo.ApplicationCommandOptionInteger, Value: 5.0}},
@@ -198,7 +183,6 @@ func TestListOfCommands(t *testing.T) {
 		"submit-split":          "Send in a drop that you split with clan members",
 		"addpoints":             "Give a member points (admins)",
 		"force-next":            "Choose next week's boss or skill (admins)",
-		"start":                 "Start the Boss and Skill of the Week (admins)",
 		"setup-logging-channel": "Choose the channel for admin messages (admins)",
 	}
 	got := map[string]string{}

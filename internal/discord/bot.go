@@ -50,7 +50,7 @@ type Bot struct {
 	devClock           *clock.Jumper       // nil unless in dev mode
 	devPlayers         *devplayers.Service // nil unless in dev mode
 
-	running     context.Context // cancelled by Stop; ends the long fetch of /start
+	running     context.Context // cancelled by Stop
 	stopRunning context.CancelFunc
 
 	mu             sync.Mutex
@@ -164,8 +164,7 @@ func (b *Bot) Start() error {
 
 // Stop closes the Discord gateway connection, so no new events arrive, then
 // waits for in-flight handler work and PB follow-ups to finish. Each
-// handler is bounded by its own context timeout; /start gives up if it is
-// still looking up accounts.
+// handler is bounded by its own context timeout.
 func (b *Bot) Stop() error {
 	b.stopRunning()
 	err := b.session.Close()

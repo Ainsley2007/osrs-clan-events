@@ -13,7 +13,7 @@ func TestAddPoints(t *testing.T) {
 		b.stop()
 		b.pointsStart = time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
 		b.start(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.discord.gone["stranger"] = true
 		add := func(admin, user string, amount float64) string {
 			return b.command(admin, "addpoints",
@@ -44,7 +44,7 @@ func TestAddPoints(t *testing.T) {
 
 func TestLinesOfCommandsInTheAdminLog(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.pay(t, ada, 40_000) // so that no command changes the rank, which gives a post of its own
 		b.startOfMinute(t)
 		b.addPoints(ada, 10_000)

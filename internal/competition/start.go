@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"osrs-events/internal/clock"
@@ -56,8 +57,9 @@ func (e *StartRefusedError) Unwrap() error { return e.Err }
 // StartWeek starts the Boss and the Skill of the Week, with a start value for
 // every account that is on the hiscores. If one of them runs already, it starts
 // only the other, until the same Sunday. If it returns an error, nothing was
-// started. Cancelling ctx stops the fetch.
-func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedWeek, error) {
+// started. Cancelling ctx stops the fetch. It holds changing while it saves, so
+// that this does not run into a week change.
+func (s *EventService) StartWeek(ctx context.Context, guildID string, changing sync.Locker) (*StartedWeek, error) {
 	fetch, cancel := context.WithTimeout(ctx, WeekChangeTimeout)
 	defer cancel()
 	running, err := s.runningEvents(fetch, guildID)
@@ -88,10 +90,9 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string) (*StartedW
 	if err := FetchProblem(fetch, guildID, result, err); err != nil {
 		return nil, refused(err)
 	}
-	if len(result.FetchedStats) == 0 {
-		return nil, usererr.Error("there are no accounts to look up")
-	}
 
+	changing.Lock()
+	defer changing.Unlock()
 	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
 	defer cancel()
 	running, err = s.runningEvents(commit, guildID)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -163,7 +164,7 @@ func TestStartWeek(t *testing.T) {
 	snapshots := NewSnapshotService(store, hiscores)
 	svc := NewEventService(store, snapshots, &fakeOSRSConfigProvider{})
 
-	started, err := svc.StartWeek(ctx, "g1")
+	started, err := svc.StartWeek(ctx, "g1", new(sync.Mutex))
 	if err != nil || len(started.Events) != 2 {
 		t.Fatalf("StartWeek() = %+v, %v, want a Boss and a Skill", started, err)
 	}
@@ -184,7 +185,7 @@ func TestStartWeek(t *testing.T) {
 		t.Errorf("ValidateRolloverCommitReadiness: %v", err)
 	}
 	var running *WeekRunningError
-	if _, err := svc.StartWeek(ctx, "g1"); !errors.As(err, &running) || len(running.Events) != 2 {
+	if _, err := svc.StartWeek(ctx, "g1", new(sync.Mutex)); !errors.As(err, &running) || len(running.Events) != 2 {
 		t.Errorf("StartWeek() while running error = %v, want a WeekRunningError with both weeks", err)
 	}
 
@@ -193,8 +194,22 @@ func TestStartWeek(t *testing.T) {
 			t.Fatalf("DeactivateEvent: %v", err)
 		}
 	}
-	if started, err := svc.StartWeek(ctx, "g1"); err != nil || started.Events[0].WeekNumber != 2 {
+	if started, err := svc.StartWeek(ctx, "g1", new(sync.Mutex)); err != nil || started.Events[0].WeekNumber != 2 {
 		t.Errorf("StartWeek() after the week = %+v, %v, want week 2", started, err)
+	}
+}
+
+// A server without accounts gets a week too, without asking the hiscores.
+func TestStartWeekWithoutAccounts(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteStore(t, "g1")
+	snapshots := NewSnapshotService(store, &fakeHiscores{})
+	started, err := NewEventService(store, snapshots, &fakeOSRSConfigProvider{}).StartWeek(ctx, "g1", new(sync.Mutex))
+	if err != nil || len(started.Events) != 2 || len(started.NotFound) != 0 {
+		t.Fatalf("StartWeek() = %+v, %v, want a Boss and a Skill", started, err)
+	}
+	if n, err := snapshots.CreateInitialSnapshots(ctx, started.Events[0].ID, "g1", "Vorkath"); n != 0 || err != nil {
+		t.Errorf("CreateInitialSnapshots() = %d, %v, want nothing to do", n, err)
 	}
 }
 
@@ -206,7 +221,7 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 	svc := NewEventService(store, NewSnapshotService(store, hiscores), &fakeOSRSConfigProvider{})
 	wantNoStart := func(want string) {
 		t.Helper()
-		if _, err := svc.StartWeek(ctx, "g1"); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := svc.StartWeek(ctx, "g1", new(sync.Mutex)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("StartWeek() error = %v, want it to contain %q", err, want)
 		}
 		for _, typ := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
@@ -215,7 +230,6 @@ func TestFailedStartLeavesNoActiveEvent(t *testing.T) {
 			}
 		}
 	}
-	wantNoStart("no accounts to look up")
 	if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
 		t.Fatalf("EnsureParticipant: %v", err)
 	}

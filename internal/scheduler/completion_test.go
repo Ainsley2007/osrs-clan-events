@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -101,6 +102,10 @@ type mockCompletionEvents struct {
 	commitCount       int
 }
 
+func (m *mockCompletionEvents) StartWeek(context.Context, string, sync.Locker) (*competition.StartedWeek, error) {
+	return nil, &competition.WeekRunningError{}
+}
+
 func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error) {
 	if m.prepareRolloverFn != nil {
 		return m.prepareRolloverFn(ctx, guildID, eventType, startTime)
@@ -128,10 +133,13 @@ func (noopVotes) RemoveUsedPolls(context.Context, time.Time)           {}
 // noopDiscord is the Discord side of the scheduler, without Discord.
 type noopDiscord struct{}
 
-func (noopDiscord) Publish(context.Context, string, bool) error    { return nil }
-func (noopDiscord) Remind(context.Context, string)                 {}
-func (noopDiscord) Report(context.Context, string, string, string) {}
-func (noopDiscord) Solve(context.Context, string, string, string)  {}
+func (noopDiscord) Publish(context.Context, string, bool) error                   { return nil }
+func (noopDiscord) IsIn(string) bool                                              { return true }
+func (noopDiscord) WeekStarted(context.Context, string, *competition.StartedWeek) {}
+func (noopDiscord) WeekNotStarted(context.Context, string, error)                 {}
+func (noopDiscord) Remind(context.Context, string)                                {}
+func (noopDiscord) Report(context.Context, string, string, string)                {}
+func (noopDiscord) Solve(context.Context, string, string, string)                 {}
 func (noopDiscord) ReportMissingAccounts(context.Context, string, []*database.MissingAccountNotification) {
 }
 func (noopDiscord) SendAccountNotFoundDM(context.Context, *database.MissingAccountNotification) error {

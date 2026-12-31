@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -48,7 +49,7 @@ func runUpgrade(t *testing.T, test func(t *testing.T, b *devBot)) {
 		if err := b.pbBoard.GlobalRebuildGroupBundles(t.Context(), "g1"); err != nil {
 			t.Fatalf("GlobalRebuildGroupBundles: %v", err)
 		}
-		if _, err := b.eventService.StartWeek(t.Context(), "g1"); err != nil {
+		if _, err := b.eventService.StartWeek(t.Context(), "g1", new(sync.Mutex)); err != nil {
 			t.Fatalf("StartWeek: %v", err)
 		}
 		time.Sleep(time.Until(time.Date(2027, 1, 1, 13, 0, 0, 0, time.UTC)))
@@ -299,7 +300,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 			if !slices.Contains(b.discord.tree(), "BOTW/botw-weekly") {
 				t.Error("the old channels are gone without a weekly post")
 			}
-			wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
+			b.startWeek(t)
 			b.wantTree(t, newTree...)
 		})
 	})
@@ -415,7 +416,7 @@ func TestChannelsAreOnlyMadeAgainWhenTheyDoNotExist(t *testing.T) {
 	}
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.discord.made = nil
 		for name, fail := range map[string]func(method, path, name string) (int, string){
 			"the list":     serverError(func(method, path string) bool { return method == http.MethodGet && path == "/guilds/g1/channels" }),
@@ -591,7 +592,7 @@ func TestRefusedNamesHoldUpNothing(t *testing.T) {
 		})
 		b.start(t)
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.wantTree(t, "logs", "Clan Events", "Clan Events/events", "Clan Events/"+voteName, "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard")
 		if n := len(b.discord.messages(t, "events")); n != 2 {
 			t.Errorf("%d messages in #events, want the weekly post after the old message", n)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -66,7 +67,7 @@ func (b *devBot) takeSteps(t *testing.T) []string {
 func TestTheVoteChannelIsThereWhileYouCanVote(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.wantVote(t, "on Wednesday", false)
 
 		// Whatever else an admin sets stays.
@@ -139,7 +140,7 @@ func TestTheVoteChannelIsThereWhileYouCanVote(t *testing.T) {
 func TestTheVoteChannelClosesBeforeThePollsGo(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		letSchedulerRun()
@@ -185,7 +186,7 @@ func TestRefusedRightsOfTheVoteChannel(t *testing.T) {
 		runDevBot(t, func(t *testing.T, b *devBot) {
 			b.refuseRights()
 			b.mustInitialize(t)
-			b.command("owner", "start")
+			b.startWeek(t)
 			time.Sleep(3 * time.Hour)
 			synctest.Wait()
 			refused, works := texts(b, t)
@@ -224,7 +225,7 @@ func TestRefusedRightsOfTheVoteChannel(t *testing.T) {
 	t.Run("on Friday", func(t *testing.T) {
 		runDevBot(t, func(t *testing.T, b *devBot) {
 			b.mustInitialize(t)
-			b.command("owner", "start")
+			b.startWeek(t)
 			b.refuseRights()
 			b.jump("owner", "friday")
 			letSchedulerRun()
@@ -268,7 +269,7 @@ func TestTheVoteChannelAsAdminLog(t *testing.T) {
 		b.discord.changes = nil
 		b.discord.mu.Unlock()
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		letSchedulerRun()
@@ -281,7 +282,7 @@ func TestTheVoteChannelAsAdminLog(t *testing.T) {
 func TestTheVoteChannelIsDeletedDuringTheVote(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		letSchedulerRun()
@@ -305,7 +306,7 @@ func TestTheVoteChannelIsDeletedDuringTheVote(t *testing.T) {
 func TestUpdateDuringTheVote(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.openWithNames(t, "Clan Events", "weekly-boss-and-skill", "submissions", "pb-leaderboard")
-		if _, err := b.eventService.StartWeek(t.Context(), "g1"); err != nil {
+		if _, err := b.eventService.StartWeek(t.Context(), "g1", new(sync.Mutex)); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Until(time.Date(2027, 1, 1, 13, 0, 0, 0, time.UTC)))
@@ -338,7 +339,7 @@ func TestUpdateDuringTheVote(t *testing.T) {
 func TestForceNextAndTheVote(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.wantAnswer(t, "✅ Next Boss of the Week: **Zulrah**, starts <t:1798934400:R>", "owner", "force-next", textOption("boss", "Zulrah"))
 		b.jump("owner", "friday")
 		letSchedulerRun()

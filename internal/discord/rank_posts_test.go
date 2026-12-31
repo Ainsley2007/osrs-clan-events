@@ -281,7 +281,7 @@ func TestAddPointsPostsTheRankDespiteOtherTrouble(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			runWithBoards(t, func(t *testing.T, b *devBot) {
 				b.mustInitialize(t)
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.startOfMinute(t)
 				var posted time.Time
 				troubles := 0
@@ -562,7 +562,7 @@ func TestRefusedPictureIsLeftOut(t *testing.T) {
 func TestRanksPlayAWholeRoundInDevMode(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.players("owner", "add")
 		letSchedulerRun()
 		for range 3 {
@@ -614,7 +614,7 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 				for i := range members {
 					b.member(t, fmt.Sprintf("m%d", i), 0)
 				}
-				b.command("owner", "start")
+				b.startWeek(t)
 				time.Sleep(5 * time.Minute)
 				b.jump("owner", "friday")
 				time.Sleep(2 * time.Minute)

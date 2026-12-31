@@ -75,7 +75,7 @@ const (
 
 func TestTestPlayersPlayAWholeRound(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		wantContains(t, "/dev-players reply", b.players("owner", "add"), "12 test players")
 		b.players("owner", "add")
 		if accounts, err := b.store.AccountsByGuild(t.Context(), "g1"); err != nil || len(accounts) != 14 {
@@ -198,7 +198,7 @@ func TestAdminLogTellsWhoGotPoints(t *testing.T) {
 				if tt.players {
 					b.players("owner", "add")
 				}
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.jump("owner", "friday")
 				letSchedulerRun()
 				if tt.paidBefore {
@@ -287,7 +287,7 @@ func TestDevPlayersIsAdminOnly(t *testing.T) {
 func TestTestPlayersJoinBeforeAWeekRuns(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		wantContains(t, "reply", b.players("owner", "add"), "12 test players")
-		wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
+		b.startWeek(t)
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		if scores, err := b.store.QuarterScores(t.Context(), "g1", "2026-Q4"); err != nil || len(scores) == 0 {
@@ -299,7 +299,7 @@ func TestTestPlayersJoinBeforeAWeekRuns(t *testing.T) {
 func TestAQuarterEndsWithItsBonus(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.players("owner", "add")
-		b.command("owner", "start")
+		b.startWeek(t)
 		for range 14 { // 3 January up to and including 4 April
 			b.jump("owner", "sunday")
 			letSchedulerRun()

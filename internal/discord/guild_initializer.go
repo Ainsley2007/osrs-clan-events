@@ -86,6 +86,12 @@ func (gi *guildInitializer) InitializeGuild(ctx context.Context, guildID string)
 	return errors.Join(eventsErr, pbErr)
 }
 
+// IsIn reports whether the bot is in a guild, as far as the gateway told it.
+func (gi *guildInitializer) IsIn(guildID string) bool {
+	_, err := gi.api.session.State.Guild(guildID)
+	return err == nil
+}
+
 // Publish makes the channels that are missing and brings the weekly post up to
 // date. It opens the channel for the vote while members can vote, and hides it
 // otherwise. After a start of the bot and after a week change it also removes the

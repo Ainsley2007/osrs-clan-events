@@ -89,7 +89,7 @@ func (b *Bot) runningEvents(ctx context.Context, guildID string) ([]*database.Ev
 // now for the bot.
 func afterJump(day time.Weekday, now time.Time, running []*database.Event) string {
 	if len(running) == 0 {
-		return "No week is running, so nothing happens. Use `/start` to start one."
+		return "No week is running yet. The bot starts one by itself."
 	}
 	if day == time.Sunday {
 		return "Within a minute the polls close and the new week starts, with the `/force-next` pick, else the winner of the poll, else a random draw."

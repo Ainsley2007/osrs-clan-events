@@ -181,8 +181,8 @@ func TestCommandDefinitions(t *testing.T) {
 	b := &Bot{}
 	b.setupCommands()
 
-	if got := len(b.handlers); got != 8 {
-		t.Errorf("registered %d commands, want 8", got)
+	if got := len(b.handlers); got != 7 {
+		t.Errorf("registered %d commands, want 7", got)
 	}
 	for name, cmd := range b.handlers {
 		def := cmd.Definition

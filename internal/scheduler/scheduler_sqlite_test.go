@@ -63,6 +63,9 @@ type recordingDiscord struct {
 	rolloverLogs []rolloverLog
 	dms          []string // RSNs, also of messages that failed
 	dmErr        error
+	started      []string        // guild
+	notStarted   []string        // "guild: error"
+	notIn        map[string]bool // guilds that the bot was removed from
 }
 
 type rolloverLog struct {
@@ -77,6 +80,16 @@ func (r *recordingDiscord) Publish(_ context.Context, guildID string, startOrWee
 	}
 	r.published = append(r.published, guildID)
 	return r.publishErr
+}
+
+func (r *recordingDiscord) IsIn(guildID string) bool { return !r.notIn[guildID] }
+
+func (r *recordingDiscord) WeekStarted(_ context.Context, guildID string, _ *competition.StartedWeek) {
+	r.started = append(r.started, guildID)
+}
+
+func (r *recordingDiscord) WeekNotStarted(_ context.Context, guildID string, err error) {
+	r.notStarted = append(r.notStarted, guildID+": "+err.Error())
 }
 
 func (r *recordingDiscord) Remind(context.Context, string) {}

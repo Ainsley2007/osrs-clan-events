@@ -188,7 +188,7 @@ func TestRolesAreRepaired(t *testing.T) {
 				b.member(t, "gifted", 0)
 				b.member(t, "back", 0)
 				b.discord.gone["back"] = true
-				b.command("owner", "start")
+				b.startWeek(t)
 				letSchedulerRun()
 				b.discord.giveByHand("robbed")
 				b.discord.giveByHand("gifted", b.rankRole(t, 1), b.rankRole(t, 10))
@@ -677,7 +677,7 @@ func TestRefusedRolesAreReportedOnceAndWhenSolved(t *testing.T) {
 					}
 					return 0, ""
 				})
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.jump("owner", "sunday")
 				b.discord.takeAdminLog()
 				for range 5 {

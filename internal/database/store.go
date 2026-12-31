@@ -44,7 +44,7 @@ const (
 type PickedBy string
 
 // Ways to choose a boss or skill. Events from before the weekly vote, and
-// events started with /start, have PickedByUnknown.
+// those of a week that the bot started outside a week change, have PickedByUnknown.
 const (
 	PickedByUnknown   PickedBy = ""
 	PickedByAdmin     PickedBy = "admin"

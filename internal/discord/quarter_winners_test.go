@@ -49,7 +49,7 @@ func TestWinnersOfAQuarter(t *testing.T) {
 		b.playQuarter(t, "bram", 72_500)
 		b.playQuarter(t, "cleo", 72_500)
 		b.playQuarter(t, "dirk", 10_000)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 
@@ -105,7 +105,7 @@ func TestTestPlayersWinWithoutATag(t *testing.T) {
 func TestNoWinnersNoPost(t *testing.T) {
 	runPaying(t, func(t *testing.T, b *devBot) {
 		b.pay(t, "user", 5_000) // only one week
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		if lines := b.eventsLines(t); len(lines) != 2 || len(b.winnersPosts(t)) != 0 {
@@ -121,7 +121,7 @@ func TestNoPostForAQuarterThatClosedBefore(t *testing.T) {
 		b.payQuarter(t, "ada", 30_000, "2026-Q3")
 		b.exec(t, `INSERT OR REPLACE INTO settled_quarters (guild_id, quarter, settled_at) VALUES ('g1', '2026-Q3', '2026-10-04 00:01:00')`)
 		b.restart(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		letSchedulerRun()
 		if posts := b.winnersPosts(t); len(posts) != 0 {
 			t.Errorf("posts about winners = %v, want none", posts)
@@ -135,7 +135,7 @@ func TestLostAnswerGivesNoSecondWinnersPost(t *testing.T) {
 			t.Run(fmt.Sprintf("arrives %v, restart %v", arrives, restart), func(t *testing.T) {
 				runPaying(t, func(t *testing.T, b *devBot) {
 					b.playQuarter(t, "ada", 85_000)
-					b.command("owner", "start")
+					b.startWeek(t)
 					b.loseAnswer(http.MethodPost, "/channels/"+b.guild(t).EventsChannelID+"/messages", arrives)
 					b.jump("owner", "sunday")
 					synctest.Wait()
@@ -158,7 +158,7 @@ func TestLostAnswerGivesNoSecondWinnersPost(t *testing.T) {
 func TestRefusedWinnersPostDoesNotHoldUpTheWeek(t *testing.T) {
 	runPaying(t, func(t *testing.T, b *devBot) {
 		b.playQuarter(t, "ada", 85_000)
-		b.command("owner", "start")
+		b.startWeek(t)
 		messages := "/channels/" + b.guild(t).EventsChannelID + "/messages"
 		b.discord.setFail(func(method, path, name string) (int, string) {
 			if method == http.MethodPost && name == "" && path == messages {

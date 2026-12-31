@@ -39,7 +39,7 @@ func TestFailedWeekChangeIsReported(t *testing.T) {
 		}}, "week-change: ⚠️ The new week could not start: the next Boss of the Week could not be picked: no config"},
 		{"broken off", snapshotsWithNoFailures(), &mockCompletionEvents{commitFn: func(context.Context, *competition.PreparedRolloverEvent, map[int64]*osrs.PlayerStats) error {
 			return errors.New("disk full")
-		}}, "not-started/botw: ⚠️ The Boss of the Week ended, but the next one could not start: disk full. Start it with `/start`."},
+		}}, "not-started/botw: ⚠️ The Boss of the Week ended, but the next one could not start: disk full. The bot tries again by itself"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := completionSchedulerWithEvents(&mockCompletionStore{}, tt.snapshots, tt.events)
