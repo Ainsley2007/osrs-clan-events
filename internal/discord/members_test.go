@@ -48,7 +48,7 @@ func TestWithoutAnAccountSomebodyTakesPart(t *testing.T) {
 		b.approve(t, b.sendSplit(t, nora, "45m", ""), "✅ Drop split · 45M\nNora · +1,000 points", "<@19>: +1,000 points")
 		b.wantTotals(t, map[string]int{nora: 17_000, ada: 3000})
 
-		const text = "**17,000 points**\n▰▱▱▱▱▱▱▱▱▱\n20,500 to go to **Ruby**\n\n🏆 Quarter 4: 1st place, 17,000 points"
+		const text = "**17,000 points**\n▰▱▱▱▱▱▱▱▱▱\n20,500 to go to **Ruby**\n\n🎯 Boss and skill: no account yet, add one with `/accounts`\n🏆 Quarter 4: 1st place, 17,000 points"
 		if title, got, _ := b.rank(t, nora); title != "Your rank: Emerald" || got != text {
 			t.Errorf("/rank = %q\n%s", title, got)
 		}

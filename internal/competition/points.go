@@ -406,6 +406,39 @@ func (s *PointsService) MemberStanding(ctx context.Context, guildID, discordUser
 	return standing, nil
 }
 
+// MemberWeek is how a member does in an event that runs.
+type MemberWeek struct {
+	Event *database.Event
+	Goal  int64 // kills or XP
+	Gain  int64 // over all accounts
+	Place int   // 0 below the goal
+}
+
+// MemberWeeks returns how a member does in the boss and the skill that run.
+func (s *PointsService) MemberWeeks(ctx context.Context, guildID, discordUserID string) ([]MemberWeek, error) {
+	var weeks []MemberWeek
+	for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+		events, err := s.store.ActiveEvents(ctx, guildID, eventType)
+		if err != nil {
+			return nil, fmt.Errorf("load running events: %w", err)
+		}
+		if len(events) == 0 {
+			continue
+		}
+		result, err := s.WeekResult(ctx, events[0])
+		if err != nil {
+			return nil, err
+		}
+		week := MemberWeek{Event: events[0], Goal: result.Minimum}
+		members := slices.Concat(result.Reached, result.OnTheWay)
+		if i := slices.IndexFunc(members, func(m WeekStanding) bool { return m.DiscordUserID == discordUserID }); i >= 0 {
+			week.Gain, week.Place = members[i].Gain, members[i].Place
+		}
+		weeks = append(weeks, week)
+	}
+	return weeks, nil
+}
+
 // QuarterWinners returns the members who got a bonus for a quarter; nobody as
 // long as the bonuses are not paid. Their points are the bonus.
 func (s *PointsService) QuarterWinners(ctx context.Context, guildID string, quarter Quarter) ([]QuarterStanding, error) {

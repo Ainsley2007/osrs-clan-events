@@ -70,6 +70,57 @@ func TestRankCommand(t *testing.T) {
 	})
 }
 
+// The card also shows how you do this week.
+func TestRankCommandShowsYourWeek(t *testing.T) {
+	runPaying(t, func(t *testing.T, b *devBot) {
+		b.stop()
+		const top = "**0 points**\n▱▱▱▱▱▱▱▱▱▱\n12,500 to go to **Emerald**\n\n"
+		const noPoints = "🏆 Quarter 4: no points yet"
+		check := func(what, user string, lines ...string) {
+			t.Helper()
+			title, text, card := b.rank(t, user)
+			if title != "Your rank: Sapphire" || card.Footer == nil || card.Footer.Text != "More points: /submit-pb and /submit-split" {
+				t.Errorf("%s: title %q, footer %+v", what, title, card.Footer)
+			}
+			wantText(t, what, text, top+strings.Join(lines, "\n"))
+		}
+		for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+			if event, err := b.store.ActiveEvent(t.Context(), "g1", eventType); err == nil {
+				if err := b.store.DeactivateEvent(t.Context(), event.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		check("nothing runs", "user", noPoints)
+
+		start := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+		boss := addEvent(t, b.store, database.EventTypeBOTW, "Dagannoth Kings", start)
+		const noAccount = "🎯 Boss and skill: no account yet, add one with `/accounts`"
+		check("only the boss runs", "user", "🎯 Dagannoth Kings: 0 of 10 kills", noPoints)
+		skill := addEvent(t, b.store, database.EventTypeSOTW, "Fishing", start)
+		check("nothing yet", "user", "🎯 Dagannoth Kings: 0 of 10 kills", "📚 Fishing: 0 of 50K XP", noPoints)
+		check("no account", "guest", noAccount, noPoints)
+
+		addMember(t, b.store, "low", boss.ID, map[string]int64{"Low 1": 4, "Low 2": 5})
+		addMember(t, b.store, "low", skill.ID, map[string]int64{"Low 3": 9_000, "Low 4": 40_999})
+		check("two accounts below the goal", "low", "🎯 Dagannoth Kings: 9 of 10 kills", "📚 Fishing: 49K of 50K XP", noPoints)
+
+		addMember(t, b.store, "best", boss.ID, map[string]int64{"Best": 70})
+		addMember(t, b.store, "high", boss.ID, map[string]int64{"High 1": 60, "High 2": 2})
+		addMember(t, b.store, "high", skill.ID, map[string]int64{"High 3": 857_900})
+		check("goal reached", "high", "🎯 Dagannoth Kings: goal reached, 62 kills, 2nd place", "📚 Fishing: goal reached, 857K XP, 1st place", noPoints)
+
+		if err := b.store.DeactivateEvent(t.Context(), boss.ID); err != nil {
+			t.Fatal(err)
+		}
+		check("only the skill runs", "high", "📚 Fishing: goal reached, 857K XP, 1st place", noPoints)
+
+		b.pointsStart = time.Time{}
+		b.build(t)
+		check("warm-up week", "low", "📚 Fishing: 49K of 50K XP", "Points for the boss and the skill start later")
+	})
+}
+
 func TestRankCommandAtEveryBorder(t *testing.T) {
 	runPaying(t, func(t *testing.T, b *devBot) {
 		check := func(points int, rank, wantText string) {

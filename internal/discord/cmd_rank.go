@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"strings"
@@ -43,7 +44,12 @@ func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if b.pointsService.Pays(week) {
 		quarter = quarterLine(week.Quarter(), standing.Quarter)
 	}
-	err = withoutRefusedPicture(rankCard(standing, quarter), ranks.Get(standing.Rank), func(card *discordgo.MessageEmbed, files func() []*discordgo.File) error {
+	lines, err := b.weekLines(ctx, i.GuildID, userID)
+	if err != nil {
+		respondError(s, i.Interaction, err)
+		return
+	}
+	err = withoutRefusedPicture(rankCard(standing, append(lines, quarter)), ranks.Get(standing.Rank), func(card *discordgo.MessageEmbed, files func() []*discordgo.File) error {
 		return s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionResponseChannelMessageWithSource,
 			Data: &discordgo.InteractionResponseData{
@@ -58,8 +64,40 @@ func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	}
 }
 
-// rankCard shows a member where they stand. The last line is about the quarter.
-func rankCard(standing competition.MemberStanding, quarter string) *discordgo.MessageEmbed {
+// weekLines tells a member how they do in the boss and the skill that run.
+func (b *Bot) weekLines(ctx context.Context, guildID, userID string) ([]string, error) {
+	weeks, err := b.pointsService.MemberWeeks(ctx, guildID, userID)
+	if err != nil || len(weeks) == 0 {
+		return nil, err
+	}
+	accounts, err := b.accountService.Accounts(ctx, guildID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(accounts) == 0 {
+		return []string{"🎯 Boss and skill: no account yet, add one with `/accounts`"}, nil
+	}
+	var lines []string
+	for _, week := range weeks {
+		lines = append(lines, weekLine(week))
+	}
+	return lines, nil
+}
+
+func weekLine(week competition.MemberWeek) string {
+	eventType := week.Event.Type
+	title := eventEmoji(eventType) + " " + week.Event.MetricJSONID + ": "
+	gain := formatGain(eventType, week.Gain)
+	if week.Place > 0 {
+		return title + "goal reached, " + gain + ", " + ordinal(week.Place) + " place"
+	}
+	number, _, _ := strings.Cut(gain, " ")
+	return title + number + " of " + formatGoal(eventType, week.Goal)
+}
+
+// rankCard shows a member where they stand, with lines about the week and the
+// quarter.
+func rankCard(standing competition.MemberStanding, lines []string) *discordgo.MessageEmbed {
 	rank := ranks.Get(standing.Rank)
 	progress := "You have the highest rank"
 	if standing.Rank < len(ranks.All) {
@@ -69,8 +107,9 @@ func rankCard(standing competition.MemberStanding, quarter string) *discordgo.Me
 	}
 	return &discordgo.MessageEmbed{
 		Title:       "Your rank: " + rank.Name,
-		Description: fmt.Sprintf("**%s**\n%s\n\n%s", pointsText(standing.Points), progress, quarter),
+		Description: fmt.Sprintf("**%s**\n%s\n\n%s", pointsText(standing.Points), progress, strings.Join(lines, "\n")),
 		Color:       rank.Color,
+		Footer:      &discordgo.MessageEmbedFooter{Text: "More points: /submit-pb and /submit-split"},
 	}
 }
 
