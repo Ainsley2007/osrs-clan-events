@@ -376,7 +376,7 @@ type MemberRank struct {
 	ToldRank      int // the rank that the admins know of
 	RoleRank      int // the rank whose role the member has, 0 before the first check, or RoleRankUnknown
 	// The post about a change that may be on Discord already; PostKey is empty
-	// if there is none.
+	// if there is none. Members who are in one post have the same key.
 	PostKey       string
 	PostRank      int
 	PostChannelID string

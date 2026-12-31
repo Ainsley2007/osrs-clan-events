@@ -143,10 +143,10 @@ func (noopDiscord) SendRolloverCompleteLog(context.Context, string, []RolloverEv
 // noopRanks is separate, because Publisher also has a method Publish.
 type noopRanks struct{}
 
-func (noopRanks) Settle(context.Context) error { return nil }
-func (noopRanks) CheckAll(string)              {}
-func (noopRanks) Due() <-chan struct{}         { return nil }
-func (noopRanks) Publish(context.Context)      {}
+func (noopRanks) Settle(context.Context) error     { return nil }
+func (noopRanks) CheckAll(string)                  {}
+func (noopRanks) Due() <-chan struct{}             { return nil }
+func (noopRanks) Publish(context.Context) []string { return nil }
 
 func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshots) *Scheduler {
 	return completionSchedulerWithEvents(store, snapshot, &mockCompletionEvents{})

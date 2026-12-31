@@ -70,8 +70,9 @@ type Ranks interface {
 	CheckAll(guildID string)
 	// Due receives when a rank changed that Publish must show right away.
 	Due() <-chan struct{}
-	// Publish shows the ranks on Discord. It can take minutes.
-	Publish(ctx context.Context)
+	// Publish shows the ranks on Discord. It can take minutes. It returns the
+	// guilds in which a next Publish still has new ranks to tell the admins.
+	Publish(ctx context.Context) (unfinished []string)
 }
 
 // ProofReminder reminds admins of proofs that wait for review; package discord

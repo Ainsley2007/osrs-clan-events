@@ -72,7 +72,7 @@ type rankStore interface {
 	SetRoleRank(ctx context.Context, guildID, discordUserID string, roleRank int) error
 	AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*database.Account, error)
 	UntoldMemberRanks(ctx context.Context, guildID string) ([]*database.MemberRank, error)
-	BeginRankPost(ctx context.Context, m *database.MemberRank) (bool, error)
+	BeginRankPost(ctx context.Context, members []*database.MemberRank) (bool, error)
 	FinishRankPost(ctx context.Context, guildID, postKey string) error
 	CancelRankPost(ctx context.Context, guildID, postKey string) error
 	RankRoles(ctx context.Context, guildID string) (map[int]*database.RankRole, error)
@@ -120,32 +120,36 @@ func (k *rankKeeper) change(guildID string, change func(tasks *rankTasks)) {
 }
 
 // Publish shows the ranks on Discord. What fails or takes too long is done by
-// the next Publish.
-func (k *rankKeeper) Publish(ctx context.Context) {
+// the next Publish. It returns the guilds whose admins do not know of all new
+// ranks yet, and for whom it is worth trying again.
+func (k *rankKeeper) Publish(ctx context.Context) (unfinished []string) {
 	guildIDs, err := k.store.ListGuildIDs(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("Error listing guilds for the ranks: %v", err)
 		}
-		return
+		return nil
 	}
 	for _, guildID := range guildIDs {
 		if ctx.Err() != nil {
-			return
+			return unfinished
 		}
-		k.limited(ctx, guildID, "rank-up posts", k.postChanges)
-		k.limited(ctx, guildID, "rank roles", k.giveRoles)
+		if err := k.limited(ctx, guildID, "rank-up posts", k.postChanges); err != nil && !isRefused(err) {
+			unfinished = append(unfinished, guildID)
+		}
+		_ = k.limited(ctx, guildID, "rank roles", k.giveRoles) // it is in the log
 	}
+	return unfinished
 }
 
 // limited runs work with a time limit of its own. An error goes to the bot's own
 // log if it is a new one.
-func (k *rankKeeper) limited(ctx context.Context, guildID, what string, work func(ctx context.Context, guildID string) error) {
+func (k *rankKeeper) limited(ctx context.Context, guildID, what string, work func(ctx context.Context, guildID string) error) error {
 	limited, cancel := context.WithTimeout(ctx, rankTimeout)
 	defer cancel()
 	err := work(limited, guildID)
 	if limited.Err() != nil || errors.Is(err, errOtherWork) {
-		return // the next round goes on
+		return err // the next round goes on
 	}
 	failure := ""
 	if err != nil {
@@ -154,6 +158,7 @@ func (k *rankKeeper) limited(ctx context.Context, guildID, what string, work fun
 	if k.problems.changed(guildID, "log/"+what, failure) && err != nil {
 		log.Printf("[Guild %s] Could not finish the %s, trying again in a minute: %v", guildID, what, err)
 	}
+	return err
 }
 
 // giveRoles makes the roles of a guild and gives them to the people in it, as far

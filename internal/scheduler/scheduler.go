@@ -37,6 +37,8 @@ type Scheduler struct {
 	clockAhead       time.Duration           // clock.Ahead when the running events were last refreshed for it
 	toPublish        map[string]*guildChange // by guild; only used by the week change, never at the same time
 	ranksDue         chan struct{}           // asks runRanks for a round
+	remindMu         sync.Mutex
+	toRemind         map[string]bool // guilds that runRanks reminds of their proofs after a round
 
 	cancel   context.CancelFunc // cancels the context derived in Start
 	wg       sync.WaitGroup     // tracks goroutines started by Start
@@ -62,6 +64,7 @@ func NewWithClock(store Store, events Events, snapshots Snapshots, points Points
 		problems:       problems,
 		toPublish:      make(map[string]*guildChange),
 		ranksDue:       make(chan struct{}, 1),
+		toRemind:       make(map[string]bool),
 		notifier:       notifier,
 		clock:          clock,
 		pollResultWait: 30 * time.Second,

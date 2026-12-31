@@ -157,18 +157,28 @@ func (s *SQLiteStore) UntoldMemberRanks(ctx context.Context, guildID string) ([]
 	return s.memberRanks(ctx, `AND p.discord_user_id IS NOT NULL AND (r.rank != r.told_rank OR r.post_key != '')`, guildID)
 }
 
-// BeginRankPost stores the Post fields of m before the post is sent. It returns
-// false if the member does not have the rank PostRank any more.
-func (s *SQLiteStore) BeginRankPost(ctx context.Context, m *MemberRank) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE member_ranks SET post_key = ?, post_rank = ?, post_channel_id = ?, post_after = ?
-		WHERE guild_id = ? AND discord_user_id = ? AND rank = ?`,
-		m.PostKey, m.PostRank, m.PostChannelID, m.PostAfter, m.GuildID, m.DiscordUserID, m.PostRank)
+// BeginRankPost stores the Post fields of the members of a post before it is
+// sent. It returns false, and stores nothing, if one of them does not have the
+// rank PostRank any more.
+func (s *SQLiteStore) BeginRankPost(ctx context.Context, members []*MemberRank) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	defer tx.Rollback()
+	for _, m := range members {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE member_ranks SET post_key = ?, post_rank = ?, post_channel_id = ?, post_after = ?
+			WHERE guild_id = ? AND discord_user_id = ? AND rank = ?`,
+			m.PostKey, m.PostRank, m.PostChannelID, m.PostAfter, m.GuildID, m.DiscordUserID, m.PostRank)
+		if err != nil {
+			return false, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
 }
 
 // FinishRankPost stores that the post with a key is on Discord. It does nothing

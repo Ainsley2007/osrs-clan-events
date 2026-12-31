@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,8 @@ func (b *devBot) wantRankPosts(t *testing.T, want ...string) []fakeMessage {
 func emeraldPost(user, account string) string {
 	return fmt.Sprintf("⬆️ New rank: Emerald\n<@%s> was Sapphire\nGive `%s` this rank in the game", user, account)
 }
+
+const twoEmeralds = "⬆️ 2 new ranks\nGive them in the game:\n\n**Emerald**\n`Acc cleo` <@cleo>\n`Zezima` <@user>"
 
 // click clicks the button on a post, as an admin or as a member.
 func (b *devBot) click(user string, admin bool, post fakeMessage) {
@@ -125,9 +128,13 @@ func TestRankUpIsPostedExactlyOnce(t *testing.T) {
 		{"answer lost for an hour", true, 60, true},
 		{"Discord down", false, 1, false},
 		{"Discord down for an hour", false, 60, true},
+		{"Discord down and restart", false, 1, true},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
+		check := func(t *testing.T, members []string, want string) {
 			runDevBot(t, func(t *testing.T, b *devBot) {
+				for _, member := range members[1:] {
+					b.member(t, member, 0)
+				}
 				b.skipRanksLine(t)
 				letSchedulerRun()
 				failures := 0
@@ -145,7 +152,9 @@ func TestRankUpIsPostedExactlyOnce(t *testing.T) {
 					return nil, errors.New("connection reset")
 				}
 				b.discord.mu.Unlock()
-				b.pay(t, "user", 13_000)
+				for _, member := range members {
+					b.pay(t, member, 13_000)
+				}
 				letSchedulerRun()
 				for range 130 { // other messages in the channel
 					b.logAction(t.Context(), "g1", "something else")
@@ -159,7 +168,7 @@ func TestRankUpIsPostedExactlyOnce(t *testing.T) {
 				if failures != tt.times {
 					t.Fatalf("%d requests failed, want %d", failures, tt.times)
 				}
-				b.wantRankPosts(t, emeraldPost("user", "Zezima"))
+				b.wantRankPosts(t, want)
 
 				b.pay(t, "user", 30_000)
 				letSchedulerRun()
@@ -167,7 +176,9 @@ func TestRankUpIsPostedExactlyOnce(t *testing.T) {
 					t.Errorf("%d posts after the next rank-up, want 2", n)
 				}
 			})
-		})
+		}
+		t.Run(tt.name, func(t *testing.T) { check(t, []string{"user"}, emeraldPost("user", "Zezima")) })
+		t.Run(tt.name+" with several members", func(t *testing.T) { check(t, []string{"user", "cleo"}, twoEmeralds) })
 	}
 }
 
@@ -566,10 +577,9 @@ func TestRanksPlayAWholeRoundInDevMode(t *testing.T) {
 		}
 		slices.Sort(titles)
 		log := strings.Join(titles, "\n")
-		wantContains(t, "posts", log, "Ada was Sapphire\nGive `Ada` this rank in the game",
-			"Jaap was Sapphire\nGive `Jaap` and `Jaap 2` this rank in the game")
-		if len(titles) != 9 || strings.Contains(log, "test:") {
-			t.Errorf("%d posts, want one for each test player over 12,500 points, by name:\n%s", len(titles), log)
+		wantContains(t, "posts", log, "\n`Ada` Ada", "\n`Jaap` and `Jaap 2` Jaap")
+		if strings.Count(log, "\n`") != 9 || strings.Contains(log, "test:") {
+			t.Errorf("posts = %s\nwant one line for each of the 9 test players over 12,500 points, by name", log)
 		}
 		for _, change := range b.discord.takeRoleChanges() {
 			if strings.Contains(change, "test:") {
@@ -635,7 +645,7 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 						t.Error("a poll was not closed in time")
 					}
 				}
-				if len(b.discord.rankPosts(t)) >= members {
+				if roles := strings.Count(strings.Join(b.discord.takeRoleChanges(), "\n"), "+Emerald"); roles >= members {
 					t.Fatal("the ranks are done already, so this test shows nothing")
 				}
 				began := time.Now()
@@ -656,7 +666,9 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 				}
 				posts := map[string]int{}
 				for _, post := range b.discord.rankPosts(t) {
-					posts[strings.Split(post.embeds[0].Description, " ")[0]]++
+					for _, user := range regexp.MustCompile(`<@\w+>`).FindAllString(post.embeds[0].Description, -1) {
+						posts[user]++
+					}
 				}
 				for user, n := range posts {
 					if n > 1 && user != "<@m7>" {

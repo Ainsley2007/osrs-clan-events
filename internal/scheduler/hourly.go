@@ -204,8 +204,9 @@ func (s *Scheduler) publishAll(ctx context.Context) {
 		if err := s.publisher.Publish(ctx, guildID, false); err != nil {
 			log.Printf("[Guild %s] Failed to publish: %v", guildID, err)
 		}
-		s.proofs.Remind(ctx, guildID)
+		s.remindLater(guildID)
 	}
+	s.settleRanks(ctx)
 }
 
 // recordMissingAccounts stores which accounts were not found on the hiscores,

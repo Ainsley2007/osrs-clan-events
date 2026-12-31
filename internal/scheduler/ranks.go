@@ -3,6 +3,8 @@ package scheduler
 import (
 	"context"
 	"log"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -36,6 +38,35 @@ func (s *Scheduler) runRanks(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		}
-		s.ranks.Publish(ctx)
+		reminders := s.takeReminders()
+		unfinished := s.ranks.Publish(ctx)
+		for _, guildID := range reminders {
+			if ctx.Err() != nil {
+				return
+			}
+			if slices.Contains(unfinished, guildID) {
+				s.remindLater(guildID)
+				continue
+			}
+			limited, cancel := context.WithTimeout(ctx, time.Minute)
+			s.proofs.Remind(limited, guildID)
+			cancel()
+		}
 	}
+}
+
+// remindLater makes the next round of runRanks remind the admins of the proofs
+// that wait, so that this is below the new ranks.
+func (s *Scheduler) remindLater(guildID string) {
+	s.remindMu.Lock()
+	defer s.remindMu.Unlock()
+	s.toRemind[guildID] = true
+}
+
+func (s *Scheduler) takeReminders() []string {
+	s.remindMu.Lock()
+	defer s.remindMu.Unlock()
+	guildIDs := slices.Sorted(maps.Keys(s.toRemind))
+	clear(s.toRemind)
+	return guildIDs
 }
