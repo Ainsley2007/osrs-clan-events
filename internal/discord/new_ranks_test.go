@@ -177,6 +177,36 @@ func TestAddPointsWhileAGroupIsPosted(t *testing.T) {
 	})
 }
 
+// Whoever leaves before the message is sent again is not in it, so the admins hear
+// about them when they come back.
+func TestWhoLeftAGroupIsAnnouncedLater(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.member(t, "cleo", 0)
+		b.member(t, "bram", 0)
+		letSchedulerRun()
+		tries := b.giveNoAnswer(func(method, _, body string) bool {
+			return method == http.MethodPost && strings.Contains(body, rankDoneButton)
+		})
+		for _, user := range []string{"user", "cleo", "bram"} {
+			b.pay(t, user, 13_000)
+		}
+		letSchedulerRun()
+		if tries() == 0 {
+			t.Fatal("no message was tried, so this test shows nothing")
+		}
+		b.discord.leave("bram")
+		nextCheckOfEverybody()
+		b.answerAgain()
+		letSchedulerRun()
+		b.wantRankPosts(t, twoEmeralds)
+		letSchedulerRun()
+		b.discord.comeBack("bram")
+		nextCheckOfEverybody()
+		letSchedulerRun()
+		b.wantRankPosts(t, twoEmeralds, "⬆️ New rank: Emerald\n<@bram> was Sapphire\nGive `Acc bram` this rank in the game")
+	})
+}
+
 func (b *devBot) untold(t *testing.T) []*database.MemberRank {
 	t.Helper()
 	members, err := b.store.UntoldMemberRanks(t.Context(), "g1")

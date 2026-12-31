@@ -158,14 +158,20 @@ func (s *SQLiteStore) UntoldMemberRanks(ctx context.Context, guildID string) ([]
 }
 
 // BeginRankPost stores the Post fields of the members of a post before it is
-// sent. It returns false, and stores nothing, if one of them does not have the
-// rank PostRank any more.
+// sent. Whoever had the key of the post but is not in it any more loses the key,
+// so that FinishRankPost leaves them untold. It returns false, and stores nothing,
+// if one of the members does not have the rank PostRank any more.
 func (s *SQLiteStore) BeginRankPost(ctx context.Context, members []*MemberRank) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	for _, m := range members {
+		if _, err := tx.ExecContext(ctx, `UPDATE member_ranks SET post_key = '' WHERE guild_id = ? AND post_key = ?`, m.GuildID, m.PostKey); err != nil {
+			return false, err
+		}
+	}
 	for _, m := range members {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE member_ranks SET post_key = ?, post_rank = ?, post_channel_id = ?, post_after = ?
