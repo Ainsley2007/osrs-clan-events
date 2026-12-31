@@ -199,6 +199,75 @@ func TestStartWeek(t *testing.T) {
 	}
 }
 
+// hiscoresDuring runs something during the first lookup.
+type hiscoresDuring struct {
+	Hiscores
+	run sync.Once
+	do  func()
+}
+
+func (h *hiscoresDuring) PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error) {
+	h.run.Do(h.do)
+	return h.Hiscores.PlayerStats(ctx, rsn)
+}
+
+// What starts while the accounts are looked up does not start again.
+func TestAnotherStartDuringTheLookup(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		meanwhile []database.EventType
+		want      []database.EventType // that StartWeek starts
+	}{
+		{"the Boss", []database.EventType{database.EventTypeBOTW}, []database.EventType{database.EventTypeSOTW}},
+		{"the Skill", []database.EventType{database.EventTypeSOTW}, []database.EventType{database.EventTypeBOTW}},
+		{"both", []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			store := newSQLiteStore(t, "g1")
+			if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
+				t.Fatalf("EnsureParticipant: %v", err)
+			}
+			if err := store.SaveAccount(ctx, &database.Account{RSN: "Zezima", DiscordUserID: "u1", IsActive: true}); err != nil {
+				t.Fatalf("SaveAccount: %v", err)
+			}
+			stats := vorkathKC(100)
+			stats.Skills = attackXP(5000).Skills
+			first := make(map[database.EventType]int64) // event ID
+			hiscores := &hiscoresDuring{Hiscores: &fakeHiscores{stats: map[string]*osrs.PlayerStats{"Zezima": stats}}, do: func() {
+				for _, eventType := range tt.meanwhile {
+					now := time.Now().UTC()
+					event := &database.Event{GuildID: "g1", Type: eventType, WeekNumber: 1, MetricJSONID: "Other", BossesToTrack: "[]", StartTime: now, EndTime: now.AddDate(0, 0, 7), IsActive: true}
+					if err := store.CreateEvent(ctx, event); err != nil {
+						t.Errorf("CreateEvent: %v", err)
+					}
+					first[eventType] = event.ID
+				}
+			}}
+			started, err := NewEventService(store, NewSnapshotService(store, hiscores), &fakeOSRSConfigProvider{}).StartWeek(ctx, "g1", new(sync.Mutex))
+			var running *WeekRunningError
+			if tt.want == nil && !errors.As(err, &running) || tt.want != nil && err != nil {
+				t.Fatalf("StartWeek() error = %v, want it to start %v", err, tt.want)
+			}
+			var got []database.EventType
+			if started != nil {
+				for _, event := range started.Events {
+					got = append(got, event.Type)
+				}
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("started (-want +got):\n%s", diff)
+			}
+			for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+				events, err := store.AllEventsByGuildAndType(ctx, "g1", eventType)
+				if err != nil || len(events) != 1 || first[eventType] != 0 && events[0].ID != first[eventType] {
+					t.Errorf("%s events = %+v, %v, want one, and the first to start", eventType, events, err)
+				}
+			}
+		})
+	}
+}
+
 // A server without accounts gets a week too, without asking the hiscores.
 func TestStartWeekWithoutAccounts(t *testing.T) {
 	ctx := t.Context()
