@@ -181,8 +181,8 @@ func TestAdminLogTellsWhoGotPoints(t *testing.T) {
 		boss, skill string
 	}{
 		{"paid", week, true, false, "7 members got points", "8 members got points"},
-		{"start not set", time.Time{}, true, false, "no points, because points have not started yet", ""},
-		{"before the start", week.AddDate(0, 0, 7), true, false, "no points, because the first week that pays starts on Sunday 3 January 2027", ""},
+		{"start not set", time.Time{}, true, false, "no points, because points for the boss and the skill have not started yet", ""},
+		{"before the start", week.AddDate(0, 0, 7), true, false, "no points, because points for the boss and the skill start on Sunday 3 January 2027", ""},
 		{"already paid", week, true, true, "no points, because the points of this week were already paid", ""},
 		{"nobody reached the minimum", week, false, false, "no points, because nobody reached the minimum", ""},
 	}

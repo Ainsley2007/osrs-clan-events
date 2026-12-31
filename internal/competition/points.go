@@ -215,9 +215,9 @@ type WeekPayout struct {
 func (p WeekPayout) String() string {
 	switch {
 	case p.Status == WeekBeforeStart && p.Start.IsZero():
-		return "no points, because points have not started yet"
+		return "no points, because points for the boss and the skill have not started yet"
 	case p.Status == WeekBeforeStart:
-		return "no points, because the first week that pays starts on " + p.Start.Format("Monday 2 January 2006")
+		return "no points, because points for the boss and the skill start on " + p.Start.Format("Monday 2 January 2006")
 	case p.Status == WeekAlreadyPaid:
 		return "no points, because the points of this week were already paid"
 	case p.Members == 0:

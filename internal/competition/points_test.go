@@ -207,8 +207,8 @@ func TestPayWeekTellsWhoGotPoints(t *testing.T) {
 	pay(week, map[string][]int64{"a": {100, 0}, "b": {60, 60}, "c": {99}}, "2 members got points", paid)
 	pay(week, map[string][]int64{"a": {100}}, "1 member got points", paid)
 	pay(week, map[string][]int64{"a": {99}}, "no points, because nobody reached the minimum")
-	pay(week.AddDate(0, 0, 7), map[string][]int64{"a": {100}}, "no points, because the first week that pays starts on Sunday 14 February 2027")
-	pay(time.Time{}, map[string][]int64{"a": {100}}, "no points, because points have not started yet")
+	pay(week.AddDate(0, 0, 7), map[string][]int64{"a": {100}}, "no points, because points for the boss and the skill start on Sunday 14 February 2027")
+	pay(time.Time{}, map[string][]int64{"a": {100}}, "no points, because points for the boss and the skill have not started yet")
 }
 
 func TestTopThreeNeedsTheMinimum(t *testing.T) {
