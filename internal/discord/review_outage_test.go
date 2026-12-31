@@ -434,3 +434,71 @@ func TestClickOnAFinishedPost(t *testing.T) {
 		b.wantLogLines(t)
 	})
 }
+
+// hangMember makes Discord give no answer about one member.
+func (b *devBot) hangMember(userID string) {
+	b.setIntercept(func(r *http.Request) (*http.Response, error) {
+		if !strings.HasSuffix(r.URL.Path, "/members/"+userID) {
+			return nil, nil
+		}
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})
+}
+
+// What is stored counts, also for the members after the one that hangs.
+func TestApprovalWhileDiscordHangsOnAMember(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		team, split := b.sendPB(t, ada, "vorkath", "01:00.00", bram), b.sendSplit(t, ada, "45m", "")
+		b.hangMember(ada)
+		b.approve(t, team, "✅ Vorkath · 01:00.00\nAda, Bram · 🥇 +3,000 points each", "<@11>, <@12>: +3,000 points each")
+		b.approve(t, split, "✅ Drop split · 45M\nAda · +1,000 points", "<@11>: +1,000 points")
+		b.wantTotals(t, map[string]int{ada: 4000, bram: 3000})
+	})
+}
+
+// Everyone on the team hangs, and the approval still has time left.
+func TestLargeTeamSharesOneLimit(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		post := b.sendPB(t, ada, "vorkath", "01:00.00", bram, cleo, dirk, emma)
+		b.setIntercept(func(r *http.Request) (*http.Response, error) {
+			if !strings.Contains(r.URL.Path, "/members/") {
+				return nil, nil
+			}
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		})
+		b.approve(t, post, "✅ Vorkath · 01:00.00\nAda, Bram, Cleo, Dirk, Emma · 🥇 +3,000 points each",
+			"<@11>, <@12>, <@13>, <@14>, <@15>: +3,000 points each")
+	})
+}
+
+// Without an answer and without a row, the bot can't know who to pay.
+func TestApprovalWaitsForSomebodyUnknown(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		post := b.sendPB(t, ada, "vorkath", "01:00.00", bram)
+		b.exec(t, `DELETE FROM participants WHERE discord_user_id = ?`, bram)
+		b.hangMember(bram)
+		b.discord.takeAdminLog()
+		b.react(t, "owner", pb.ApproveEmoji, post)
+		if log := b.discord.takeAdminLog(); len(log) != 1 || !strings.Contains(log[0], "Not approved") {
+			t.Errorf("admin log = %q, want that it did not count", log)
+		}
+		b.wantTotals(t, map[string]int{ada: 0, bram: 0})
+		b.setIntercept(nil)
+		b.approve(t, post, "✅ Vorkath · 01:00.00\nAda, Bram · 🥇 +3,000 points each", "<@11>, <@12>: +3,000 points each")
+	})
+}
+
+// Four slow answers take longer than the database gets, which must not matter.
+func TestSubmitPBWhileDiscordIsSlow(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.setIntercept(func(r *http.Request) (*http.Response, error) {
+			if strings.Contains(r.URL.Path, "/members/") {
+				time.Sleep(8 * time.Second)
+			}
+			return nil, nil
+		})
+		b.sendPB(t, ada, "vorkath", "01:00.00", bram, cleo, dirk, emma)
+	})
+}

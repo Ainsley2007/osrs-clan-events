@@ -12,6 +12,8 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/go-cmp/cmp"
+
+	"osrs-events/internal/database"
 )
 
 // usePrivately uses a button or a window in the private chat with the bot, where
@@ -126,6 +128,58 @@ func TestChangeTheNameInThePrivateMessage(t *testing.T) {
 		b.exec(t, `DELETE FROM accounts WHERE discord_user_id = ?`, ada)
 		b.pressPrivately(t, ada, message.buttonIn(t, "Change the name"))
 		b.wantShown(t, "Ada Main is not on the hiscores\nThis is solved already")
+	})
+}
+
+// Without a sign that somebody is in the server, the admins get no card.
+func TestNewNameOfSomebodyWhoLeft(t *testing.T) {
+	for name, trouble := range map[string]func(t *testing.T, b *devBot){
+		"Discord does not answer": func(_ *testing.T, b *devBot) {
+			b.discord.leave(ada)
+			nextCheckOfEverybody()
+			b.answerAboutMembers(http.StatusServiceUnavailable, "")
+		},
+		"the bot was removed": func(t *testing.T, b *devBot) {
+			b.answerAboutMembers(http.StatusNotFound, `{"message":"Unknown Guild","code":10004}`)
+			if err := b.store.DeleteGuild(t.Context(), "g1"); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runProofs(t, func(t *testing.T, b *devBot) {
+				b.command("owner", "start")
+				message := b.goMissing(t, "Acc 11")
+				trouble(t, b)
+				if _, err := b.store.Participant(t.Context(), ada, "g1"); !errors.Is(err, database.ErrNotFound) {
+					t.Fatalf("Participant() = %v, want no row", err)
+				}
+				before, err := b.store.ListGuildIDs(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.discord.takeAdminLog()
+				b.hiscoresSay(nil)
+				b.pressPrivately(t, ada, message.buttonIn(t, "Change the name"))
+				b.sendPrivately(t, ada, "Ada Gold")
+				b.wantShown(t, "Acc 11 is now Ada Gold\nIts kills and XP count again.")
+				b.wantAdminLog(t)
+				after, err := b.store.ListGuildIDs(t.Context())
+				if diff := cmp.Diff(before, after); err != nil || diff != "" {
+					t.Errorf("guilds (-before +after), %v:\n%s", err, diff)
+				}
+			})
+		})
+	}
+}
+
+// answerAboutMembers makes Discord answer every question about one member the same.
+func (b *devBot) answerAboutMembers(status int, body string) {
+	b.setIntercept(func(r *http.Request) (*http.Response, error) {
+		if !strings.Contains(r.URL.Path, "/members/") {
+			return nil, nil
+		}
+		return fakeReply(r, status, body, nil), nil
 	})
 }
 

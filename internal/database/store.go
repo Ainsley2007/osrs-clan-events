@@ -116,7 +116,8 @@ type Guild struct {
 }
 
 // Participant is someone who is in the server of a guild and is not a bot. The
-// row goes when they leave; what else is stored about them stays. The totals are from before point payouts were stored and no longer change.
+// row goes when they leave; what else is stored about them stays. The totals are
+// from before point payouts were stored and no longer change.
 type Participant struct {
 	DiscordUserID   string
 	GuildID         string

@@ -83,6 +83,12 @@ func (k *memberKeeper) seenIn(guildID string) map[string]time.Time {
 func (k *memberKeeper) find(ctx context.Context, guildID, userID string) (member *discordgo.Member, err error) {
 	asking, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
+	return k.findWithin(ctx, asking, guildID, userID)
+}
+
+// findWithin is find with a limit from the caller. asking is only for the request
+// to Discord: when that time is up, there must be time left for what is stored.
+func (k *memberKeeper) findWithin(ctx, asking context.Context, guildID, userID string) (member *discordgo.Member, err error) {
 	member, err = k.api.member(asking, guildID, userID)
 	switch {
 	case isNoMember(err):
@@ -106,13 +112,14 @@ func (k *memberKeeper) hasLeft(ctx context.Context, guildID, userID string) bool
 }
 
 // absent returns which of the members of a proof can't get points, because they
-// are not in the server any more.
+// are not in the server any more. All requests to Discord share one limit, so that
+// a large team leaves time for the approval itself.
 func (k *memberKeeper) absent(ctx context.Context, guildID string, members []database.ProofMember) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	asking, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
 	var absent []string
 	for _, member := range members {
-		_, err := k.find(ctx, guildID, member.DiscordUserID)
+		_, err := k.findWithin(ctx, asking, guildID, member.DiscordUserID)
 		if errors.Is(err, errNotHere) || errors.Is(err, errIsBot) {
 			absent = append(absent, member.DiscordUserID)
 		} else if err != nil {

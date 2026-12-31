@@ -144,7 +144,8 @@ func (s *Service) ByProofMessage(ctx context.Context, guildID, messageID string)
 }
 
 // Approve approves a split and pays the member who sent it in, unless they are
-// among absent, the IDs of who is not in the server any more. The result has no members if the split was sent in before the points started.
+// among absent, the IDs of who is not in the server any more. The result has no
+// members if the split was sent in before the points started.
 func (s *Service) Approve(ctx context.Context, split *database.Split, adminID string, absent ...string) (*database.AwardResult, error) {
 	var award *database.Award
 	if s.points.PaysProofFrom(split.CreatedAt) {

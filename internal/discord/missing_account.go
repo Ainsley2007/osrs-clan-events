@@ -114,11 +114,13 @@ func (b *Bot) newNameResult(ctx context.Context, i *discordgo.InteractionCreate,
 	}, []discordgo.MessageComponent{}
 }
 
-// renamedPrivately tells the admins about a new name, unless the member left.
+// renamedPrivately tells the admins about a new name, if the bot knows that the
+// member is still in the server.
 func (b *Bot) renamedPrivately(ctx context.Context, i *discordgo.InteractionCreate, guildID, what string) {
 	user, _ := interactionActor(i)
 	member, err := b.members.find(ctx, guildID, user.ID)
-	if errors.Is(err, errNotHere) {
+	if err != nil {
+		log.Printf("[Guild %s] The admins do not hear about the new name of an account of %s: %v", guildID, user.ID, err)
 		return
 	}
 	if member == nil {
