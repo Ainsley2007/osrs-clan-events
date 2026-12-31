@@ -96,6 +96,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Test players (`/dev-players`) | `internal/devplayers/`, `internal/discord/cmd_dev_players.go` |
 | Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
 | Channels of a guild | `internal/discord/guild_initializer.go` (their names, and the old ones that it renames); `old_channels.go` removes the ones from before Clan Events |
+| No threads in the three channels | `internal/discord/channel_threads.go` (requests of their own, because Discord may refuse them) |
 | Weekly post (live and finished) | `internal/discord/event_board.go`; its buttons My accounts and My rank in `weekly_post_buttons.go` |
 | Warning about a team PB without teammates | `internal/pb/teammates.go` |
 | Errors that a member sees | `internal/usererr/`, `internal/discord/responses.go`; a plain error becomes a general sentence, and the bot's log gets the details |

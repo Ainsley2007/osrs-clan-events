@@ -63,7 +63,7 @@ func (b *devBot) sendSplit(t *testing.T, user, value, drop string) string {
 func (b *devBot) wantNothingSentIn(t *testing.T) {
 	t.Helper()
 	if posts := b.discord.messages(t, proofsName); len(posts) != 0 {
-		t.Errorf("#pb-and-split-proofs = %+v, want nothing", posts)
+		t.Errorf("#submissions = %+v, want nothing", posts)
 	}
 	if waiting, err := b.store.PendingSplits(t.Context(), "g1"); err != nil || len(waiting) != 0 {
 		t.Errorf("PendingSplits() = %v, %v, want none", waiting, err)
@@ -95,7 +95,7 @@ func TestSubmitSplit(t *testing.T) {
 		}
 		posts := b.discord.messages(t, proofsName)
 		if len(posts) != 1 || len(posts[0].embeds) != 1 || posts[0].content != "" || posts[0].reactions != 2 {
-			t.Fatalf("#pb-and-split-proofs = %+v, want one post with two reactions", posts)
+			t.Fatalf("#submissions = %+v, want one post with two reactions", posts)
 		}
 		want := &discordgo.MessageEmbed{Type: "rich", Title: "⏳ Drop split: Twisted bow 12", Description: "Ada · 45M (45,000,000 gp)", Color: 0xF97316,
 			Image: &discordgo.MessageEmbedImage{URL: screenshot}, Footer: &discordgo.MessageEmbedFooter{Text: "Admins: ✅ approves, ❌ rejects"}}
@@ -281,7 +281,7 @@ func TestReviewOfASplit(t *testing.T) {
 			t.Errorf("stored screenshots = %q, want only that of the PB", got)
 		}
 		if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].id == rejected {
-			t.Errorf("#pb-and-split-proofs = %+v, want only the PB", posts)
+			t.Errorf("#submissions = %+v, want only the PB", posts)
 		}
 
 		own := b.sendSplit(t, "owner", "10m", "Dragon claws")

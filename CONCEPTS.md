@@ -101,7 +101,7 @@ A separate PB Category for an alternate ruleset of the same activity (for exampl
 _Avoid_: Shared leaderboard lane, mode flag on one category
 
 **Proof Queue**:
-The moderation stream of Pending Submissions and Drop Splits shown in the `#pb-and-split-proofs` channel. The post of an approved one stays there, green and with its picture.
+The moderation stream of Pending Submissions and Drop Splits shown in the `#submissions` channel. The post of an approved one stays there, green and with its picture.
 _Avoid_: Leaderboard feed, audit log
 
 **PB Moderation Reaction**:
@@ -256,7 +256,7 @@ _Avoid_: Removed account, deleted account
 
 ## Example Dialogue
 
-Dev: "A user posted a run in `#pb-and-split-proofs`; is that already their PB?"  
+Dev: "A user posted a run in `#submissions`; is that already their PB?"  
 Domain expert: "No, that is a **Pending Submission** in the **Proof Queue**. It becomes an **Accepted PB** only after moderator approval."  
 Dev: "So the public board updates from the accepted value, not from every submission?"  
 Domain expert: "Exactly. The **Group Bundle Message** reflects **Accepted PB** times per **PB Category** within its **Leaderboard Group**."

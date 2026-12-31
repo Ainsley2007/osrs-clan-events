@@ -218,6 +218,11 @@ func (a api) renameChannel(ctx context.Context, channelID, name string) error {
 	return a.call(ctx, http.MethodPatch, endpoint, endpoint+"#rename", discordgo.ChannelEdit{Name: name}, nil)
 }
 
+// setPermissions replaces all rights of a member or a role in a channel.
+func (a api) setPermissions(ctx context.Context, channelID string, rights discordgo.PermissionOverwrite) error {
+	return a.call(ctx, http.MethodPut, discordgo.EndpointChannelPermission(channelID, rights.ID), discordgo.EndpointChannelPermission(channelID, ""), rights, nil)
+}
+
 func (a api) deleteChannel(ctx context.Context, channelID string) error {
 	endpoint := discordgo.EndpointChannel(channelID)
 	return a.call(ctx, http.MethodDelete, endpoint, endpoint, nil, nil)

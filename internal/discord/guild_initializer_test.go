@@ -15,7 +15,7 @@ import (
 	"osrs-events/internal/pb"
 )
 
-var wantSetup = []string{"Clan Events", "weekly-boss-and-skill", "pb-and-split-proofs", "pb-leaderboard"}
+var wantSetup = []string{"Clan Events", "weekly-boss-and-skill", "submissions", "pb-leaderboard"}
 
 // setupOrder sorts channels before messages.
 func setupOrder(name string) int {
@@ -57,7 +57,7 @@ func wantComplete(t *testing.T, b *devBot, server *fakeDiscord) {
 	if diff := cmp.Diff(want, made); diff != "" {
 		t.Errorf("made on Discord (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"logs", "Clan Events", "Clan Events/weekly-boss-and-skill", "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard"}, server.tree()); diff != "" {
+	if diff := cmp.Diff([]string{"logs", "Clan Events", "Clan Events/weekly-boss-and-skill", "Clan Events/submissions", "Clan Events/pb-leaderboard"}, server.tree()); diff != "" {
 		t.Errorf("channels (-want +got):\n%s", diff)
 	}
 
@@ -125,7 +125,7 @@ func TestInitializeContinuesAfterARefusal(t *testing.T) {
 	for _, refused := range []string{
 		"Clan Events",
 		"weekly-boss-and-skill",
-		"pb-and-split-proofs",
+		"submissions",
 		"pb-leaderboard",
 		"# PB rules",
 		"# Tombs of Amascut",

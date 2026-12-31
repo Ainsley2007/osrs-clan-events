@@ -239,6 +239,7 @@ type sentToDiscord struct {
 	EnforceNonce  bool   `json:"enforce_nonce"`
 	Recipient     string `json:"recipient_id"`
 	file          []byte
+	rights        discordgo.PermissionOverwrite
 }
 
 func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, string) {
@@ -247,6 +248,9 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	body, file := splitFile(r, body)
 	_ = json.Unmarshal(body, &sent)
 	sent.file = file
+	if parts[len(parts)-2] == "permissions" {
+		_ = json.Unmarshal(body, &sent.rights)
+	}
 	if status, reply := checkPicture(slices.Concat(sent.Embeds, sent.Data.Embeds), file); status != 0 {
 		return status, reply
 	}
@@ -385,6 +389,11 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 			d.delete(id)
 		}
 		return http.StatusOK, asJSON(channel.Channel)
+	}
+	if rest[0] == "permissions" {
+		rights := sent.rights
+		channel.PermissionOverwrites = append(slices.DeleteFunc(channel.PermissionOverwrites, func(o *discordgo.PermissionOverwrite) bool { return o.ID == rest[1] }), &rights)
+		return http.StatusNoContent, ""
 	}
 	if len(rest) == 1 && r.Method == http.MethodGet {
 		var messages []map[string]any
