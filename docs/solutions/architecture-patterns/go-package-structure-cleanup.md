@@ -57,7 +57,7 @@ The bot had grown a wide public `Bot` API, handlers calling `database.Store` dir
 - Load `DATABASE_PATH` into `config.Config.DatabasePath` with default `osrs_events.db`.
 - Return `database.Store` from `NewSQLiteStore`, not `*SQLiteStore`.
 
-### Partial /start failure
+### A start that fails halfway
 
 There is none: `EventService.StartWeek` looks up every account first and then saves both events with their start values in one transaction. It uses the rule of the week change for accounts that fail (`ClassifyFailuresByGuild`).
 
