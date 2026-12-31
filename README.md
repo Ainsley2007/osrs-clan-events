@@ -15,7 +15,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
   - **Mystery pick**: a random one, revealed when the week starts. It also wins a tie or a poll without votes.
 - **Metric selection** uses the pick an admin made with `/force-next`, else the poll result, else a random draw from Firebase Remote Config. Draws down-weight recently used bosses/skills so the pool rotates naturally.
 - Without a poll result the next week starts with a random draw, and the log channel says so.
-- **Weekly post** — one message a week in `#weekly-boss-and-skill` with three cards: the boss, the skill and the leaderboard of the quarter. It is updated every hour. Under it are two buttons: **Join** asks for an account name and does what `/add` does, **My rank** does what `/rank` does. When the week ends the message shrinks to a small card with the winners and without buttons, and the new week gets a new message.
+- **Weekly post** — one message a week in `#weekly-boss-and-skill` with three cards: the boss, the skill and the leaderboard of the quarter. It is updated every hour. Under it are two buttons: **My accounts** does what `/accounts` does, **My rank** does what `/rank` does. When the week ends the message shrinks to a small card with the winners and without buttons, and the new week gets a new message.
 - **Points** are paid when a week ends, to every member who reached the minimum of the boss or skill. The gains of all accounts of a member count together. A shared place pays everyone on it, and the next place is skipped.
 
   | Source | Points |
@@ -37,6 +37,13 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - Everybody in the server takes part, except bots, without doing anything: they have a rank and get points for PBs, for drop splits and from an admin. An account is only needed for the boss and the skill of the week.
 - The bot reads the full list of members at every start and then about every 10 minutes. Whoever is new is in after that, and sooner if they use the bot, are tagged on a PB or get points.
 - Whoever leaves the server drops off the weekly post, gets no points or messages any more, and is not looked up on the hiscores. The bot keeps their accounts, points and rank, so when they come back everything is there again, also what they did that week. A PB that they set stays on its board.
+
+### Accounts
+
+- An account belongs to one member, and a member can have 25. Capitals do not matter in a name, and a space, `-` and `_` are the same, as in the game.
+- **Add** takes several names at once and looks each of them up on the hiscores. A name that is not there, or that somebody else in the server has, is refused. If the hiscores do not answer, the account is added and the hourly check looks at it later.
+- An account of someone who left the server goes to the next member who adds it, and starts fresh for that week.
+- **Rename** keeps what the account did this week. **Remove** asks first; the points and the rank of the member stay.
 
 ### Ranks
 
@@ -111,11 +118,7 @@ It also needs **Server Members Intent**, a switch in the [developer portal](http
 
 | Command | Description |
 |---------|-------------|
-| `/add` `rsn` | Link an OSRS account to yourself for competitions. |
-| `/remove` `rsn` | Stop tracking an account. |
-| `/rename` `current-rsn` `new-rsn` | Update a tracked RSN (e.g. after a name change). |
-| `/exit` | Leave all competitions and remove your tracked accounts. |
-| `/tracked` | List tracked accounts (your own, or another user if admin). |
+| `/accounts` | A card with your accounts for the boss and the skill of the week, and buttons to add, rename and remove them. Only you see it. Someone without an account gets the window to add some at once. |
 | `/rank` | Show your own rank, total points and place in the quarter. Only you see the answer. |
 | `/submit-pb` `category` `attachment` `time` `teammates?` | Send in a PB with a screenshot. Time format: `MM:SS.xx` or `H:MM:SS.xx`. |
 | `/submit-split` `value` `attachment` `drop?` | Send in a drop that you split with clan members. Only you, who sends it in, get the points. |
@@ -129,7 +132,7 @@ It also needs **Server Members Intent**, a switch in the [developer portal](http
 | `/addpoints` `user` `amount` | Add points to the total and the current quarter (negative to subtract, which can lower the rank). |
 | `/setup-logging-channel` `channel` | Channel for admin messages: problems, reminders, rank-ups, reviews and new weeks. The bot posts a test message first; if that fails, the old channel stays. |
 
-Admin-only commands also accept an optional `user` argument on `/add`, `/remove`, `/rename`, `/exit`, and `/tracked` to act on behalf of another member.
+Admins can also use `/accounts` `user` to see and change the accounts of another member.
 
 In [dev mode](#configuration) there are two more admin commands: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC, and `/dev-players` `action` adds or removes 12 test players. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
 

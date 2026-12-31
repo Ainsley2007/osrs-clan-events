@@ -1,17 +1,15 @@
 package competition
 
 import (
-	"context"
-	"errors"
 	"testing"
 
 	"osrs-events/internal/database"
 )
 
-// TestAddAccountPreservesExistingParticipantPoints is a regression test: AddAccount
+// TestAddAccountsPreservesExistingParticipantPoints is a regression test: AddAccounts
 // used to treat any Participant error as "not found" and upsert a zero-point
 // row, wiping a member's season points on a transient database error.
-func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
+func TestAddAccountsPreservesExistingParticipantPoints(t *testing.T) {
 	ctx := t.Context()
 	store, err := database.NewSQLiteStore(":memory:")
 	if err != nil {
@@ -35,57 +33,18 @@ func TestAddAccountPreservesExistingParticipantPoints(t *testing.T) {
 		t.Fatalf("SaveAccount: %v", err)
 	}
 
-	svc := NewAccountService(store, nil, nil)
+	svc := newAccounts(store, &fakeHiscores{})
 
 	for _, rsn := range []string{"Existing", "Brand New"} {
-		if _, err := svc.AddAccount(ctx, userID, guildID, rsn); err != nil {
-			t.Fatalf("AddAccount(%q): %v", rsn, err)
+		if _, _, err := svc.AddAccounts(ctx, guildID, userID, []string{rsn}); err != nil {
+			t.Fatalf("AddAccounts(%q): %v", rsn, err)
 		}
 		p, err := store.Participant(ctx, userID, guildID)
 		if err != nil {
 			t.Fatalf("Participant: %v", err)
 		}
 		if p.TotalPointsBOTW != 40 || p.TotalPointsSOTW != 12 {
-			t.Errorf("after AddAccount(%q) points = (%d, %d), want (40, 12)", rsn, p.TotalPointsBOTW, p.TotalPointsSOTW)
+			t.Errorf("after AddAccounts(%q) points = (%d, %d), want (40, 12)", rsn, p.TotalPointsBOTW, p.TotalPointsSOTW)
 		}
-	}
-}
-
-// failingAccountStore returns errBoom from AccountByRSN and records writes.
-type failingAccountStore struct {
-	AccountStore // nil; panics if an unexpected method is called
-	ensured      bool
-	saved        bool
-}
-
-var errBoom = errors.New("database is locked")
-
-func (f *failingAccountStore) AccountByRSN(context.Context, string, string) (*database.Account, error) {
-	return nil, errBoom
-}
-
-func (f *failingAccountStore) EnsureMember(context.Context, string, string, func(int) int) (bool, error) {
-	f.ensured = true
-	return true, nil
-}
-
-func (f *failingAccountStore) SaveAccount(context.Context, *database.Account) error {
-	f.saved = true
-	return nil
-}
-
-// TestAddAccountLookupErrorWritesNothing checks that a database error while
-// looking up the RSN aborts, rather than being mistaken for "not found" and
-// creating a duplicate account.
-func TestAddAccountLookupErrorWritesNothing(t *testing.T) {
-	store := &failingAccountStore{}
-	svc := NewAccountService(store, nil, nil)
-
-	_, err := svc.AddAccount(t.Context(), "user1", "guild1", "Someone")
-	if !errors.Is(err, errBoom) {
-		t.Fatalf("AddAccount err = %v, want %v", err, errBoom)
-	}
-	if store.ensured || store.saved {
-		t.Errorf("AddAccount wrote after a lookup error (ensured=%v, saved=%v)", store.ensured, store.saved)
 	}
 }

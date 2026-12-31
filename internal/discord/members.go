@@ -99,6 +99,12 @@ func (k *memberKeeper) find(ctx context.Context, guildID, userID string) (member
 	return member, k.ensure(ctx, guildID, userID)
 }
 
+// hasLeft reports whether a member is certainly not in the server any more.
+func (k *memberKeeper) hasLeft(ctx context.Context, guildID, userID string) bool {
+	_, err := k.find(ctx, guildID, userID)
+	return errors.Is(err, errNotHere) || errors.Is(err, errIsBot)
+}
+
 // absent returns which of the members of a proof can't get points, because they
 // are not in the server any more.
 func (k *memberKeeper) absent(ctx context.Context, guildID string, members []database.ProofMember) ([]string, error) {

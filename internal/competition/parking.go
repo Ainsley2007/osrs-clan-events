@@ -14,14 +14,14 @@ import (
 // renamed) are parked: the hourly snapshot update leaves them out instead of
 // failing on them every hour. A parked account is still fetched once a day,
 // and the existing missing-account flow resolves it when that succeeds. It
-// is unparked as soon as /rename changes its RSN.
+// is unparked as soon as its owner renames it.
 //
 // Parking reads the missing_account_notifications rows the scheduler already
 // keeps, so it needs no extra state.
 //
 // An account still missing after deactivateAfter is deactivated: it is no
 // longer fetched at all and its notification is resolved, so the Rollover
-// Log stops listing it. /add or /rename reactivates it.
+// Log stops listing it. Adding or renaming it reactivates it.
 const (
 	// parkAfter is how long an account must have been failing.
 	parkAfter = 48 * time.Hour

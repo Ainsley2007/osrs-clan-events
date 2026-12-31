@@ -12,13 +12,16 @@ const ownerInServer = `
 	EXISTS (SELECT 1 FROM participants p
 		WHERE p.guild_id = missing_account_notifications.guild_id AND p.discord_user_id = missing_account_notifications.discord_user_id)`
 
+const stillNamed = `EXISTS (SELECT 1 FROM accounts WHERE id = ? AND rsn = ?)`
+
 // UpsertMissingAccountNotificationFailure records a failed hiscore lookup,
-// updating the account's open notification or creating one.
+// updating the account's open notification or creating one. If the account was
+// renamed or removed during the lookup, it does nothing.
 func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Context, notification *MissingAccountNotification) error {
 	updateQuery := `
 		UPDATE missing_account_notifications
 		SET last_failed_at = ?, rsn = ?, discord_user_id = ?
-		WHERE account_id = ? AND guild_id = ? AND resolved_at IS NULL`
+		WHERE account_id = ? AND guild_id = ? AND resolved_at IS NULL AND ` + stillNamed
 
 	res, err := s.db.ExecContext(
 		ctx,
@@ -28,6 +31,8 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 		notification.DiscordUserID,
 		notification.AccountID,
 		notification.GuildID,
+		notification.AccountID,
+		notification.RSN,
 	)
 	if err != nil {
 		return fmt.Errorf("update missing account notification: %w", err)
@@ -44,7 +49,7 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 	insertQuery := `
 		INSERT INTO missing_account_notifications (
 			account_id, discord_user_id, guild_id, rsn, first_failed_at, last_failed_at
-		) VALUES (?, ?, ?, ?, ?, ?)`
+		) SELECT ?, ?, ?, ?, ?, ? WHERE ` + stillNamed
 
 	_, err = s.db.ExecContext(
 		ctx,
@@ -55,6 +60,8 @@ func (s *SQLiteStore) UpsertMissingAccountNotificationFailure(ctx context.Contex
 		notification.RSN,
 		notification.FirstFailedAt,
 		notification.LastFailedAt,
+		notification.AccountID,
+		notification.RSN,
 	)
 	if err != nil {
 		return fmt.Errorf("insert missing account notification: %w", err)

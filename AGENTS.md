@@ -85,6 +85,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Points table, payouts, quarters | `internal/competition/points.go`, `internal/competition/quarter.go` |
 | Ranks: list and pictures | `internal/ranks/`; the database stores only the number of a rank |
 | Who is in: everybody in the server except bots | `internal/discord/members.go` (full list, and one person sooner), `internal/database/sqlite_participants.go` |
+| `/accounts`: the card, its buttons and windows | `internal/discord/cmd_accounts.go`, `accounts_card.go` (texts, custom IDs), `internal/competition/account.go` (rules), `internal/database/sqlite_account_names.go` (one owner per name) |
 | Rank of a member | `internal/database/sqlite_ranks.go` (never drops, except by a correction), `internal/scheduler/ranks.go` (when) |
 | Rank roles, rank-up posts | `internal/discord/rank_keeper.go`, `rank_roles.go`, `rank_posts.go`; `rank_api.go` keeps their rate limits apart |
 | `/rank` | `internal/discord/cmd_rank.go` |
@@ -93,7 +94,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Test players (`/dev-players`) | `internal/devplayers/`, `internal/discord/cmd_dev_players.go` |
 | Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
 | Channels of a guild | `internal/discord/guild_initializer.go` (their names, and the old ones that it renames); `old_channels.go` removes the ones from before Clan Events |
-| Weekly post (live and finished) | `internal/discord/event_board.go`; its buttons Join and My rank in `weekly_post_buttons.go` |
+| Weekly post (live and finished) | `internal/discord/event_board.go`; its buttons My accounts and My rank in `weekly_post_buttons.go` |
 | Warning about a team PB without teammates | `internal/pb/teammates.go` |
 | Errors that a member sees | `internal/usererr/`, `internal/discord/responses.go`; a plain error becomes a general sentence, and the bot's log gets the details |
 | Messages to admins about problems | `internal/discord/problem_log.go`, `proof_reminder.go` |

@@ -425,7 +425,7 @@ func TestHourlyUpdateDeactivatesLongMissingAccounts(t *testing.T) {
 	if len(unresolved) != 0 {
 		t.Errorf("unresolved notifications = %+v, want none", unresolved)
 	}
-	if want := "[Guild g1] Deactivated 1 accounts missing from the hiscores for 4+ weeks (/add or /rename reactivates): Renamed"; !strings.Contains(logs.String(), want) {
+	if want := "[Guild g1] Deactivated 1 accounts missing from the hiscores for 4+ weeks (adding or renaming them reactivates): Renamed"; !strings.Contains(logs.String(), want) {
 		t.Errorf("log output missing %q:\n%s", want, logs.String())
 	}
 

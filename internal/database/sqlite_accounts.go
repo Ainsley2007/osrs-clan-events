@@ -43,31 +43,19 @@ func (s *SQLiteStore) Account(ctx context.Context, id int64) (*Account, error) {
 
 // AccountsByDiscordID returns the accounts linked to a Discord user.
 func (s *SQLiteStore) AccountsByDiscordID(ctx context.Context, discordUserID string) ([]*Account, error) {
-	query := `SELECT id, rsn, discord_user_id, error_count, is_active FROM accounts WHERE discord_user_id = ?`
-	rows, err := s.db.QueryContext(ctx, query, discordUserID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var accounts []*Account
-	for rows.Next() {
-		var acc Account
-		if err := rows.Scan(&acc.ID, &acc.RSN, &acc.DiscordUserID, &acc.ErrorCount, &acc.IsActive); err != nil {
-			return nil, err
-		}
-		accounts = append(accounts, &acc)
-	}
-	return accounts, rows.Err()
+	return queryAccounts(ctx, s.db, `SELECT id, rsn, discord_user_id, error_count, is_active FROM accounts WHERE discord_user_id = ? ORDER BY id`, discordUserID)
 }
 
 // AccountsByGuild returns the active accounts of a guild's participants.
 func (s *SQLiteStore) AccountsByGuild(ctx context.Context, guildID string) ([]*Account, error) {
-	query := `SELECT DISTINCT a.id, a.rsn, a.discord_user_id, a.error_count, a.is_active 
+	return queryAccounts(ctx, s.db, `SELECT DISTINCT a.id, a.rsn, a.discord_user_id, a.error_count, a.is_active 
 		FROM accounts a
 		INNER JOIN participants p ON a.discord_user_id = p.discord_user_id
-		WHERE p.guild_id = ? AND a.is_active = 1`
-	rows, err := s.db.QueryContext(ctx, query, guildID)
+		WHERE p.guild_id = ? AND a.is_active = 1`, guildID)
+}
+
+func queryAccounts(ctx context.Context, q rowsQuerier, query string, args ...any) ([]*Account, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -84,31 +72,13 @@ func (s *SQLiteStore) AccountsByGuild(ctx context.Context, guildID string) ([]*A
 	return accounts, rows.Err()
 }
 
-// AccountByRSN returns the account with the given RSN.
-func (s *SQLiteStore) AccountByRSN(ctx context.Context, rsn, discordUserID string) (*Account, error) {
-	query := `SELECT id, rsn, discord_user_id, error_count, is_active 
-		FROM accounts WHERE LOWER(rsn) = LOWER(?) AND discord_user_id = ?`
-
-	var acc Account
-	err := s.db.QueryRowContext(ctx, query, rsn, discordUserID).Scan(
-		&acc.ID, &acc.RSN, &acc.DiscordUserID, &acc.ErrorCount, &acc.IsActive,
-	)
-	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("account: %w", ErrNotFound)
+// RemoveAccount deletes an account with everything stored about it, if it still
+// has this owner and this name.
+func (s *SQLiteStore) RemoveAccount(ctx context.Context, id int64, discordUserID, rsn string) (removed bool, err error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM accounts WHERE id = ? AND discord_user_id = ? AND rsn = ?`, id, discordUserID, rsn)
+	if err != nil {
+		return false, err
 	}
-	return &acc, err
-}
-
-// DeleteAccount deletes an account.
-func (s *SQLiteStore) DeleteAccount(ctx context.Context, id int64) error {
-	query := `DELETE FROM accounts WHERE id = ?`
-	_, err := s.db.ExecContext(ctx, query, id)
-	return err
-}
-
-// UpdateAccountRSN renames an account.
-func (s *SQLiteStore) UpdateAccountRSN(ctx context.Context, id int64, newRSN string) error {
-	query := `UPDATE accounts SET rsn = ? WHERE id = ?`
-	_, err := s.db.ExecContext(ctx, query, newRSN, id)
-	return err
+	n, err := res.RowsAffected()
+	return n > 0, err
 }

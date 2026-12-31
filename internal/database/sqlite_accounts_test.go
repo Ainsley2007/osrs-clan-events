@@ -37,31 +37,24 @@ func TestAccountLifecycle(t *testing.T) {
 		t.Errorf("Account() after update mismatch (-want +got):\n%s", diff)
 	}
 
-	if err := store.UpdateAccountRSN(ctx, acc.ID, "Zezima Two"); err != nil {
-		t.Fatalf("UpdateAccountRSN: %v", err)
+	if removed, err := store.RemoveAccount(ctx, acc.ID, "u2", "Zezima"); err != nil || removed {
+		t.Errorf("RemoveAccount(other user) = %t, %v, want nothing removed", removed, err)
 	}
-	got, err = store.AccountByRSN(ctx, "zezima two", "u1")
-	if err != nil {
-		t.Fatalf("AccountByRSN(lowercase): %v", err)
-	}
-	if got.ID != acc.ID || got.RSN != "Zezima Two" {
-		t.Errorf("AccountByRSN() = {ID: %d, RSN: %q}, want {ID: %d, RSN: %q}", got.ID, got.RSN, acc.ID, "Zezima Two")
-	}
-
-	if err := store.DeleteAccount(ctx, acc.ID); err != nil {
-		t.Fatalf("DeleteAccount: %v", err)
+	if removed, err := store.RemoveAccount(ctx, acc.ID, "u1", "Zezima"); err != nil || !removed {
+		t.Fatalf("RemoveAccount = %t, %v", removed, err)
 	}
 	if _, err := store.Account(ctx, acc.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("Account() after delete error = %v, want ErrNotFound", err)
+		t.Errorf("Account() after removal error = %v, want ErrNotFound", err)
 	}
 }
 
-func TestAccountByRSNIsScopedToUser(t *testing.T) {
+func TestAccountsWithName(t *testing.T) {
 	store := newTestStore(t)
-	mustSaveAccount(t, store, "Zezima", "u1")
-
-	if got, err := store.AccountByRSN(t.Context(), "Zezima", "u2"); err == nil {
-		t.Errorf("AccountByRSN(other user) = %+v, want an error", got)
+	acc := mustSaveAccount(t, store, "Ada-Main_1", "u1")
+	for _, name := range []string{"ada main 1", "ADA_MAIN-1"} {
+		if got, err := store.AccountsWithName(t.Context(), name); err != nil || len(got) != 1 || got[0].ID != acc.ID {
+			t.Errorf("AccountsWithName(%q) = %+v, %v, want the account", name, got, err)
+		}
 	}
 }
 

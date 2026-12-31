@@ -110,48 +110,18 @@ func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, 
 	}, nil
 }
 
-// CreateSnapshotsForAccount fetches an account's hiscores once and, for each
-// event, updates its snapshot or creates one starting at the current value.
-func (s *SnapshotService) CreateSnapshotsForAccount(ctx context.Context, events []*database.Event, account *database.Account) error {
-	if len(events) == 0 {
-		return nil
-	}
-
-	stats, err := s.hiscores.PlayerStats(ctx, account.RSN)
-	if err != nil {
-		return fmt.Errorf("fetch stats for %s: %w", account.RSN, err)
-	}
-
+// startValues returns what stats say about the running events, by event ID.
+func (s *SnapshotService) startValues(events []*database.Event, stats *osrs.PlayerStats) map[int64]int64 {
+	values := make(map[int64]int64)
 	for _, event := range events {
 		value, err := s.extractMetricValueFromStats(stats, event)
 		if err != nil {
-			return fmt.Errorf("extract metric for event %d: %w", event.ID, err)
-		}
-
-		existingSnapshot, err := s.store.Snapshot(ctx, event.ID, account.ID)
-		if err == nil {
-			if err := s.store.UpdateSnapshotCurrentValue(ctx, existingSnapshot.ID, value); err != nil {
-				return fmt.Errorf("update snapshot for %s: %w", account.RSN, err)
-			}
+			log.Printf("No start value of %s for event %d: %v", stats.Name, event.ID, err)
 			continue
 		}
-		if !errors.Is(err, database.ErrNotFound) {
-			return fmt.Errorf("load snapshot for %s, event %d: %w", account.RSN, event.ID, err)
-		}
-
-		snapshot := &database.Snapshot{
-			EventID:      event.ID,
-			AccountID:    account.ID,
-			StartValue:   value,
-			CurrentValue: value,
-		}
-
-		if err := s.store.CreateSnapshot(ctx, snapshot); err != nil {
-			return fmt.Errorf("create snapshot for %s: %w", account.RSN, err)
-		}
+		values[event.ID] = value
 	}
-
-	return nil
+	return values
 }
 
 // FailedAccountUpdate is an account whose hiscores could not be fetched.

@@ -58,9 +58,10 @@ func init() {
 
 // fakeReplyData is the answer to a command or a button.
 type fakeReplyData struct {
-	Content string
-	Embeds  []*discordgo.MessageEmbed
-	Flags   discordgo.MessageFlags
+	Content    string
+	Embeds     []*discordgo.MessageEmbed
+	Flags      discordgo.MessageFlags
+	Components []sentRow
 }
 
 // splitFile takes a multipart request apart.
@@ -204,6 +205,15 @@ func (d *fakeDiscord) takeRoleChanges() []string {
 
 func (d *fakeDiscord) user(id string) *discordgo.User {
 	return &discordgo.User{ID: id, Username: cmp.Or(d.names[id], id)}
+}
+
+// clicker is who uses a button or a command, as Discord sends them along.
+func (d *fakeDiscord) clicker(id string) *discordgo.Member {
+	member := &discordgo.Member{User: d.user(id)}
+	if d.admins[id] {
+		member.Permissions = discordgo.PermissionAdministrator
+	}
+	return member
 }
 
 func (d *fakeDiscord) memberJSON(id string) map[string]any {

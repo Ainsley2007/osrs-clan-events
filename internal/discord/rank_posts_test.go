@@ -95,14 +95,13 @@ func TestRankUpPost(t *testing.T) {
 		b.restart(t)
 		b.wantRankPosts(t, ruby, lower)
 
-		// Without an account, and in the minute of signing up.
-		b.command("user", "remove", textOption("rsn", "Zezima 2"))
-		b.command("user", "remove", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Zezima"})
+		// Without an account, and in the minute of the first one.
+		b.exec(t, `DELETE FROM accounts WHERE discord_user_id = 'user'`)
 		b.addPoints("user", 50_000)
 		letSchedulerRun()
 		diamond := "⬆️ New rank: Diamond\n<@user> was Emerald\nNo account here, ask for the name in the game"
 		b.wantRankPosts(t, ruby, lower, diamond)
-		b.command("new", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Newbie"})
+		b.join(t, "new", "Newbie")
 		b.addPoints("new", 12_500)
 		letSchedulerRun()
 		b.wantRankPosts(t, ruby, lower, diamond, emeraldPost("new", "Newbie"))
@@ -601,7 +600,7 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			runWithBoards(t, func(t *testing.T, b *devBot) {
 				b.mustInitialize(t)
-				b.command("user", "exit")
+				b.exec(t, `DELETE FROM accounts WHERE discord_user_id = 'user'`)
 				for i := range members {
 					b.member(t, fmt.Sprintf("m%d", i), 0)
 				}
@@ -641,7 +640,7 @@ func TestManyRankUpsDelayNothing(t *testing.T) {
 				}
 				began := time.Now()
 				b.addPoints("m7", 100_000)
-				b.command("m8", "add", &discordgo.ApplicationCommandInteractionDataOption{Name: "rsn", Type: discordgo.ApplicationCommandOptionString, Value: "Another"})
+				b.join(t, "m8", "Another")
 				if took := time.Since(began); took > 2*time.Second {
 					t.Errorf("two commands took %v", took)
 				}

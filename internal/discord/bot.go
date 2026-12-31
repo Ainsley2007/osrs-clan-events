@@ -82,7 +82,7 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	voteService := competition.NewVoteService(store, firebaseClient, &voteBoard{api: api}, problems)
 
 	guildService := competition.NewGuildService(store)
-	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
+	accountService := competition.NewAccountService(store, snapshotService, members.hasLeft)
 	pbBoard := newPBBoard(store, api, problems)
 	pbService := pb.NewService(store, proofStore, pbBoard, pointsService)
 	initializer := newGuildInitializer(api, store, leaderboardService, pbBoard, voteService, problems)
@@ -216,19 +216,26 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 		b.handleAutocomplete(s, i)
 	case discordgo.InteractionMessageComponent:
 		button := i.MessageComponentData().CustomID
+		if click, ok := parseAccountsID(button); ok {
+			b.handleAccountsClick(s, i, click)
+			return
+		}
 		if postKey, ok := strings.CutPrefix(button, rankDoneButton); ok {
 			b.handleRankDone(s, i, postKey)
 			return
 		}
 		switch button {
-		case joinButton:
-			b.handleJoinButton(s, i)
+		case myAccountsButton:
+			b.showAccounts(s, i, "")
 		case myRankButton:
 			b.showRank(s, i)
 		}
 	case discordgo.InteractionModalSubmit:
-		if i.ModalSubmitData().CustomID == joinWindow {
-			b.handleJoinWindow(s, i)
+		window := i.ModalSubmitData().CustomID
+		if click, ok := parseAccountsID(window); ok {
+			b.handleAccountsWindow(s, i, click)
+		} else if window == oldJoinWindow {
+			b.handleOldJoinWindow(s, i)
 		}
 	}
 }
@@ -237,63 +244,10 @@ func (b *Bot) handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionC
 	data := i.ApplicationCommandData()
 
 	switch data.Name {
-	case "remove", "rename":
-		b.handleRSNAutocomplete(s, i)
 	case "submit-pb":
 		b.handlePBCategoryAutocomplete(s, i)
 	case "force-next":
 		b.handleForceNextAutocomplete(s, i)
-	}
-}
-
-func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	ctx, cancel := cmdContext()
-	defer cancel()
-
-	userID, ok := interactionActorID(i)
-	if !ok {
-		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-			Data: &discordgo.InteractionResponseData{
-				Choices: []*discordgo.ApplicationCommandOptionChoice{},
-			},
-		}); err != nil {
-			log.Printf("Failed to respond to interaction: %v", err)
-		}
-		return
-	}
-
-	accounts, err := b.accountService.TrackedAccounts(ctx, userID)
-	if err != nil {
-		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-			Data: &discordgo.InteractionResponseData{
-				Choices: []*discordgo.ApplicationCommandOptionChoice{},
-			},
-		}); err != nil {
-			log.Printf("Failed to respond to interaction: %v", err)
-		}
-		return
-	}
-
-	choices := make([]*discordgo.ApplicationCommandOptionChoice, 0, len(accounts))
-	for _, acc := range accounts {
-		if len(choices) >= 25 {
-			break
-		}
-		choices = append(choices, &discordgo.ApplicationCommandOptionChoice{
-			Name:  acc.RSN,
-			Value: acc.RSN,
-		})
-	}
-
-	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-		Data: &discordgo.InteractionResponseData{
-			Choices: choices,
-		},
-	}); err != nil {
-		log.Printf("Failed to respond to interaction: %v", err)
 	}
 }
 

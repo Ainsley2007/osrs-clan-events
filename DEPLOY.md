@@ -193,7 +193,7 @@ It reads the same bosses, skills and goals from Firebase as the clan bot. A chan
    docker compose -f docker-compose.dev.yml up -d
    ```
 
-6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it; it posts a test message and tells you if that fails. Then run `/setup-logging-channel` with that channel, `/add` an account, and `/start`.
+6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it; it posts a test message and tells you if that fails. Then run `/setup-logging-channel` with that channel, add an account with `/accounts`, and `/start`.
 
 The Watchtower that already runs updates the dev bot too. Do not add a second one.
 

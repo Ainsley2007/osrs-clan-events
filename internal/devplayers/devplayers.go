@@ -72,7 +72,7 @@ type Store interface {
 type Service struct {
 	accounts *competition.AccountService
 	store    Store
-	mu       sync.Mutex // AddAccount does not guard against a second one at the same time
+	mu       sync.Mutex // so that a removal does not run into an addition
 }
 
 // NewService returns a Service.
@@ -80,14 +80,14 @@ func NewService(accounts *competition.AccountService, store Store) *Service {
 	return &Service{accounts: accounts, store: store}
 }
 
-// Add makes the test players join, as with /add. Players who already joined
+// Add makes the test players join, with their accounts. Players who already joined
 // stay as they are. It returns how many test players there are.
 func (s *Service) Add(ctx context.Context, guildID string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range players {
 		for _, rsn := range p.rsns() {
-			if _, err := s.accounts.AddAccount(ctx, guildPrefix(guildID)+p.name, guildID, rsn); err != nil {
+			if err := s.accounts.AddTestAccount(ctx, guildID, guildPrefix(guildID)+p.name, rsn); err != nil {
 				return 0, fmt.Errorf("add %s: %w", rsn, err)
 			}
 		}

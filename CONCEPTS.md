@@ -143,7 +143,7 @@ The configured set of bosses or skills eligible to be chosen as the Competition 
 _Avoid_: Leaderboard group, command choices
 
 **Weekly Post**:
-The one message per week in the `#weekly-boss-and-skill` channel with the live standings of BOTW, SOTW and the Quarter, and the buttons Join and My rank. When the week ends it shrinks to the Finished Card without buttons, and the next week gets a new message.
+The one message per week in the `#weekly-boss-and-skill` channel with the live standings of BOTW, SOTW and the Quarter, and the buttons My accounts and My rank. When the week ends it shrinks to the Finished Card without buttons, and the next week gets a new message.
 _Avoid_: Dashboard, weekly board, leaderboard message
 
 **Finished Card**:
@@ -243,15 +243,15 @@ The single guild log-channel message that reports completed and newly started BO
 _Avoid_: Per-competition completion message, separate weekly missing-accounts message, per-account log embed
 
 **Missing Account Notification**:
-A persisted record that a participant's RSN could not be found on Hiscores; the affected player is notified by DM to use `/rename`.
+A persisted record that a participant's RSN could not be found on Hiscores; the affected player is notified by DM. A new name closes the record, so a later miss is a new one.
 _Avoid_: Account Not Found log embed, per-account log warning, hourly log spam
 
 **Parked Account**:
-An account whose unresolved Missing Account Notification is at least 48 hours old (for its current RSN). The hourly snapshot update leaves it out and only rechecks it once a day; `/rename` or a successful recheck brings it back. A guild never has more than half its accounts parked, so a hiscores outage still blocks Rollover.
+An account whose unresolved Missing Account Notification is at least 48 hours old (for its current RSN). The hourly snapshot update leaves it out and only rechecks it once a day; a new name or a successful recheck brings it back. A guild never has more than half its accounts parked, so a hiscores outage still blocks Rollover.
 _Avoid_: Disabled account, removed account
 
 **Deactivated Account**:
-A Parked Account still missing four weeks after its first failure (and confirmed missing in the last 48 hours). It is no longer fetched or snapshotted, its Missing Account Notification is resolved so the Rollover Log stops listing it, and `/tracked` shows it with ⚠️. `/add` or `/rename` reactivates it.
+A Parked Account still missing four weeks after its first failure (and confirmed missing in the last 48 hours). It is no longer fetched or snapshotted, its Missing Account Notification is resolved so the Rollover Log stops listing it, and `/accounts` shows it with ⚠️. Adding it again or renaming it reactivates it.
 _Avoid_: Removed account, deleted account
 
 ## Example Dialogue

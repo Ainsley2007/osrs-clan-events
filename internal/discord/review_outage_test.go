@@ -372,11 +372,11 @@ func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 		}
 		slowLog()
 		start := time.Now()
-		b.beginCommand(ada, "add", textOption("rsn", "Second"))
+		b.beginJoin(t, ada, "Second")
 		time.Sleep(5 * time.Second)
 		synctest.Wait()
 		b.discord.mu.Lock()
-		if got := b.discord.replies[len(b.discord.replies)-1]; got != "✅ `Second` takes part now" {
+		if got := b.discord.replies[len(b.discord.replies)-1]; got != "Your accounts\n✅ `Acc 11`\n✅ `Second` · new" {
 			t.Errorf("answer while the log channel is slow = %q", got)
 		}
 		b.discord.mu.Unlock()
@@ -384,7 +384,7 @@ func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 		if time.Since(start) < cmdTimeout {
 			t.Fatal("the command did not use up its time")
 		}
-		b.wantLogLines(t, "➕ <@11> added account `Second`")
+		b.wantLogLines(t, "➕ Added `Second` of <@11>")
 		slowLog()
 		b.addPoints(ada, 40)
 		b.wantLogLines(t, "➕ <@owner> gave <@11> 40 points")
@@ -395,11 +395,11 @@ func TestCommandsWriteTheirLineAfterTheirTime(t *testing.T) {
 // A line that was never sent has no post that brings it back.
 func TestStopStillSendsTheLineOfACommand(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.beginCommand(ada, "add", textOption("rsn", "Second"))
+		b.beginJoin(t, ada, "Second")
 		if err := b.Stop(); err != nil {
 			t.Fatal(err)
 		}
-		b.wantLogLines(t, "➕ <@11> added account `Second`")
+		b.wantLogLines(t, "➕ Added `Second` of <@11>")
 	})
 }
 

@@ -37,6 +37,12 @@ func TestMissingAccountNotificationLifecycle(t *testing.T) {
 	ignoreID := cmpopts.IgnoreFields(MissingAccountNotification{}, "ID")
 
 	failure("OldName", first)
+	failure("NewName", later) // not its name, so nothing happens
+	acc.RSN = "NewName"
+	if err := store.SaveAccount(ctx, acc); err != nil {
+		t.Fatal(err)
+	}
+	failure("OldName", first.Add(4*time.Hour))
 	failure("NewName", later) // updates the open row; first_failed_at is kept
 
 	want := []*MissingAccountNotification{{

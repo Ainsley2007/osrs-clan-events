@@ -30,90 +30,6 @@ func (b *devBot) wantAnswer(t *testing.T, want, user, name string, options ...*d
 	}
 }
 
-func TestAnswersAboutAccounts(t *testing.T) {
-	runProofs(t, func(t *testing.T, b *devBot) {
-		b.wantAnswer(t, "✅ `Zezima` takes part now", nora, "add", textOption("rsn", "Zezima"))
-		b.wantAnswer(t, "✅ `Zezima` takes part now", nora, "add", textOption("rsn", " Zezima "))
-		b.wantAnswer(t, "✅ `Durial` of <@11> takes part now", "owner", "add", textOption("rsn", "Durial"), userOption(ada))
-		b.wantAnswer(t, "❌ Not added: the name is empty", nora, "add", textOption("rsn", " "))
-		b.wantAnswer(t, "❌ Only admins can do that", nora, "add", textOption("rsn", "Durial"), userOption(ada))
-
-		b.wantAnswer(t, "✅ Renamed `Zezima` to `Woox`", nora, "rename", textOption("current-rsn", "Zezima"), textOption("new-rsn", "Woox"))
-		b.wantAnswer(t, "✅ Renamed `Woox` to `Zezima` for <@19>", "owner", "rename", textOption("current-rsn", "Woox"), textOption("new-rsn", "Zezima"), userOption(nora))
-		b.wantAnswer(t, "❌ Not renamed: the name is empty", nora, "rename", textOption("current-rsn", "Zezima"), textOption("new-rsn", " "))
-		b.wantAnswer(t, "❌ Not renamed: you have no account `Woox` here", nora, "rename", textOption("current-rsn", "Woox"), textOption("new-rsn", "Bob"))
-		b.wantAnswer(t, "❌ Not renamed: <@19> has no account `Woox` here", "owner", "rename", textOption("current-rsn", "Woox"), textOption("new-rsn", "Bob"), userOption(nora))
-
-		b.wantAnswer(t, "❌ Not removed: you have no account `Woox` here", nora, "remove", textOption("rsn", "Woox"))
-		b.wantAnswer(t, "❌ Not removed: <@19> has no account `Woox` here", "owner", "remove", textOption("rsn", "Woox"), userOption(nora))
-		b.wantAnswer(t, "❌ Not removed: the name is empty", nora, "remove", textOption("rsn", ""))
-		b.wantAnswer(t, "✅ `Zezima` is removed", nora, "remove", textOption("rsn", "Zezima"))
-		b.wantAnswer(t, "✅ `Durial` of <@11> is removed", "owner", "remove", textOption("rsn", "Durial"), userOption(ada))
-
-		b.wantAnswer(t, "✅ You left, with all your accounts", ada, "exit")
-		b.wantAnswer(t, "✅ <@12> is out, with all accounts", "owner", "exit", userOption(bram))
-		b.wantAnswer(t, "❌ Only admins can do that", nora, "exit", userOption(cleo))
-	})
-}
-
-func TestNamesWithExtraSpaces(t *testing.T) {
-	runProofs(t, func(t *testing.T, b *devBot) {
-		b.discord.takeAdminLog()
-		add := func(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) string {
-			return b.command(user, "add", append(options, textOption("rsn", name))...)
-		}
-		rename := func(user, from, to string, options ...*discordgo.ApplicationCommandInteractionDataOption) string {
-			return b.command(user, "rename", append(options, textOption("current-rsn", from), textOption("new-rsn", to))...)
-		}
-		remove := func(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) string {
-			return b.command(user, "remove", append(options, textOption("rsn", name))...)
-		}
-		for _, tt := range []struct{ got, want string }{
-			{add(nora, " Zezima  "), "✅ `Zezima` takes part now"},
-			{add(nora, "  zEZIMA "), "✅ `Zezima` takes part now"},
-			{b.join(t, nora, " ZEZIMA "), "✅ `Zezima` takes part now"},
-			{add("owner", " Durial ", userOption(nora)), "✅ `Durial` of <@19> takes part now"},
-			{add("owner", " dURIAL ", userOption(nora)), "✅ `Durial` of <@19> takes part now"},
-			{rename(nora, "  zezima ", " Woox  "), "✅ Renamed `Zezima` to `Woox`"},
-			{rename("owner", " wOOX ", " Bob ", userOption(nora)), "✅ Renamed `Woox` to `Bob` for <@19>"},
-			{rename(nora, " Woox ", "Bob"), "❌ Not renamed: you have no account `Woox` here"},
-			{remove(nora, " Woox "), "❌ Not removed: you have no account `Woox` here"},
-			{remove(nora, "  bob "), "✅ `Bob` is removed"},
-			{remove("owner", " durial ", userOption(nora)), "✅ `Durial` of <@19> is removed"},
-		} {
-			if tt.got != tt.want {
-				t.Errorf("answer = %q, want %q", tt.got, tt.want)
-			}
-		}
-		b.wantLogLines(t, "➕ <@19> added account `Zezima`", "➕ <@19> added account `Zezima`", "➕ <@19> added account `Zezima`",
-			"➕ <@owner> added account `Durial` for <@19>", "➕ <@owner> added account `Durial` for <@19>",
-			"✏️ <@19> renamed account `Zezima` → `Woox`", "✏️ <@owner> renamed account `Woox` → `Bob` for <@19>",
-			"➖ <@19> removed account `Bob`", "➖ <@owner> removed account `Durial` from <@19>")
-	})
-}
-
-func TestTracked(t *testing.T) {
-	runProofs(t, func(t *testing.T, b *devBot) {
-		want := func(title, text, user string, options ...*discordgo.ApplicationCommandInteractionDataOption) {
-			t.Helper()
-			b.command(user, "tracked", options...)
-			answer := b.discord.cards[len(b.discord.cards)-1]
-			if diff := cmp.Diff([]*discordgo.MessageEmbed{{Title: title, Description: text, Color: colorInfo}}, answer.Embeds); diff != "" || answer.Flags != discordgo.MessageFlagsEphemeral {
-				t.Errorf("answer (-want +got):\n%s", diff)
-			}
-		}
-		if err := b.store.SaveAccount(t.Context(), &database.Account{RSN: "Durial", DiscordUserID: ada}); err != nil {
-			t.Fatal(err)
-		}
-		b.discord.names[nora] = "Nora_*"
-		want("Your accounts", "✅ `Acc 11`\n⚠️ `Durial` · not on the hiscores", ada)
-		want("Accounts of Ada", "✅ `Acc 11`\n⚠️ `Durial` · not on the hiscores", "owner", userOption(ada))
-		want("Your accounts", "None yet. Join with `/add`", nora)
-		want("Accounts of Nora\\_\\*", "None yet", "owner", userOption(nora))
-		b.wantAnswer(t, "❌ Only admins can do that", nora, "tracked", userOption(ada))
-	})
-}
-
 func TestAnswersToASentInPB(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
 		send := func(want, category, timeText string, teammates string) {
@@ -246,10 +162,9 @@ func TestTechnicalErrorsStayInTheLog(t *testing.T) {
 		var output bytes.Buffer
 		log.SetOutput(&output)
 		defer log.SetOutput(os.Stderr)
-		account, user := textOption("rsn", "Zezima"), userOption(ada)
+		user := userOption(ada)
 		for name, options := range map[string][]*discordgo.ApplicationCommandInteractionDataOption{
-			"add": {account}, "remove": {account}, "rename": {textOption("current-rsn", "Zezima"), textOption("new-rsn", "Woox")},
-			"exit": nil, "tracked": nil, "rank": nil, "start": nil,
+			"accounts": nil, "rank": nil, "start": nil,
 			"submit-pb":             {textOption("category", "vorkath"), screenshotOption(), textOption("time", "01:00.00")},
 			"submit-split":          {textOption("value", "45m"), screenshotOption()},
 			"addpoints":             {user, {Name: "amount", Type: discordgo.ApplicationCommandOptionInteger, Value: 5.0}},
@@ -312,11 +227,7 @@ func TestListOfCommands(t *testing.T) {
 	b := &Bot{}
 	b.setupCommands()
 	want := map[string]string{
-		"add":                   "Join with your OSRS account",
-		"remove":                "Take out one of your accounts",
-		"rename":                "Change the name of an account",
-		"exit":                  "Stop taking part, with all your accounts",
-		"tracked":               "Show your accounts",
+		"accounts":              "Add, rename or remove your accounts (only you see it)",
 		"rank":                  "Show your rank and points (only you see it)",
 		"submit-pb":             "Send in a PB",
 		"submit-split":          "Send in a drop that you split with clan members",

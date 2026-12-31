@@ -129,7 +129,7 @@ func (s *Scheduler) deactivateLongMissingAccounts(ctx context.Context, guilds ma
 	for _, id := range guildIDs {
 		if rsns := byGuild[id]; len(rsns) > 0 {
 			sort.Strings(rsns)
-			log.Printf("[Guild %s] Deactivated %d accounts missing from the hiscores for 4+ weeks (/add or /rename reactivates): %s", id, len(rsns), strings.Join(rsns, ", "))
+			log.Printf("[Guild %s] Deactivated %d accounts missing from the hiscores for 4+ weeks (adding or renaming them reactivates): %s", id, len(rsns), strings.Join(rsns, ", "))
 		}
 	}
 }

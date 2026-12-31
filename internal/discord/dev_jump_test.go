@@ -187,7 +187,7 @@ func (b *devBot) build(t *testing.T) {
 		session:            session,
 		devClock:           jumper,
 		guildService:       competition.NewGuildService(b.store),
-		accountService:     competition.NewAccountService(b.store, snapshots, board),
+		accountService:     competition.NewAccountService(b.store, snapshots, members.hasLeft),
 		eventService:       competition.NewEventService(b.store, snapshots, b.metrics),
 		voteService:        votes,
 		snapshotService:    snapshots,
@@ -220,7 +220,7 @@ func (b *devBot) command(user, name string, options ...*discordgo.ApplicationCom
 func (b *devBot) beginCommand(user, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) {
 	b.interactionCreate(b.session, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID: "i", AppID: "app", Token: "tok", GuildID: "g1", Type: discordgo.InteractionApplicationCommand,
-		Member: &discordgo.Member{User: b.discord.user(user)},
+		Member: b.discord.clicker(user),
 		Data: discordgo.ApplicationCommandInteractionData{Name: name, Options: options, Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
 			Attachments: map[string]*discordgo.MessageAttachment{"shot": {URL: screenshot}, "picture": {URL: screenshot, ContentType: "image/png"}, "video": {URL: screenshot, ContentType: "video/mp4"}},
 		}},

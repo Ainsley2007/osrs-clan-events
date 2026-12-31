@@ -6,23 +6,29 @@ import (
 	"fmt"
 )
 
-// CreateSnapshot inserts a snapshot and sets its ID.
+// CreateSnapshot inserts a snapshot and sets its ID. It does nothing if the
+// account has one already or is gone: both can happen while its hiscores are
+// looked up.
 func (s *SQLiteStore) CreateSnapshot(ctx context.Context, snap *Snapshot) error {
-	return insertSnapshot(ctx, s.db, snap)
+	return insertSnapshotIf(ctx, s.db, snap, `EXISTS (SELECT 1 FROM accounts WHERE id = ?2) AND NOT EXISTS (SELECT 1 FROM snapshots WHERE event_id = ?1 AND account_id = ?2)`)
 }
 
 func insertSnapshot(ctx context.Context, db execer, snap *Snapshot) error {
-	query := `INSERT INTO snapshots (event_id, account_id, start_value, current_value) VALUES (?, ?, ?, ?)`
-	res, err := db.ExecContext(ctx, query, snap.EventID, snap.AccountID, snap.StartValue, snap.CurrentValue)
+	return insertSnapshotIf(ctx, db, snap, `TRUE`)
+}
+
+func insertSnapshotIf(ctx context.Context, db execer, snap *Snapshot, condition string) error {
+	res, err := db.ExecContext(ctx, `
+		INSERT INTO snapshots (event_id, account_id, start_value, current_value)
+		SELECT ?1, ?2, ?3, ?4 WHERE `+condition, snap.EventID, snap.AccountID, snap.StartValue, snap.CurrentValue)
 	if err != nil {
 		return err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
-	snap.ID = id
-	return nil
+	snap.ID, err = res.LastInsertId()
+	return err
 }
 
 // Snapshot returns an account's snapshot for an event.
