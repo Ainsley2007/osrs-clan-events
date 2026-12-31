@@ -393,12 +393,8 @@ func (p *pbProof) approve(ctx context.Context, adminID string) (*approval, error
 }
 
 func (p *pbProof) pointsForAdmins(result *pb.ModerationResult) string {
-	names := mentions(pb.Members(p.submission))
-	switch {
-	case !result.Pays:
-		return names + ": " + p.bot.whyBeforeStart()
-	case competition.PBPoints(result.Place) == 0:
-		return names + ": no points, not in the top 3"
+	if competition.PBPoints(result.Place) == 0 {
+		return mentions(pb.Members(p.submission)) + ": no points, not in the top 3"
 	}
 	return adminPoints(result.Award.Members) + p.unknownTeammates()
 }

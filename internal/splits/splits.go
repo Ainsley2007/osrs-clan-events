@@ -6,7 +6,6 @@ package splits
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -19,9 +18,6 @@ import (
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/usererr"
 )
-
-// ErrPointsNotStarted is returned as long as a split would pay nothing.
-var ErrPointsNotStarted = errors.New("points have not started yet")
 
 const (
 	abandonTimeout = 10 * time.Second // for closing a split whose own time may be over
@@ -50,20 +46,11 @@ type Service struct {
 	store      Store
 	proofStore proofstorage.Store
 	proofQueue ProofQueue
-	points     *competition.PointsService
 }
 
 // NewService returns a Service.
-func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue, points *competition.PointsService) *Service {
-	return &Service{store: store, proofStore: proofStore, proofQueue: proofQueue, points: points}
-}
-
-// CheckStarted returns ErrPointsNotStarted if a split that is sent in now pays nothing.
-func (s *Service) CheckStarted() error {
-	if !s.points.PaysProofs() {
-		return ErrPointsNotStarted
-	}
-	return nil
+func NewService(store Store, proofStore proofstorage.Store, proofQueue ProofQueue) *Service {
+	return &Service{store: store, proofStore: proofStore, proofQueue: proofQueue}
 }
 
 // Submission is what a member sends in.
@@ -144,20 +131,16 @@ func (s *Service) ByProofMessage(ctx context.Context, guildID, messageID string)
 }
 
 // Approve approves a split and pays the member who sent it in, unless they are
-// among absent, the IDs of who is not in the server any more. The result has no
-// members if the split was sent in before the points started.
+// among absent, the IDs of who is not in the server any more.
 func (s *Service) Approve(ctx context.Context, split *database.Split, adminID string, absent ...string) (*database.AwardResult, error) {
-	var award *database.Award
-	if s.points.PaysProofFrom(split.CreatedAt) {
-		award = s.points.ProofAward(database.Award{
-			Source:       database.PointSourceSplit,
-			SubmissionID: split.ID,
-			Points:       competition.SplitPoints(split.Value),
-			Members:      []database.ProofMember{split.Member},
-			Absent:       absent,
-			Reason:       "drop split of " + FormatValue(split.Value),
-		})
-	}
+	award := competition.ProofAward(database.Award{
+		Source:       database.PointSourceSplit,
+		SubmissionID: split.ID,
+		Points:       competition.SplitPoints(split.Value),
+		Members:      []database.ProofMember{split.Member},
+		Absent:       absent,
+		Reason:       "drop split of " + FormatValue(split.Value),
+	})
 	return s.store.ApproveSplit(ctx, split, adminID, clock.Now(), award)
 }
 

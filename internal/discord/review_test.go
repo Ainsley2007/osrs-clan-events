@@ -73,7 +73,7 @@ func TestReviewIsInTheAdminLog(t *testing.T) {
 		b.react(t, "user", pb.ApproveEmoji, *own.ProofMessageID) // not an admin
 		b.wantLogLines(t)
 		b.react(t, "owner", pb.ApproveEmoji, *own.ProofMessageID)
-		b.wantLogLines(t, "✅ **PB approved: Vorkath** · 1:02.40\n<@owner>: no points, they have not started yet\nApproved by <@owner>")
+		b.wantLogLines(t, "✅ **PB approved: Vorkath** · 1:02.40\n<@owner>: +3,000 points\nApproved by <@owner>")
 		b.react(t, "owner", pb.RejectEmoji, *rejected.ProofMessageID)
 		b.wantLogLines(t, "❌ **PB rejected: Vorkath** · 1:02.40\n<@user>\nRejected by <@owner>")
 		for _, emoji := range []string{pb.ApproveEmoji, pb.RejectEmoji} {
@@ -111,7 +111,7 @@ func TestReviewThatDoesNotCountSaysWhy(t *testing.T) {
 		b.wantLogLines(t, "⚠️ **Not approved: Vorkath** · 1:02.40\nThe screenshot could not be stored. Try again later, or reject it with ❌\n[Open the post]("+b.postLink(t, *first.ProofMessageID)+")")
 		storage.broken = false
 		b.react(t, "owner", pb.ApproveEmoji, *first.ProofMessageID)
-		b.wantLogLines(t, "✅ **PB approved: Vorkath** · 1:02.40\n<@user>: no points, they have not started yet\nApproved by <@owner>")
+		b.wantLogLines(t, "✅ **PB approved: Vorkath** · 1:02.40\n<@user>: +3,000 points\nApproved by <@owner>")
 
 		// The same time again is not faster.
 		b.react(t, "owner", pb.ApproveEmoji, *second.ProofMessageID)
@@ -140,7 +140,7 @@ func TestClickFinishesAReviewThatBrokeOff(t *testing.T) {
 		b.react(t, "owner", pb.ApproveEmoji, *approved.ProofMessageID)
 		b.react(t, "owner", pb.RejectEmoji, *rejected.ProofMessageID)
 		got := b.discord.messages(t, proofsName)
-		if len(got) != 1 || got[0].waits() || got[0].embeds[0].Title != "✅ Vorkath · 1:02.40" || got[0].embeds[0].Description != "Zezima" {
+		if len(got) != 1 || got[0].waits() || got[0].embeds[0].Title != "✅ Vorkath · 1:02.40" || got[0].embeds[0].Description != "Zezima · +3,000 points" {
 			t.Errorf("#pb-and-split-proofs = %+v, want one finished post", got)
 		}
 	})

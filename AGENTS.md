@@ -78,7 +78,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | PB proof queue / leaderboards | `internal/discord/pb_board.go` (Discord publishing) |
 | Drop split submit | `internal/discord/cmd_submit_split.go`, `internal/splits/splits.go`, `value.go` (how a value is read); only the sender gets points |
 | ✅ and ❌ on a PB or split, admin log line | `internal/discord/message_reactions.go`, `split_review.go`, `proof_points.go` (texts about points); an approved post keeps its card and its picture |
-| Points for PBs and splits | `internal/competition/proof_points.go` (table, limit), `internal/database/sqlite_awards.go` (paid in the transaction of the approval) |
+| Points for PBs and splits | `internal/competition/proof_points.go` (table; they pay whatever `POINTS_START` is), `internal/database/sqlite_awards.go` (paid in the transaction of the approval) |
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
 | `/start` | `internal/competition/start.go` (fetch first, then save), `internal/discord/cmd_start.go` |

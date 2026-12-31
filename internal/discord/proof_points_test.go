@@ -214,30 +214,49 @@ func (b *devBot) payFrom(t *testing.T, source database.PointSource, user string,
 	}
 }
 
-func TestLimitPerQuarter(t *testing.T) {
-	runProofs(t, func(t *testing.T, b *devBot) {
-		for _, source := range []database.PointSource{database.PointSourceBOTWMinimum, database.PointSourceSOTWTop3, database.PointSourceQuarterTop3, database.PointSourceCorrection} {
-			b.payFrom(t, source, ada, 20_000) // does not count for the limit
-		}
-		b.payFrom(t, database.PointSourceSplit, ada, 22_000)
-		b.payFrom(t, database.PointSourceSplit, bram, 23_500)
-		b.payFrom(t, database.PointSourceSplit, cleo, 25_000)
-		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ Vorkath · 01:00.00\nAda, Bram, Cleo · 🥇 +3,000 points for Ada, +1,500 for Bram",
-			"<@11>: +3,000 points\n<@12>: +1,500 points, limit of 25,000 a quarter\n<@13>: nothing, limit of 25,000 a quarter", bram, cleo)
-		b.approvePB(t, ada, "zulrah", "01:00.00", "✅ Zulrah · 01:00.00\nAda", "<@11>: nothing, limit of 25,000 a quarter")
-		b.jump("owner", "sunday")
-		b.approvePB(t, ada, "zulrah", "00:50.00", "✅ Zulrah · 00:50.00\nAda, Cleo · 🥇 +3,000 points each", "<@11>, <@13>: +3,000 points each", cleo)
-	})
+// The points of the boss and the skill start later, or never.
+func TestProofsPayWithoutAStart(t *testing.T) {
+	for name, start := range map[string]time.Time{"later": time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC), "not set": {}} {
+		t.Run(name, func(t *testing.T) {
+			runProofsFrom(t, start, func(t *testing.T, b *devBot) {
+				b.command("owner", "start")
+				b.startOfMinute(t)
+				b.gain(t, "Acc 12", 100_000)
+				b.approvePB(t, ada, "zulrah", "01:05.00", "✅ Zulrah · 01:05.00\nAda · 🥇 +3,000 points", "<@11>: +3,000 points")
+				b.approvePB(t, ada, "vorkath", "01:00.00", "✅ Vorkath · 01:00.00\nAda, Cleo · 🥇 +3,000 points each", "<@11>, <@13>: +3,000 points each", cleo)
+				b.approve(t, b.sendSplit(t, ada, "45m", ""), "✅ Drop split · 45M\nAda · +1,000 points", "<@11>: +1,000 points")
+				time.Sleep(10 * time.Second)
+				synctest.Wait()
+				post := b.discord.weeklyPost(t)
+				wantContains(t, "weekly post", post.content, "\nPoints for the boss and the skill start ")
+				if len(post.embeds) != 2 {
+					t.Errorf("%d cards, want the boss and the skill without the quarter", len(post.embeds))
+				}
+
+				b.jump("owner", "sunday")
+				letSchedulerRun()
+				b.wantTotals(t, map[string]int{ada: 7000, bram: 0, cleo: 3000}) // nothing for the boss and the skill of Bram
+				if waiting, err := b.store.UnsettledQuarters(t.Context()); err != nil || len(waiting) != 0 {
+					t.Errorf("UnsettledQuarters() = %v, %v, want none", waiting, err)
+				}
+				post = b.discord.weeklyPost(t)
+				if strings.Contains(post.content, "🏆") || len(post.embeds) != 2 {
+					t.Errorf("post after a quarter with only proofs = %+v, want no winners and no card of the quarter", post)
+				}
+			})
+		})
+	}
 }
 
-func TestPBFromBeforeThePointsStart(t *testing.T) {
-	runProofsFrom(t, time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC), func(t *testing.T, b *devBot) {
-		waiting := b.sendPB(t, ada, "vorkath", "00:50.00", bram)
-		b.approvePB(t, ada, "vorkath", "01:00.00", "✅ Vorkath · 01:00.00\nAda", "<@11>: no points, they have not started yet")
+func TestPointsFromBeforeTheStartAreOnTheQuarterCard(t *testing.T) {
+	runProofsFrom(t, time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC), func(t *testing.T, b *devBot) {
+		b.command("owner", "start")
 		b.jump("owner", "sunday")
-		b.approve(t, waiting, "✅ Vorkath · 00:50.00\nAda, Bram", "<@11>, <@12>: no points, sent in before they started")
-		b.approvePB(t, ada, "vorkath", "00:40.00", "✅ Vorkath · 00:40.00\nAda · 🥇 +3,000 points", "<@11>: +3,000 points")
-		b.wantTotals(t, map[string]int{ada: 3000, bram: 0})
+		letSchedulerRun()
+		b.approvePB(t, ada, "zulrah", "01:05.00", "✅ Zulrah · 01:05.00\nAda · 🥇 +3,000 points", "<@11>: +3,000 points")
+		b.jump("owner", "sunday")
+		letSchedulerRun()
+		wantContains(t, "card of the quarter", b.card(t, "🏆").Description, "🥇 **<@11>** · 3,000 points")
 	})
 }
 

@@ -145,13 +145,13 @@ func TestRankCommandShowsTheQuarter(t *testing.T) {
 
 func TestRankCommandBeforeThePointsStart(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		if _, text, _ := b.rank(t, "user"); !strings.HasPrefix(text, "**0 points**\n") || !strings.HasSuffix(text, "\n\nPoints start later") {
+		if _, text, _ := b.rank(t, "user"); !strings.HasPrefix(text, "**0 points**\n") || !strings.HasSuffix(text, "\n\nPoints for the boss and the skill start later") {
 			t.Errorf("without a start: %s", text)
 		}
 		b.stop()
 		b.pointsStart = time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
 		b.start(t)
-		if _, text, _ := b.rank(t, "user"); !strings.HasSuffix(text, fmt.Sprintf("\n\nPoints start <t:%d:R>", b.pointsStart.Unix())) {
+		if _, text, _ := b.rank(t, "user"); !strings.HasSuffix(text, fmt.Sprintf("\n\nPoints for the boss and the skill start <t:%d:R>", b.pointsStart.Unix())) {
 			t.Errorf("with a start: %s", text)
 		}
 	})

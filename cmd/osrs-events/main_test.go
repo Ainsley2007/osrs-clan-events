@@ -68,3 +68,14 @@ func TestRestoreDevClockReportsAnUnreadableJump(t *testing.T) {
 		t.Errorf("the bot's time is %v off the real time", d)
 	}
 }
+
+func TestPointsStartText(t *testing.T) {
+	for want, start := range map[string]time.Time{
+		"POINTS_START is not set: the boss and the skill pay no points":                      {},
+		"The boss and the skill pay points from the week that starts on Sunday 7 March 2027": time.Date(2027, 3, 7, 0, 0, 0, 0, time.UTC),
+	} {
+		if got := pointsStartText(start); got != want {
+			t.Errorf("pointsStartText(%v) = %q, want %q", start, got, want)
+		}
+	}
+}

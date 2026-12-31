@@ -3,6 +3,7 @@ package discord
 import (
 	"context"
 
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 	"osrs-events/internal/splits"
 
@@ -37,11 +38,20 @@ func (p *splitProof) approve(ctx context.Context, adminID string) (*approval, er
 	if err != nil {
 		return nil, err
 	}
-	points := memberLabel(p.split.Member.DiscordUserID) + ": " + p.bot.whyBeforeStart()
-	if len(award.Members) > 0 {
-		points = adminPoints(award.Members)
+	return &approval{card: p.card(award.Members), points: p.pointsForAdmins(award.Members, adminPoints), award: award}, nil
+}
+
+// pointsForAdmins has lines for the admins, also about a split that was sent in
+// when the minimum was lower.
+func (p *splitProof) pointsForAdmins(paid []database.MemberAward, lines func([]database.MemberAward) string) string {
+	if competition.SplitPoints(p.split.Value) == 0 && !paidAnyone(paid) {
+		return memberLabel(p.split.Member.DiscordUserID) + ": nothing, " + belowSplitMinimum()
 	}
-	return &approval{card: p.card(award.Members), points: points, award: award}, nil
+	return lines(paid)
+}
+
+func belowSplitMinimum() string {
+	return "a split starts at " + splits.FormatValue(competition.SplitMinimum)
 }
 
 func (p *splitProof) reject(ctx context.Context, adminID string) error {
@@ -55,7 +65,7 @@ func (p *splitProof) approvedEarlier(ctx context.Context) (*approval, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &approval{card: p.card(paid), points: earlierPoints(paid)}, nil
+	return &approval{card: p.card(paid), points: p.pointsForAdmins(paid, earlierPoints)}, nil
 }
 
 func (p *splitProof) card(paid []database.MemberAward) *discordgo.MessageEmbed {

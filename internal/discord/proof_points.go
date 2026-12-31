@@ -3,7 +3,6 @@ package discord
 import (
 	"strings"
 
-	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
 )
 
@@ -39,9 +38,6 @@ func adminPoints(members []database.MemberAward) string {
 		}
 		if member.PaidBefore > 0 {
 			why = append(why, "already got "+formatNumber(int64(member.PaidBefore))+" for this category this quarter")
-		}
-		if member.Limited {
-			why = append(why, "limit of "+formatNumber(competition.ProofQuarterLimit)+" a quarter")
 		}
 		groups.add(member.Points, strings.Join(why, ", "), memberLabel(member.DiscordUserID))
 	}
@@ -128,14 +124,6 @@ func (g pointGroups) lines() string {
 }
 
 func pointsWon(points int) string { return "+" + pointsText(points) }
-
-// whyBeforeStart tells why a proof from before the start of the points pays nothing.
-func (b *Bot) whyBeforeStart() string {
-	if !b.pointsService.PaysProofs() {
-		return "no points, they have not started yet"
-	}
-	return "no points, sent in before they started"
-}
 
 func mentions(members []database.ProofMember) string {
 	var labels []string

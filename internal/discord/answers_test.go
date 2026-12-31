@@ -92,7 +92,8 @@ func TestAnswersToASentInSplit(t *testing.T) {
 			t.Errorf("answer = %+v, want an orange card without a picture", card)
 		}
 		send("❌ Not sent in: write the total value like `45m`, `1.2b` or `45,000,000`", "45", "")
-		send("❌ Not sent in: a split starts at 1M, and this is 500K", "500k", "")
+		send("❌ Not sent in: a split starts at 10M, and this is 5M", "5m", "")
+		send("❌ Not sent in: a split starts at 10M, and this is 9.99M", "9,999,999", "")
 	})
 }
 

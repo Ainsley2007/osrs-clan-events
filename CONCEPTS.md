@@ -151,7 +151,7 @@ What a Weekly Post shows after its week: the winners per medal and how many memb
 _Avoid_: Archive, summary post
 
 **Warm-up Week**:
-A week before the points start. It has a Weekly Post but pays nothing and has no Quarter leaderboard.
+A week before the points for the boss and the skill start. It has a Weekly Post but pays nothing for them and has no Quarter leaderboard. PBs and Drop Splits that are approved in it do pay.
 _Avoid_: Test week, trial
 
 **Weekly Poll**:
@@ -187,12 +187,8 @@ One stored amount of points for one member, with its source, reason and Quarter:
 _Avoid_: Points per KC, points per XP, score
 
 **Drop Split**:
-A drop whose value a member shared with clan members, sent in with `/submit-split`. An approved one pays points only to the member who sent it in, if they are in the server.
+A drop whose value a member shared with clan members, sent in with `/submit-split`, from 10M in total. An approved one pays points only to the member who sent it in, if they are in the server.
 _Avoid_: Loot, PB Submission, share
-
-**Proof Limit**:
-The most points that a member gets for PBs and Drop Splits together in one Quarter. Other Point Payouts do not count for it.
-_Avoid_: Cap on points, quota
 
 **Quarter**:
 The season of the points leaderboard, from the first Sunday of January, April, July or October 00:00 UTC to the next one. A week belongs to the Quarter in which it starts, even if it is paid later.

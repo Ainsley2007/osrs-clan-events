@@ -297,9 +297,9 @@ func (b *eventBoard) runningPost(ctx context.Context, week, previous boardWeek) 
 
 func pointsStartLine(start time.Time) string {
 	if start.IsZero() {
-		return "Points start later"
+		return "Points for the boss and the skill start later"
 	}
-	return "Points start " + countdown(start)
+	return "Points for the boss and the skill start " + countdown(start)
 }
 
 // countdown lets Discord count down to a time on the bot's clock.

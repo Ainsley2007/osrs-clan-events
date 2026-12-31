@@ -8,9 +8,9 @@ import (
 func TestParseValue(t *testing.T) {
 	for text, want := range map[string]int64{
 		"45m": 45_000_000, "45 M": 45_000_000, " 45M ": 45_000_000, "1.2b": 1_200_000_000, "1,2b": 1_200_000_000, "1.25B": 1_250_000_000,
-		"45000000": 45_000_000, "45,000,000": 45_000_000, "45.000.000": 45_000_000, "45 000 000": 45_000_000, "1,000,000": 1_000_000,
-		"1m": 1_000_000, "1000k": 1_000_000, "1500m": 1_500_000_000, "0.005b": 5_000_000, "1.234b": 1_234_000_000, "12.3456m": 12_345_600,
-		"1234.567m": 1_234_567_000, "9.999999m": 9_999_999, "10b": 10_000_000_000,
+		"45000000": 45_000_000, "45,000,000": 45_000_000, "45.000.000": 45_000_000, "45 000 000": 45_000_000, "10,000,000": 10_000_000,
+		"10m": 10_000_000, "10000k": 10_000_000, "1500m": 1_500_000_000, "0.05b": 50_000_000, "1.234b": 1_234_000_000, "12.3456m": 12_345_600,
+		"1234.567m": 1_234_567_000, "10.000001m": 10_000_001, "10b": 10_000_000_000,
 	} {
 		if got, err := ParseValue(text); err != nil || got != want {
 			t.Errorf("ParseValue(%q) = %d, %v, want %d", text, got, err, want)
@@ -30,9 +30,9 @@ func TestParseValueRefusesWhatIsUnclear(t *testing.T) {
 }
 
 func TestParseValueBelowTheMinimum(t *testing.T) {
-	for text, understood := range map[string]string{"850k": "850K", "999,999": "999.99K", "0.5m": "500K", "45k": "45K", "45.000": "45K", "0m": "0"} {
-		if got, err := ParseValue(text); err == nil || err.Error() != "a split starts at 1M, and this is "+understood {
-			t.Errorf("ParseValue(%q) = %d, %v, want that a split starts at 1M", text, got, err)
+	for text, understood := range map[string]string{"850k": "850K", "999,999": "999.99K", "5m": "5M", "9,999,999": "9.99M", "9.999999m": "9.99M", "0.5m": "500K", "45k": "45K", "45.000": "45K", "0m": "0"} {
+		if got, err := ParseValue(text); err == nil || err.Error() != "a split starts at 10M, and this is "+understood {
+			t.Errorf("ParseValue(%q) = %d, %v, want that a split starts at 10M", text, got, err)
 		}
 	}
 }
