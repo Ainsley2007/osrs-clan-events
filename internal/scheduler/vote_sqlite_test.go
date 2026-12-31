@@ -37,6 +37,8 @@ func (f *fakePolls) RemovePoll(_ context.Context, _, messageID string) (bool, er
 	return true, nil
 }
 
+func (f *fakePolls) IsVisible(context.Context, string) (bool, error) { return false, nil }
+
 // lastSunday returns the most recent Sunday 00:00 UTC.
 func lastSunday() time.Time {
 	now := time.Now().UTC()

@@ -88,6 +88,8 @@ func (b *fakeBoard) RemovePoll(_ context.Context, _, messageID string) (bool, er
 	return b.resultPosted, nil
 }
 
+func (b *fakeBoard) IsVisible(context.Context, string) (bool, error) { return false, nil }
+
 // fakeProblems records what the admins read, once per problem.
 type fakeProblems struct {
 	open     map[string]bool

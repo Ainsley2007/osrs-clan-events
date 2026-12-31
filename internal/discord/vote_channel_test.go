@@ -158,6 +158,39 @@ func TestTheVoteChannelClosesBeforeThePollsGo(t *testing.T) {
 	})
 }
 
+// While hiding gets no answer, members do not see an empty channel.
+func TestThePollsStayUntilTheVoteChannelIsHidden(t *testing.T) {
+	runDevBot(t, func(t *testing.T, b *devBot) {
+		b.mustInitialize(t)
+		b.startWeek(t)
+		b.jump("owner", "friday")
+		letSchedulerRun()
+		letSchedulerRun()
+		b.wantVote(t, "on Friday", true)
+		tries := b.giveNoAnswer(func(_, path, _ string) bool { return strings.Contains(path, "/permissions/") })
+		b.jump("owner", "sunday")
+		time.Sleep(2 * time.Minute)
+		for range 10 {
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			if n := len(b.discord.messages(t, voteName)); n < 2 {
+				t.Fatalf("%d messages in the channel that everybody sees, want the polls", n)
+			}
+		}
+		b.wantWeek(t, 2, "2027-01-03 00:00:00", database.PickedByMystery)
+		if tries() == 0 {
+			t.Fatal("hiding was not tried, so this test shows nothing")
+		}
+		b.answerAgain()
+		letSchedulerRun()
+		letSchedulerRun()
+		b.wantVote(t, "when Discord answers again", false)
+		if n := len(b.discord.messages(t, voteName)); n != 0 {
+			t.Errorf("%d messages in the hidden channel, want none", n)
+		}
+	})
+}
+
 // refuseRights makes Discord refuse changes of who sees the channel for the vote.
 func (b *devBot) refuseRights() {
 	b.discord.setFail(func(_, path, name string) (int, string) {
@@ -207,8 +240,18 @@ func TestRefusedRightsOfTheVoteChannel(t *testing.T) {
 			letSchedulerRun()
 			letSchedulerRun()
 			b.wantWeek(t, 2, "2027-01-03 00:00:00", database.PickedByMystery)
+			if n := len(b.discord.messages(t, voteName)); n < 2 {
+				t.Errorf("%d messages in the channel that everybody sees, want the polls", n)
+			}
+			time.Sleep(54 * time.Minute)
+			synctest.Wait()
+			if n := len(b.discord.messages(t, voteName)); n < 2 {
+				t.Errorf("%d messages after 57 minutes, want the polls", n)
+			}
+			time.Sleep(5 * time.Minute)
+			synctest.Wait()
 			if n := len(b.discord.messages(t, voteName)); n != 0 {
-				t.Errorf("%d messages in the channel for the vote, want the polls gone", n)
+				t.Errorf("%d messages in the channel for the vote after an hour, want the polls gone", n)
 			}
 			if got := about(b); len(got) != 0 {
 				t.Errorf("admin log = %q, want nothing new", got)

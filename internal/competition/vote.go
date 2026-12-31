@@ -26,6 +26,9 @@ const (
 	// pollResultMessageWait is how long after closing the bot looks for the
 	// message that Discord posts about the result of a poll.
 	pollResultMessageWait = time.Hour
+	// usedPollWait is how long after closing a used poll stays while members
+	// still see the channel for the vote, because they may never see it empty.
+	usedPollWait = time.Hour
 )
 
 // ErrPollGone is returned by PollBoard.Poll when the poll message no longer exists.
@@ -60,6 +63,8 @@ type PollBoard interface {
 	// it reports whether it was there. It returns ErrPollRemovalRefused if the
 	// bot may not delete them.
 	RemovePoll(ctx context.Context, channelID, messageID string) (resultRemoved bool, err error)
+	// IsVisible reports whether members see the channel, as far as the bot may know.
+	IsVisible(ctx context.Context, channelID string) (bool, error)
 }
 
 // ProblemLog tells the admins of a guild about problems, once per problem;
@@ -399,7 +404,8 @@ func readProblem(p *database.MetricPoll) string { return fmt.Sprintf("poll-read/
 func closeKey(p *database.MetricPoll) string { return fmt.Sprintf("close/%d", p.ID) }
 
 // RemoveUsedPolls deletes the polls whose week change is done from Discord,
-// with the messages about their results. The votes stay stored.
+// with the messages about their results. While the channel for the vote still has
+// to be hidden they stay, up to usedPollWait. The votes stay stored.
 func (s *VoteService) RemoveUsedPolls(ctx context.Context, now time.Time) {
 	polls, err := s.store.MetricPollsToRemove(ctx)
 	if err != nil {
@@ -415,10 +421,28 @@ func (s *VoteService) RemoveUsedPolls(ctx context.Context, now time.Time) {
 			log.Printf("[Guild %s] Failed to check the %s poll: %v", p.GuildID, p.Type, err)
 			continue
 		}
-		if used {
+		if used && !s.mustStay(ctx, now, p) {
 			s.removePoll(ctx, now, p)
 		}
 	}
+}
+
+// mustStay reports whether members would see the channel for the vote without the
+// used poll p.
+func (s *VoteService) mustStay(ctx context.Context, now time.Time, p *database.MetricPoll) bool {
+	if p.MessageID == "" || now.Sub(p.ClosesAt) >= usedPollWait {
+		return false
+	}
+	guild, err := s.store.Guild(ctx, p.GuildID)
+	if err != nil {
+		log.Printf("[Guild %s] Failed to load the channel for the vote: %v", p.GuildID, err)
+		return true
+	}
+	if p.ChannelID != guild.VoteChannelID || p.ChannelID == guild.LogChannelID {
+		return false // the bot does not hide this channel
+	}
+	visible, err := s.board.IsVisible(ctx, p.ChannelID)
+	return err != nil || visible
 }
 
 func (s *VoteService) removePoll(ctx context.Context, now time.Time, p *database.MetricPoll) {
