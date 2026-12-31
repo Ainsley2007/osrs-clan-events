@@ -9,6 +9,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"osrs-events/internal/clock"
@@ -29,10 +30,16 @@ type eventBoard struct {
 	pictures *pictures
 	locks    *guildLocks
 	soon     *guildWorkDebouncer
+
+	winnersSince sync.Map // guild ID to since when, in real time, Discord answers but the post about winners fails
 }
 
 // weeklyPostDelay is how long the weekly post waits for more approvals.
 const weeklyPostDelay = 5 * time.Second
+
+// winnersWait is how long the post of a new week waits for a post about winners
+// that gets no answer, so that it normally comes below that.
+const winnersWait = 5 * time.Minute
 
 // eventBoardStore is the storage that eventBoard needs.
 type eventBoardStore interface {
@@ -121,11 +128,16 @@ func (b *eventBoard) refresh(ctx context.Context, guild *database.Guild) (posted
 			errs = append(errs, err)
 		}
 	}
-	if err := b.postWinners(ctx, guild); err != nil {
-		errs = append(errs, err)
-		if !isRefused(err) {
-			return false, errors.Join(errs...) // the post of the new week comes after it
-		}
+	began := realNow()
+	winnersErr := b.postWinners(ctx, guild)
+	if winnersErr != nil {
+		errs = append(errs, winnersErr)
+	}
+	isNew := func(week boardWeek) bool {
+		return week.isRunning() && !slices.ContainsFunc(posts, func(p *database.WeeklyPost) bool { return p.WeekStart.Equal(week.Start) })
+	}
+	if b.mustWaitForWinners(guild.GuildID, began, winnersErr) && slices.ContainsFunc(sortedWeeks(weeks), isNew) {
+		return false, errors.Join(errs...)
 	}
 	for _, week := range sortedWeeks(weeks) {
 		if !week.isRunning() {
@@ -137,6 +149,20 @@ func (b *eventBoard) refresh(ctx context.Context, guild *database.Guild) (posted
 		posted = true
 	}
 	return posted, errors.Join(errs...)
+}
+
+// mustWaitForWinners reports whether the post of a new week must wait, after an
+// attempt to post winners that began at a real time and ended with err.
+func (b *eventBoard) mustWaitForWinners(guildID string, began time.Time, err error) bool {
+	if err == nil || isRefused(err) {
+		b.winnersSince.Delete(guildID)
+		return false
+	}
+	if errors.As(err, new(*cannotLookError)) {
+		return true // all of Discord may be away, and the winners can still come first
+	}
+	since, _ := b.winnersSince.LoadOrStore(guildID, began)
+	return realNow().Sub(since.(time.Time)) < winnersWait
 }
 
 // weeks returns the guild's weeks by the Unix time of their start.

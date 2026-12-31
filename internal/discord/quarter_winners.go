@@ -57,12 +57,19 @@ func (b *eventBoard) postWinners(ctx context.Context, guild *database.Guild) err
 	return nil
 }
 
+// cannotLookError means that the channel could not be read, so nothing was posted.
+type cannotLookError struct{ err error }
+
+func (e *cannotLookError) Error() string { return e.err.Error() }
+
+func (e *cannotLookError) Unwrap() error { return e.err }
+
 // findWinners looks for a post that the bot does not know of. It exists if the
 // bot never got the answer to an earlier attempt.
 func (b *eventBoard) findWinners(ctx context.Context, channelID string, quarter competition.Quarter, known []string) (string, error) {
 	messages, err := b.api.latestMessages(ctx, channelID)
 	if err != nil {
-		return "", fmt.Errorf("look for an earlier post about the winners: %w", err)
+		return "", &cannotLookError{fmt.Errorf("look for an earlier post about the winners: %w", err)}
 	}
 	for _, message := range messages {
 		title, _, _ := strings.Cut(containerText(message), "\n")
