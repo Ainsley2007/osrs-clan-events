@@ -230,6 +230,7 @@ type sentToDiscord struct {
 	Name, Content string
 	ParentID      string `json:"parent_id"`
 	Type          discordgo.ChannelType
+	Position      *int
 	Overwrites    []*discordgo.PermissionOverwrite `json:"permission_overwrites"`
 	Poll          *discordgo.Poll
 	Embeds        []*discordgo.MessageEmbed
@@ -349,6 +350,9 @@ func (d *fakeDiscord) answerGuildChannels(method string, body []byte, sent sentT
 	case http.MethodPost:
 		channel := d.add(sent.Name, sent.ParentID, sent.Type)
 		channel.PermissionOverwrites = sent.Overwrites
+		if sent.Position != nil {
+			channel.Position = *sent.Position
+		}
 		d.made = append(d.made, sent.Name)
 		return http.StatusOK, asJSON(channel.Channel)
 	case http.MethodPatch:
@@ -548,7 +552,7 @@ func (d *fakeDiscord) messages(t *testing.T, channelName string) []fakeMessage {
 	return out
 }
 
-// weeklyPost returns the last message in #weekly-boss-and-skill that is not about a poll.
+// weeklyPost returns the last message in the weekly channel that is not about a poll.
 func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 	t.Helper()
 	for _, message := range slices.Backward(d.messages(t, eventsName)) {
@@ -556,7 +560,7 @@ func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 			return message
 		}
 	}
-	t.Fatal("no weekly post in #weekly-boss-and-skill")
+	t.Fatal("no weekly post")
 	return fakeMessage{}
 }
 

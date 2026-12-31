@@ -63,7 +63,7 @@ func (b *devBot) sendSplit(t *testing.T, user, value, drop string) string {
 func (b *devBot) wantNothingSentIn(t *testing.T) {
 	t.Helper()
 	if posts := b.discord.messages(t, proofsName); len(posts) != 0 {
-		t.Errorf("#submissions = %+v, want nothing", posts)
+		t.Errorf("the proofs channel = %+v, want nothing", posts)
 	}
 	if waiting, err := b.store.PendingSplits(t.Context(), "g1"); err != nil || len(waiting) != 0 {
 		t.Errorf("PendingSplits() = %v, %v, want none", waiting, err)
@@ -95,7 +95,7 @@ func TestSubmitSplit(t *testing.T) {
 		}
 		posts := b.discord.messages(t, proofsName)
 		if len(posts) != 1 || len(posts[0].embeds) != 1 || posts[0].content != "" || posts[0].reactions != 2 {
-			t.Fatalf("#submissions = %+v, want one post with two reactions", posts)
+			t.Fatalf("the proofs channel = %+v, want one post with two reactions", posts)
 		}
 		want := &discordgo.MessageEmbed{Type: "rich", Title: "⏳ Drop split: Twisted bow 12", Description: "Ada · 45M (45,000,000 gp)", Color: 0xF97316,
 			Image: &discordgo.MessageEmbedImage{URL: screenshot}, Footer: &discordgo.MessageEmbedFooter{Text: "Admins: ✅ approves, ❌ rejects"}}
@@ -281,7 +281,7 @@ func TestReviewOfASplit(t *testing.T) {
 			t.Errorf("stored screenshots = %q, want only that of the PB", got)
 		}
 		if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].id == rejected {
-			t.Errorf("#submissions = %+v, want only the PB", posts)
+			t.Errorf("the proofs channel = %+v, want only the PB", posts)
 		}
 
 		own := b.sendSplit(t, "owner", "10m", "Dragon claws")
@@ -353,7 +353,7 @@ func TestWholeRoundWithPBAndSplit(t *testing.T) {
 		b.wantRankPosts(t, emeraldPost(ada, "Acc 11"))
 		b.wantRoles(t, "11: Emerald", "12: Sapphire", "13: Sapphire")
 		wantContains(t, "weekly post", b.card(t, "🏆").Description, "🥇 **<@11>** · 13,000 points\n🥈 **<@12>** · 8,000 points\n🥉 **<@13>** · 5,000 points", "or a drop split (`/submit-split`)")
-		wantContains(t, "rules", b.discord.messages(t, "pb-leaderboard")[0].embeds[0].Description, "**Points:** 1st, 2nd or 3rd place gives 3,000 / 2,000 / 1,000 to everyone on the team. Once per category per quarter.")
+		wantContains(t, "rules", b.discord.messages(t, pbLeaderboardName)[0].embeds[0].Description, "**Points:** 1st, 2nd or 3rd place gives 3,000 / 2,000 / 1,000 to everyone on the team. Once per category per quarter.")
 
 		b.jump("owner", "sunday")
 		letSchedulerRun()

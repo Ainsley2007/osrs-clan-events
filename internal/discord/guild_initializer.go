@@ -17,16 +17,19 @@ import (
 )
 
 const (
-	eventsCategoryName = "Clan Events"
-	eventsName         = "weekly-boss-and-skill"
-	proofsName         = "submissions"
-	pbLeaderboardName  = "pb-leaderboard"
+	categoryName      = "╔═══Clan Competition═══╗"
+	eventsName        = "📊・leaderboards"
+	proofsName        = "📸・pbs-and-splits"
+	pbLeaderboardName = "🏅・pb-leaderboard"
 )
 
-// oldChannelNames are the names that earlier versions gave to a channel.
+// oldChannelNames are the names that earlier versions gave to a channel or to
+// the category.
 var oldChannelNames = map[string][]string{
-	eventsName: {"events"},
-	proofsName: {"pb-and-split-proofs", "pb-proofs"},
+	categoryName:      {"Clan Events"},
+	eventsName:        {"events", "weekly-boss-and-skill"},
+	proofsName:        {"submissions", "pb-and-split-proofs", "pb-proofs", "📸・pb-proofs"},
+	pbLeaderboardName: {"pb-leaderboard"},
 }
 
 // guildInitializer keeps the category, the channels and the messages of the
@@ -142,7 +145,7 @@ func (gi *guildInitializer) saveGuild(ctx context.Context, guild *database.Guild
 	return nil
 }
 
-// keepChannels makes sure that the Clan Events category has its three channels.
+// keepChannels makes sure that the category of the bot has its channels.
 // Existing PB channels move into it. A channel is only made again if Discord
 // says that it does not exist. It returns the channels that are there, also with
 // an error, but without the one that the admins chose for their messages.
@@ -153,16 +156,19 @@ func (gi *guildInitializer) keepChannels(ctx context.Context, guild *database.Gu
 	}
 	category, err := gi.findChannel(ctx, existing, guild.EventsCategoryID)
 	if err != nil {
-		return nil, fmt.Errorf("look up the category %s: %w", eventsCategoryName, err)
+		return nil, fmt.Errorf("look up the category %s: %w", categoryName, err)
 	}
 	if category == nil {
-		category, err = gi.createChannel(ctx, guild, existing, &guild.EventsCategoryID, discordgo.GuildChannelCreateData{
-			Name: eventsCategoryName,
-			Type: discordgo.ChannelTypeGuildCategory,
+		category, err = gi.createChannel(ctx, guild, existing, &guild.EventsCategoryID, newChannel{
+			Name:     categoryName,
+			Type:     discordgo.ChannelTypeGuildCategory,
+			Position: placeOf(existing, guild.BOTWCategoryID),
 		})
 		if err != nil {
 			return nil, err
 		}
+	} else {
+		gi.keepName(ctx, guild.GuildID, category, categoryName)
 	}
 
 	var errs []error
@@ -214,7 +220,7 @@ func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Gui
 		if err != nil {
 			return nil, fmt.Errorf("load the roles for #%s: %w", name, err)
 		}
-		return gi.createChannel(ctx, guild, existing, id, discordgo.GuildChannelCreateData{
+		return gi.createChannel(ctx, guild, existing, id, newChannel{
 			Name:                 name,
 			Type:                 discordgo.ChannelTypeGuildText,
 			ParentID:             categoryID,
@@ -228,22 +234,38 @@ func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Gui
 	if channel.ParentID != categoryID {
 		channel, err = gi.api.moveChannel(ctx, channel.ID, categoryID)
 		if err != nil {
-			return nil, fmt.Errorf("move #%s into %s: %w", oldName, eventsCategoryName, err)
+			return nil, fmt.Errorf("move #%s into %s: %w", oldName, categoryName, err)
 		}
-		log.Printf("[Guild %s] Moved #%s into %s", guild.GuildID, oldName, eventsCategoryName)
+		log.Printf("[Guild %s] Moved #%s into %s", guild.GuildID, oldName, categoryName)
 	}
-	if slices.Contains(oldChannelNames[name], oldName) {
-		// Discord allows 2 renames in 10 minutes, and nothing needs the new name.
-		if err := gi.api.renameChannel(ctx, channel.ID, name); err != nil {
-			log.Printf("[Guild %s] Could not rename #%s to #%s yet: %v", guild.GuildID, oldName, name, err)
-		}
-	}
+	gi.keepName(ctx, guild.GuildID, channel, name)
 	return channel, nil
+}
+
+// keepName renames a channel or a category that still has a name of an earlier
+// version. Discord allows 2 renames in 10 minutes, and nothing needs the new name.
+func (gi *guildInitializer) keepName(ctx context.Context, guildID string, channel *discordgo.Channel, name string) {
+	if !slices.Contains(oldChannelNames[name], channel.Name) {
+		return
+	}
+	if err := gi.api.renameChannel(ctx, channel.ID, name); err != nil {
+		log.Printf("[Guild %s] Could not rename %s to %s yet: %v", guildID, channel.Name, name, err)
+	}
+}
+
+// placeOf returns the position of a channel, or nil if it is not there.
+func placeOf(channels []*discordgo.Channel, id string) *int {
+	for _, channel := range channels {
+		if id != "" && channel.ID == id {
+			return &channel.Position
+		}
+	}
+	return nil
 }
 
 // createChannel makes a channel and saves its ID, unless an earlier attempt made
 // it without the bot knowing.
-func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, id *string, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, id *string, data newChannel) (*discordgo.Channel, error) {
 	channel, err := gi.findUnsavedChannel(ctx, guild, existing, data)
 	if err != nil {
 		return nil, fmt.Errorf("look for an earlier %s: %w", data.Name, err)
@@ -264,7 +286,7 @@ func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.G
 // findUnsavedChannel looks for a channel as described by data, or returns nil. It
 // exists if the bot never got the answer to an earlier attempt. A category must
 // be empty, because the bot saves its category before it puts anything in it.
-func (gi *guildInitializer) findUnsavedChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+func (gi *guildInitializer) findUnsavedChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, data newChannel) (*discordgo.Channel, error) {
 	for _, channel := range existing {
 		if channel.Name != data.Name || channel.Type != data.Type || channel.ParentID != data.ParentID || channel.ID == guild.LogChannelID {
 			continue

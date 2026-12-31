@@ -66,7 +66,7 @@ func tags(users ...string) string {
 	return out
 }
 
-// lastProof returns the ID of the newest post in #submissions.
+// lastProof returns the ID of the newest post in the proofs channel.
 func (b *devBot) lastProof(t *testing.T) string {
 	t.Helper()
 	posts := b.discord.messages(t, proofsName)

@@ -19,12 +19,14 @@ import (
 )
 
 var (
-	oldTree = []string{"logs", "BOTW", "BOTW/botw-weekly", "BOTW/botw-overall", "SOTW", "SOTW/sotw-weekly", "SOTW/sotw-overall", "PB", "PB/pb-leaderboard", "PB/pb-proofs"}
-	newTree = []string{"logs", "Clan Events", "Clan Events/weekly-boss-and-skill", "Clan Events/submissions", "Clan Events/pb-leaderboard"}
+	oldTree = []string{"logs", "BOTW", "BOTW/botw-weekly", "BOTW/botw-overall", "SOTW", "SOTW/sotw-weekly", "SOTW/sotw-overall", "PB Leaderboards", "PB Leaderboards/🏅・pb-leaderboard", "PB Leaderboards/📸・pb-proofs"}
+	newTree = append([]string{"logs"}, clanCategory...)
+	// clanCategory is the category of the bot with its channels, in the order that members see.
+	clanCategory = []string{"╔═══Clan Competition═══╗", "╔═══Clan Competition═══╗/📊・leaderboards", "╔═══Clan Competition═══╗/📸・pbs-and-splits", "╔═══Clan Competition═══╗/🏅・pb-leaderboard"}
 )
 
-// runUpgrade runs test on a server as the version before the Clan Events
-// category left it on Friday 1 January 2027 13:00 UTC, in the middle of a week.
+// runUpgrade runs test on a server as the version before the category
+// of the bot left it on Friday 1 January 2027 13:00 UTC, in the middle of a week.
 // The new version has just started, but not its scheduler.
 func runUpgrade(t *testing.T, test func(t *testing.T, b *devBot)) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
@@ -32,13 +34,13 @@ func runUpgrade(t *testing.T, test func(t *testing.T, b *devBot)) {
 		d := b.discord
 		botw := d.add("BOTW", "", discordgo.ChannelTypeGuildCategory).ID
 		sotw := d.add("SOTW", "", discordgo.ChannelTypeGuildCategory).ID
-		pbs := d.add("PB", "", discordgo.ChannelTypeGuildCategory).ID
+		pbs := d.add("PB Leaderboards", "", discordgo.ChannelTypeGuildCategory).ID
 		text := func(name, category string) string { return d.add(name, category, discordgo.ChannelTypeGuildText).ID }
 		b.changeGuild(t, func(g *database.Guild) {
 			g.BOTWCategoryID, g.SOTWCategoryID, g.PBCategoryID = botw, sotw, pbs
 			g.BOTWChannelID, g.BOTWOverallChannelID = text("botw-weekly", botw), text("botw-overall", botw)
 			g.SOTWChannelID, g.SOTWOverallChannelID = text("sotw-weekly", sotw), text("sotw-overall", sotw)
-			g.PBLeaderboardChannelID, g.PBProofsChannelID = text("pb-leaderboard", pbs), text("pb-proofs", pbs)
+			g.PBLeaderboardChannelID, g.PBProofsChannelID = text("🏅・pb-leaderboard", pbs), text("📸・pb-proofs", pbs)
 		})
 		if diff := cmp.Diff(oldTree, d.tree()); diff != "" {
 			t.Fatalf("old server (-want +got):\n%s", diff)
@@ -132,8 +134,8 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 	runUpgrade(t, func(t *testing.T, b *devBot) {
 		d := b.discord
 		b.openOldPolls(t)
-		boards := d.messages(t, "pb-leaderboard")
-		proofs := d.channelNamed("pb-proofs")
+		boards := d.messages(t, "🏅・pb-leaderboard")
+		proofs := d.channelNamed("📸・pb-proofs")
 		proofs.messages = append(proofs.messages, &fakeMessage{id: d.newID(), author: "bot", reactions: 2})
 		old := b.guild(t)
 		submission := &database.PBSubmission{GuildID: "g1", CategorySlug: "vorkath", DiscordUserID: "user", DisplayName: "A", ProofMessageID: &proofs.messages[0].id, Status: database.PBSubmissionPending, CreatedAt: time.Now(), UpdatedAt: time.Now()}
@@ -148,7 +150,7 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 		withPolls := append(slices.Clone(newTree), "BOTW", "BOTW/botw-weekly")
 		b.wantTree(t, withPolls...)
 		title, _, _ := strings.Cut(d.weeklyPost(t).content, "\n")
-		if diff := cmp.Diff([]string{"Clan Events", "weekly-boss-and-skill", title + strings.TrimPrefix(d.weeklyPost(t).content, title)}, d.made); diff != "" {
+		if diff := cmp.Diff([]string{categoryName, eventsName, title + strings.TrimPrefix(d.weeklyPost(t).content, title)}, d.made); diff != "" {
 			t.Errorf("made (-want +got):\n%s", diff)
 		}
 		guild := b.guild(t)
@@ -159,14 +161,14 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 		for _, message := range boards {
 			idsBefore = append(idsBefore, message.id)
 		}
-		for _, message := range d.messages(t, "pb-leaderboard") {
+		for _, message := range d.messages(t, pbLeaderboardName) {
 			ids = append(ids, message.id)
 		}
 		if diff := cmp.Diff(idsBefore, ids); diff != "" {
-			t.Errorf("messages in #pb-leaderboard (-before +after):\n%s", diff)
+			t.Errorf("messages in the PB channel (-before +after):\n%s", diff)
 		}
 		if got := d.messages(t, proofsName); len(got) != 1 || got[0].reactions != 2 {
-			t.Errorf("#submissions = %+v, want the waiting proof with its reactions", got)
+			t.Errorf("proofs = %+v, want the waiting proof with its reactions", got)
 		}
 		if pending, err := b.store.PendingPBSubmissionByProofMessageID(t.Context(), "g1", proofs.messages[0].id); err != nil || pending == nil {
 			t.Errorf("the waiting proof is gone: %v, %v", pending, err)
@@ -202,7 +204,7 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 			t.Errorf("the guild still has old channels: %+v", guild)
 		}
 		if n := len(d.messages(t, eventsName)); n != 2 {
-			t.Errorf("%d messages in #weekly-boss-and-skill, want the finished card and the new post", n)
+			t.Errorf("%d messages in the weekly channel, want the finished card and the new post", n)
 		}
 		again()
 	})
@@ -229,7 +231,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 		}, []string{"SOTW", "SOTW/sotw-overall"}},
 		{"a channel of someone else, with the name of an old one, in an old category", func(t *testing.T, b *devBot) {
 			b.discord.add("botw-weekly", b.guild(t).PBCategoryID, discordgo.ChannelTypeGuildText)
-		}, []string{"PB", "PB/botw-weekly"}},
+		}, []string{"PB Leaderboards", "PB Leaderboards/botw-weekly"}},
 		{"a channel that the bot cannot see, in an old category", func(t *testing.T, b *devBot) {
 			b.discord.add("staff-only", b.guild(t).SOTWCategoryID, discordgo.ChannelTypeGuildText).hidden = true
 		}, []string{"SOTW", "SOTW/staff-only"}},
@@ -262,7 +264,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 		})
 	}
 
-	for what, missing := range map[string]string{"category": "Clan Events", "channel": "weekly-boss-and-skill", "weekly post": "# "} {
+	for what, missing := range map[string]string{"category": categoryName, "channel": eventsName, "weekly post": "# "} {
 		t.Run("while the "+what+" cannot be made", func(t *testing.T) {
 			runUpgrade(t, func(t *testing.T, b *devBot) {
 				b.discord.setFail(func(method, _, name string) (int, string) {
@@ -275,7 +277,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 					t.Error("InitializeGuild: no error")
 				}
 				got := b.discord.tree()
-				for _, name := range without(oldTree, "PB/pb-leaderboard", "PB/pb-proofs") {
+				for _, name := range without(oldTree, "PB Leaderboards/🏅・pb-leaderboard", "PB Leaderboards/📸・pb-proofs") {
 					if !slices.Contains(got, name) {
 						t.Errorf("%s was deleted while something new is missing", name)
 					}
@@ -320,7 +322,7 @@ func TestOldCategoriesWaitForTheGateway(t *testing.T) {
 				if err := b.initialize(t); err == nil {
 					t.Error("InitializeGuild: no error, so it is not tried again soon")
 				}
-				b.wantTree(t, append(slices.Clone(newTree), "BOTW", "SOTW", "PB")...)
+				b.wantTree(t, append(slices.Clone(newTree), "BOTW", "SOTW", "PB Leaderboards")...)
 				if err := b.discord.connect(b.session.State); err != nil {
 					t.Fatal(err)
 				}
@@ -365,11 +367,11 @@ func TestLostReplyDoesNotGiveASecondChannel(t *testing.T) {
 func TestSetupLeavesACategoryInUseAlone(t *testing.T) {
 	b, server := newServerBot(t)
 	for _, hidden := range []bool{false, true} {
-		category := server.add("Clan Events", "", discordgo.ChannelTypeGuildCategory)
+		category := server.add(categoryName, "", discordgo.ChannelTypeGuildCategory)
 		server.add("staff", category.ID, discordgo.ChannelTypeGuildText).hidden = hidden
 	}
 	b.mustInitialize(t)
-	b.wantTree(t, append(slices.Clone(newTree), "Clan Events", "Clan Events/staff", "Clan Events", "Clan Events/staff")...)
+	b.wantTree(t, append(slices.Clone(newTree), categoryName, categoryName+"/staff", categoryName, categoryName+"/staff")...)
 }
 
 func TestRefusedDeletionIsReportedOnce(t *testing.T) {
@@ -448,7 +450,7 @@ func TestChannelsAreOnlyMadeAgainWhenTheyDoNotExist(t *testing.T) {
 			t.Errorf("channels (-want +got):\n%s", diff)
 		}
 		b.discord.weeklyPost(t)
-		if len(b.discord.messages(t, "pb-leaderboard")) == 0 {
+		if len(b.discord.messages(t, pbLeaderboardName)) == 0 {
 			t.Error("the PB boards were not posted again")
 		}
 	})
@@ -458,7 +460,7 @@ func TestTheSetupNeverMovesOrRenamesTheAdminLog(t *testing.T) {
 	runUpgrade(t, func(t *testing.T, b *devBot) {
 		b.changeGuild(t, func(g *database.Guild) { g.LogChannelID = g.PBProofsChannelID })
 		b.mustInitialize(t)
-		if tree := b.discord.tree(); !slices.Contains(tree, "PB/pb-proofs") {
+		if tree := b.discord.tree(); !slices.Contains(tree, "PB Leaderboards/📸・pb-proofs") {
 			t.Errorf("channels = %q, want the admin log where it was", tree)
 		}
 	})
@@ -469,7 +471,7 @@ func TestAChannelNameCanWait(t *testing.T) {
 		b.discord.intercept = func(r *http.Request) (*http.Response, error) {
 			if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/channels/"+b.guild(t).PBProofsChannelID) {
 				b.discord.mu.Lock()
-				moved := b.discord.channelNamed("pb-proofs").ParentID == b.guild(t).EventsCategoryID
+				moved := b.discord.channelNamed("📸・pb-proofs").ParentID == b.guild(t).EventsCategoryID
 				b.discord.mu.Unlock()
 				if moved {
 					return fakeReply(r, http.StatusTooManyRequests, `{"message":"You are being rate limited.","retry_after":440}`, map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset-After": "440"}), nil
@@ -482,7 +484,7 @@ func TestAChannelNameCanWait(t *testing.T) {
 		if took := time.Since(start); took > time.Minute {
 			t.Errorf("the setup took %v, want it not to wait for the rename", took)
 		}
-		b.wantTree(t, append(slices.DeleteFunc(slices.Clone(newTree), func(s string) bool { return s == "Clan Events/submissions" }), "Clan Events/pb-proofs")...)
+		b.wantTree(t, append(slices.DeleteFunc(slices.Clone(newTree), func(s string) bool { return s == categoryName+"/"+proofsName }), categoryName+"/📸・pb-proofs")...)
 
 		b.discord.intercept = nil
 		b.start(t)
@@ -495,16 +497,16 @@ func TestAChannelNameCanWait(t *testing.T) {
 // openWithNames makes the server of the version before this one, where an admin
 // may have renamed the channels. The bot does not run yet, because it would make
 // its own channels at the same time.
-func (b *devBot) openWithNames(t *testing.T, events, proofs string) {
+func (b *devBot) openWithNames(t *testing.T, categoryName, events, proofs, boards string) {
 	t.Helper()
 	b.stop()
 	d := b.discord
-	category := d.add("Clan Events", "", discordgo.ChannelTypeGuildCategory).ID
+	category := d.add(categoryName, "", discordgo.ChannelTypeGuildCategory).ID
 	b.changeGuild(t, func(g *database.Guild) {
 		g.EventsCategoryID = category
 		g.EventsChannelID = d.add(events, category, discordgo.ChannelTypeGuildText).ID
 		g.PBProofsChannelID = d.add(proofs, category, discordgo.ChannelTypeGuildText).ID
-		g.PBLeaderboardChannelID = d.add("pb-leaderboard", category, discordgo.ChannelTypeGuildText).ID
+		g.PBLeaderboardChannelID = d.add(boards, category, discordgo.ChannelTypeGuildText).ID
 	})
 	for _, id := range []string{b.guild(t).EventsChannelID, b.guild(t).PBProofsChannelID} {
 		channel := d.channel(id)
@@ -514,27 +516,33 @@ func (b *devBot) openWithNames(t *testing.T, events, proofs string) {
 }
 
 func TestChannelsGetTheirNewNames(t *testing.T) {
-	for _, tt := range []struct{ name, events, proofs, wantEvents, wantProofs string }{
-		{"of the version before", "weekly-boss-and-skill", "pb-and-split-proofs", "weekly-boss-and-skill", "submissions"},
-		{"of an older version", "events", "submissions", eventsName, proofsName},
-		{"of the clan bot", "events", "pb-proofs", "weekly-boss-and-skill", "submissions"},
-		{"chosen by an admin", "weekly", "proof-pics", "weekly", "proof-pics"},
-		{"the old name of the other channel", "submissions", "events", "submissions", "events"},
+	type names struct{ category, events, proofs, boards string }
+	current := names{categoryName, eventsName, proofsName, pbLeaderboardName}
+	for _, tt := range []struct {
+		name      string
+		old, want names
+	}{
+		{"of the version before", names{"Clan Events", "weekly-boss-and-skill", "submissions", "pb-leaderboard"}, current},
+		{"of an older version", names{"Clan Events", "events", "pb-and-split-proofs", "pb-leaderboard"}, current},
+		{"of the first version", names{"Clan Events", "events", "pb-proofs", "pb-leaderboard"}, current},
+		{"of the clan bot", names{"Clan Events", "events", "📸・pb-proofs", "🏅・pb-leaderboard"}, current},
+		{"chosen by an admin", names{"Our clan", "weekly", "proof-pics", "best-times"}, names{"Our clan", "weekly", "proof-pics", "best-times"}},
+		{"the old name of the other channel", names{"Clan Events", "submissions", "events", "pb-leaderboard"}, names{categoryName, "submissions", "events", pbLeaderboardName}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			runDevBot(t, func(t *testing.T, b *devBot) {
-				b.openWithNames(t, tt.events, tt.proofs)
+				b.openWithNames(t, tt.old.category, tt.old.events, tt.old.proofs, tt.old.boards)
 				before := b.guild(t)
 				b.start(t)
 				for range 2 {
 					b.mustInitialize(t)
-					want := []string{"logs", "Clan Events", "Clan Events/" + tt.wantEvents, "Clan Events/" + tt.wantProofs, "Clan Events/pb-leaderboard"}
+					want := []string{"logs", tt.want.category, tt.want.category + "/" + tt.want.events, tt.want.category + "/" + tt.want.proofs, tt.want.category + "/" + tt.want.boards}
 					if diff := cmp.Diff(want, b.discord.tree()); diff != "" {
 						t.Errorf("channels (-want +got):\n%s", diff)
 					}
 				}
 				after := b.guild(t)
-				if after.EventsChannelID != before.EventsChannelID || after.PBProofsChannelID != before.PBProofsChannelID {
+				if after.EventsChannelID != before.EventsChannelID || after.PBProofsChannelID != before.PBProofsChannelID || after.PBLeaderboardChannelID != before.PBLeaderboardChannelID || after.EventsCategoryID != before.EventsCategoryID {
 					t.Error("a channel was made again")
 				}
 				for _, id := range []string{before.EventsChannelID, before.PBProofsChannelID} {
@@ -548,9 +556,30 @@ func TestChannelsGetTheirNewNames(t *testing.T) {
 	}
 }
 
+// The clan finds the new category where the old one was.
+func TestTheNewCategoryTakesThePlaceOfTheOldOne(t *testing.T) {
+	for name, position := range map[string]int{"in the middle": 1, "at the top": 0} {
+		t.Run(name, func(t *testing.T) {
+			runUpgrade(t, func(t *testing.T, b *devBot) {
+				b.discord.channelNamed("BOTW").Position = position
+				b.discord.channelNamed("logs").Position = 1 - position
+				b.discord.add("Voice", "", discordgo.ChannelTypeGuildCategory)
+				b.mustInitialize(t)
+				want := append([]string{"logs"}, clanCategory...)
+				if position == 0 {
+					want = append(slices.Clone(clanCategory), "logs")
+				}
+				if diff := cmp.Diff(append(want, "Voice"), b.discord.tree()); diff != "" {
+					t.Errorf("channels (-want +got):\n%s", diff)
+				}
+			})
+		})
+	}
+}
+
 func TestRefusedNamesHoldUpNothing(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.openWithNames(t, "events", "pb-and-split-proofs")
+		b.openWithNames(t, "Clan Events", "events", "pb-and-split-proofs", "pb-leaderboard")
 		b.discord.setFail(func(method, path, _ string) (int, string) {
 			if method == http.MethodPatch && strings.HasPrefix(path, "/channels/") && !strings.Contains(path, "/messages") {
 				return http.StatusForbidden, missingPermissions

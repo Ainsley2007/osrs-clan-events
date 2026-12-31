@@ -83,7 +83,7 @@ func (m fakeMessage) waits() bool {
 	return len(m.embeds) > 0 && !strings.HasPrefix(m.embeds[0].Title, "✅")
 }
 
-// waitingPosts returns the posts in #submissions that look like they wait.
+// waitingPosts returns the posts in the proofs channel that look like they wait.
 func (b *devBot) waitingPosts(t *testing.T) []string {
 	t.Helper()
 	var waiting []string
@@ -204,7 +204,7 @@ func TestLineIsTriedAgain(t *testing.T) {
 				b.react(t, "owner", pb.RejectEmoji, rejected)
 				b.wantLogLines(t, "❌ **Drop split rejected** · 1B\n<@11>\nRejected by <@owner>")
 				if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].waits() {
-					t.Errorf("#submissions = %+v, want one finished post", posts)
+					t.Errorf("the proofs channel = %+v, want one finished post", posts)
 				}
 			})
 		})
@@ -232,7 +232,7 @@ func TestLogChannelThatRefusesHoldsNothingUp(t *testing.T) {
 					t.Errorf("two reviews took %v", took)
 				}
 				if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].waits() {
-					t.Errorf("#submissions = %+v, want one finished post", posts)
+					t.Errorf("the proofs channel = %+v, want one finished post", posts)
 				}
 			})
 		})
@@ -266,7 +266,7 @@ func TestPostStaysUntilTheLineIsThere(t *testing.T) {
 			"✅ **PB approved: Vorkath** · 01:00.00\n<@11>, <@19>: +3,000 points each\nApproved by <@owner>, earlier",
 			"❌ **Drop split rejected: Bow** · 1B\n<@11>\nRejected by <@owner>, earlier")
 		if posts := b.discord.messages(t, proofsName); len(posts) != 1 || posts[0].waits() {
-			t.Errorf("#submissions = %+v, want one finished post", posts)
+			t.Errorf("the proofs channel = %+v, want one finished post", posts)
 		}
 		b.wantTotals(t, map[string]int{ada: 14_000, bram: 0})
 	})
@@ -314,7 +314,7 @@ func TestClickAfterAStopRightAfterTheDecision(t *testing.T) {
 			b.wantLogLines(t, want)
 		}
 		if got := b.discord.messages(t, proofsName); len(got) != 2 || len(b.waitingPosts(t)) != 0 {
-			t.Errorf("#submissions = %+v, want two finished posts", got)
+			t.Errorf("the proofs channel = %+v, want two finished posts", got)
 		}
 		b.wantTotals(t, map[string]int{ada: 8000, bram: 0, cleo: 0})
 	})

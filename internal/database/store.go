@@ -95,7 +95,7 @@ const (
 
 // Guild holds a Discord server's bot configuration: the channels and categories
 // the bot manages, and the weekly rollover schedule. The BOTW and SOTW channels
-// and the three old categories are from before the Clan Events category; the bot
+// and the three old categories are from before the one category of the bot; it
 // removes them and empties their fields.
 type Guild struct {
 	GuildID                string

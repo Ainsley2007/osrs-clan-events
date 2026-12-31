@@ -183,7 +183,17 @@ func (a api) guildChannels(ctx context.Context, guildID string) ([]*discordgo.Ch
 	return channels, err
 }
 
-func (a api) createChannel(ctx context.Context, guildID string, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+// newChannel describes a channel or a category that is made. Without a position
+// it comes last; discordgo cannot send the first position.
+type newChannel struct {
+	Name                 string                           `json:"name"`
+	Type                 discordgo.ChannelType            `json:"type"`
+	Position             *int                             `json:"position,omitempty"`
+	ParentID             string                           `json:"parent_id,omitempty"`
+	PermissionOverwrites []*discordgo.PermissionOverwrite `json:"permission_overwrites,omitempty"`
+}
+
+func (a api) createChannel(ctx context.Context, guildID string, data newChannel) (*discordgo.Channel, error) {
 	var channel discordgo.Channel
 	endpoint := discordgo.EndpointGuildChannels(guildID)
 	return &channel, a.call(ctx, http.MethodPost, endpoint, endpoint, data, &channel)

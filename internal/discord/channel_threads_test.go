@@ -56,17 +56,17 @@ func TestNewChannelsHaveNoThreads(t *testing.T) {
 
 func TestThreadsInChannelsThatExist(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.openWithNames(t, eventsName, "pb-and-split-proofs")
+		b.openWithNames(t, categoryName, eventsName, "pb-and-split-proofs", pbLeaderboardName)
 		admins := &discordgo.PermissionOverwrite{ID: "admins", Allow: 1}
 		b.discord.channelNamed("pb-and-split-proofs").PermissionOverwrites = []*discordgo.PermissionOverwrite{admins,
 			{ID: "g1", Allow: discordgo.PermissionViewChannel | publicThreads, Deny: discordgo.PermissionSendMessages}}
-		b.discord.channelNamed("pb-leaderboard").PermissionOverwrites = []*discordgo.PermissionOverwrite{{ID: "g1", Allow: publicThreads | privateThreads, Deny: writeInThreads}}
+		b.discord.channelNamed(pbLeaderboardName).PermissionOverwrites = []*discordgo.PermissionOverwrite{{ID: "g1", Allow: publicThreads | privateThreads, Deny: writeInThreads}}
 		b.start(t)
 		for range 2 {
 			b.mustInitialize(t)
 			b.wantRights(t, eventsName, admins, &discordgo.PermissionOverwrite{ID: "g1", Deny: allThreads})
-			b.wantRights(t, "submissions", admins, &discordgo.PermissionOverwrite{ID: "g1", Allow: discordgo.PermissionViewChannel | publicThreads, Deny: discordgo.PermissionSendMessages | privateThreads | writeInThreads})
-			b.wantRights(t, "pb-leaderboard", &discordgo.PermissionOverwrite{ID: "g1", Allow: publicThreads | privateThreads, Deny: writeInThreads})
+			b.wantRights(t, proofsName, admins, &discordgo.PermissionOverwrite{ID: "g1", Allow: discordgo.PermissionViewChannel | publicThreads, Deny: discordgo.PermissionSendMessages | privateThreads | writeInThreads})
+			b.wantRights(t, pbLeaderboardName, &discordgo.PermissionOverwrite{ID: "g1", Allow: publicThreads | privateThreads, Deny: writeInThreads})
 		}
 		if got := b.discord.rightChanges(); len(got) != 2 {
 			t.Errorf("changes of rights = %q, want one for each of two channels", got)
@@ -92,7 +92,7 @@ func TestThreadsAfterAWeekChangeOnly(t *testing.T) {
 		b.wantRights(t, eventsName, &discordgo.PermissionOverwrite{ID: "g1", Deny: allThreads})
 
 		b.discord.mu.Lock()
-		b.discord.delete(b.discord.channelNamed("pb-leaderboard").ID)
+		b.discord.delete(b.discord.channelNamed(pbLeaderboardName).ID)
 		b.discord.changes = nil
 		b.discord.mu.Unlock()
 		time.Sleep(2 * time.Hour)
@@ -105,7 +105,7 @@ func TestThreadsAfterAWeekChangeOnly(t *testing.T) {
 
 func TestThreadsStayInTheChannelOfTheAdmins(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.openWithNames(t, eventsName, "pb-and-split-proofs")
+		b.openWithNames(t, categoryName, eventsName, "pb-and-split-proofs", pbLeaderboardName)
 		b.changeGuild(t, func(g *database.Guild) { g.LogChannelID = g.PBProofsChannelID })
 		b.start(t)
 		b.mustInitialize(t)

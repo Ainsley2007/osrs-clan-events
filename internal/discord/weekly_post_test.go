@@ -19,7 +19,7 @@ import (
 	"osrs-events/internal/pb"
 )
 
-// eventsLines describes the messages in #weekly-boss-and-skill by their first line.
+// eventsLines describes the messages in the weekly channel by their first line.
 func (b *devBot) eventsLines(t *testing.T) []string {
 	t.Helper()
 	var lines []string
@@ -41,7 +41,7 @@ func (b *devBot) eventsLines(t *testing.T) []string {
 func (b *devBot) wantEvents(t *testing.T, want ...string) {
 	t.Helper()
 	if diff := cmp.Diff(want, b.eventsLines(t)); diff != "" {
-		t.Errorf("#weekly-boss-and-skill (-want +got):\n%s", diff)
+		t.Errorf("the weekly channel (-want +got):\n%s", diff)
 	}
 }
 
@@ -125,7 +125,7 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		// No written dates.
 		for _, message := range b.discord.messages(t, eventsName) {
 			if date := regexp.MustCompile(`20\d\d|January|December|<t:\d+(:[^R])?>`).FindString(render(message)); date != "" {
-				t.Errorf("%q in #weekly-boss-and-skill:\n%s", date, render(message))
+				t.Errorf("%q in the weekly channel:\n%s", date, render(message))
 			}
 		}
 	})
@@ -341,7 +341,7 @@ func TestDiscordTroubleNeverHoldsUpANewWeek(t *testing.T) {
 				time.Sleep(90 * time.Minute)
 				synctest.Wait()
 				if got := b.eventsLines(t); got[0] != "✅ Quarter 4, week 13" || got[len(got)-1] != "# Quarter 1, week 2 of 13" {
-					t.Errorf("#weekly-boss-and-skill after the trouble = %q", got)
+					t.Errorf("the weekly channel after the trouble = %q", got)
 				}
 			})
 		})
@@ -390,7 +390,7 @@ func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	}
 }
 
-// addProof posts a proof in #submissions, with the look of the version
+// addProof posts a proof in the proofs channel, with the look of the version
 // before, and returns the submission.
 func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmission {
 	t.Helper()
@@ -429,7 +429,7 @@ func TestApprovedAndRejectedProofs(t *testing.T) {
 		b.pbBoard.stop()
 		messages := b.discord.messages(t, proofsName)
 		if len(messages) != 1 {
-			t.Fatalf("%d messages in #submissions, want only the approved proof", len(messages))
+			t.Fatalf("%d messages in the proofs channel, want only the approved proof", len(messages))
 		}
 		if got := messages[0]; got.waits() || got.content != "" || got.reactions != 0 || got.embeds[0].Description != "Zezima · 🥇 +3,000 points" || got.embeds[0].Image.URL != "https://proofs.example/1.png" {
 			t.Errorf("approved proof = %+v, want its last card with the screenshot", got)
