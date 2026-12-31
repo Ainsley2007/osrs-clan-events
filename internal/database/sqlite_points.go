@@ -63,7 +63,8 @@ func insertPointPayout(ctx context.Context, e execer, p *PointPayout) error {
 const winnersPostDue = "due"
 
 // SettleQuarter stores the bonuses of a quarter and marks it as settled, in one
-// transaction. If there are any, a post about the winners is due. It stores nothing and returns false if it was settled before.
+// transaction. If there are any, a post about the winners is due. It stores nothing
+// and returns false if it was settled before.
 func (s *SQLiteStore) SettleQuarter(ctx context.Context, guildID, quarter string, bonuses []*PointPayout, settledAt time.Time) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
