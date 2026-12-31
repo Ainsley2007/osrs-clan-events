@@ -47,7 +47,7 @@ func lastSunday() time.Time {
 func newVoteE2E(t *testing.T, start, openedAt time.Time) *e2e {
 	t.Helper()
 	e, acc := newE2E(t, fakeHiscores{"Active": 170}, "Active")
-	if err := e.store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", EventsChannelID: "events"}); err != nil {
+	if err := e.store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", VoteChannelID: "vote"}); err != nil {
 		t.Fatalf("SaveGuild: %v", err)
 	}
 	old := e.createEvent(t, start, lastSunday())
@@ -191,7 +191,10 @@ func TestUsedPollIsRemovedAfterTheWeekChange(t *testing.T) {
 
 type recordingVotes struct{ calls []string }
 
-func (v *recordingVotes) OpenPolls(context.Context, time.Time) { v.calls = append(v.calls, "open") }
+func (v *recordingVotes) OpenPolls(context.Context, time.Time) []string {
+	v.calls = append(v.calls, "open")
+	return nil
+}
 func (v *recordingVotes) ClosePolls(context.Context, time.Time, time.Duration) {
 	v.calls = append(v.calls, "close")
 }

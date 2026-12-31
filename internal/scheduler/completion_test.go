@@ -121,7 +121,7 @@ func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared
 // noopVotes is a vote service without polls.
 type noopVotes struct{}
 
-func (noopVotes) OpenPolls(context.Context, time.Time)                 {}
+func (noopVotes) OpenPolls(context.Context, time.Time) []string        { return nil }
 func (noopVotes) ClosePolls(context.Context, time.Time, time.Duration) {}
 func (noopVotes) RemoveUsedPolls(context.Context, time.Time)           {}
 

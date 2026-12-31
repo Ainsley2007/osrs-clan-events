@@ -39,7 +39,7 @@ func (gi *guildInitializer) removeOldChannels(ctx context.Context, guild *databa
 		if err != nil {
 			return fmt.Errorf("load guild: %w", err)
 		}
-		inUse := []string{latest.LogChannelID, guild.EventsChannelID, guild.PBProofsChannelID, guild.PBLeaderboardChannelID}
+		inUse := []string{latest.LogChannelID, guild.EventsChannelID, guild.VoteChannelID, guild.PBProofsChannelID, guild.PBLeaderboardChannelID}
 		if slices.Contains(inUse, *id) {
 			if err := gi.forget(ctx, guild, id); err != nil {
 				return err

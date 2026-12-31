@@ -66,16 +66,23 @@ func (b *Bot) handleForceNext(s *discordgo.Session, i *discordgo.InteractionCrea
 		ctx, cancel := cmdContext()
 		defer cancel()
 		var lines, logged []string
+		note := 0 // where the line about a vote that runs comes
 		for _, opt := range options {
 			eventType := forceNextEventType(opt.Name)
-			forced, err := b.voteService.ForceNext(ctx, i.GuildID, eventType, opt.StringValue())
+			forced, voteOpen, err := b.voteService.ForceNext(ctx, i.GuildID, eventType, opt.StringValue())
 			if err != nil {
 				log.Printf("Command failed (%s): force %s: %v", interactionLabel(i.Interaction), opt.Name, err)
 				lines = append(lines, errorText(eventDisplayName(eventType), err))
 				continue
 			}
 			lines = append(lines, fmt.Sprintf("✅ Next %s: **%s**, starts %s", eventDisplayName(eventType), forced.MetricJSONID, countdown(forced.WeekStart)))
+			if voteOpen {
+				note = len(lines)
+			}
 			logged = append(logged, fmt.Sprintf("👑 <@%s> picked the next %s: **%s**", actor.ID, eventDisplayName(eventType), forced.MetricJSONID))
+		}
+		if note > 0 {
+			lines = slices.Insert(lines, note, "The vote is open already, your pick wins")
 		}
 		editDeferredContent(s, i.Interaction, strings.Join(slices.Compact(lines), "\n"))
 		for _, line := range logged {

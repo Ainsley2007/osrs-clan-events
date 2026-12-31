@@ -124,16 +124,21 @@ func (s *SQLiteStore) migrateEventPickedBy() error {
 	return err
 }
 
-func (s *SQLiteStore) migrateEventsChannels() error {
-	for _, column := range []string{"events_category_id", "events_channel_id"} {
-		has, err := s.hasTableColumn("guilds", column)
+func (s *SQLiteStore) migrateGuildChannels() error {
+	for _, column := range []struct{ name, definition string }{
+		{"events_category_id", "TEXT NOT NULL DEFAULT ''"},
+		{"events_channel_id", "TEXT NOT NULL DEFAULT ''"},
+		{"vote_channel_id", "TEXT NOT NULL DEFAULT ''"},
+		{"vote_open", "BOOLEAN NOT NULL DEFAULT 0"},
+	} {
+		has, err := s.hasTableColumn("guilds", column.name)
 		if err != nil {
 			return err
 		}
 		if has {
 			continue
 		}
-		if _, err := s.db.Exec(`ALTER TABLE guilds ADD COLUMN ` + column + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err := s.db.Exec(`ALTER TABLE guilds ADD COLUMN ` + column.name + ` ` + column.definition); err != nil {
 			return err
 		}
 	}

@@ -108,7 +108,8 @@ func (p *fakeProblems) Solve(_ context.Context, _, problem, message string) {
 	}
 }
 
-func (p *fakeProblems) ReportMissingAccounts(context.Context, string, []*database.MissingAccountNotification) {}
+func (p *fakeProblems) ReportMissingAccounts(context.Context, string, []*database.MissingAccountNotification) {
+}
 
 func votePool(bosses ...string) *fakeOSRSConfigProvider {
 	config := &firebase.OSRSConfig{Skills: []firebase.SkillConfig{{Name: "Attack"}, {Name: "Mining"}, {Name: "Fishing"}}}
@@ -132,7 +133,7 @@ type voteEnv struct {
 func newVoteEnv(t *testing.T) *voteEnv {
 	t.Helper()
 	store := newSQLiteStore(t)
-	if err := store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", EventsChannelID: "events"}); err != nil {
+	if err := store.SaveGuild(t.Context(), &database.Guild{GuildID: "g1", LogChannelID: "logs", VoteChannelID: "vote"}); err != nil {
 		t.Fatalf("SaveGuild: %v", err)
 	}
 	env := &voteEnv{store: store, board: &fakeBoard{states: map[string]*PollState{}}, problems: &fakeProblems{open: map[string]bool{}}, config: votePool("Vorkath", "Zulrah", "Hydra", "Kraken")}
@@ -216,8 +217,8 @@ func TestOpenPollsOnFriday(t *testing.T) {
 	e.votes.OpenPolls(ctx, friday)
 
 	want := []postedPoll{
-		{"events", "Which boss for week 1?", []string{"Crowd favourite: Zulrah", "Run it back: Vorkath", "Mystery pick"}, 48},
-		{"events", "Which skill for week 1?", []string{"Run it back: Attack", "Mystery pick"}, 48}, // no skill history
+		{"vote", "Which boss for week 1?", []string{"Crowd favourite: Zulrah", "Run it back: Vorkath", "Mystery pick"}, 48},
+		{"vote", "Which skill for week 1?", []string{"Run it back: Attack", "Mystery pick"}, 48}, // no skill history
 	}
 	if diff := cmp.Diff(want, e.board.posted, cmp.AllowUnexported(postedPoll{})); diff != "" {
 		t.Errorf("posted polls mismatch (-want +got):\n%s", diff)
@@ -588,7 +589,7 @@ func TestRolloverUsesChosenMetric(t *testing.T) {
 
 			e.savePoll(t, &database.MetricPoll{Type: tt.eventType, RepeatMetric: "Other", MysteryMetric: tt.voted, MysteryVotes: 1})
 			wantNext(tt.voted, database.PickedByMystery)
-			if _, err := e.votes.ForceNext(t.Context(), "g1", tt.eventType, tt.forced); err != nil {
+			if _, _, err := e.votes.ForceNext(t.Context(), "g1", tt.eventType, tt.forced); err != nil {
 				t.Fatalf("ForceNext(%q): %v", tt.forced, err)
 			}
 			wantNext(tt.forced, database.PickedByAdmin)
@@ -601,7 +602,7 @@ func TestForceNext(t *testing.T) {
 	e := newVoteEnv(t)
 	force := func(name string) {
 		t.Helper()
-		if _, err := e.votes.ForceNext(ctx, "g1", database.EventTypeBOTW, name); err != nil {
+		if _, _, err := e.votes.ForceNext(ctx, "g1", database.EventTypeBOTW, name); err != nil {
 			t.Fatalf("ForceNext(%q): %v", name, err)
 		}
 	}
@@ -612,8 +613,6 @@ func TestForceNext(t *testing.T) {
 		}
 	}
 
-	force(" kraken ")
-	wantForced("before the poll", "Kraken")
 	e.votes.OpenPolls(ctx, friday)
 	force("Hydra")
 	wantForced("during the poll", "Hydra")
@@ -624,7 +623,7 @@ func TestForceNext(t *testing.T) {
 	force("Zulrah")
 	wantForced("after the poll", "Zulrah")
 
-	if _, err := e.votes.ForceNext(ctx, "g1", database.EventTypeBOTW, "Bob"); !errors.Is(err, ErrMetricNotInPool) {
+	if _, _, err := e.votes.ForceNext(ctx, "g1", database.EventTypeBOTW, "Bob"); !errors.Is(err, ErrMetricNotInPool) {
 		t.Errorf("ForceNext(unknown boss) error = %v, want ErrMetricNotInPool", err)
 	}
 
@@ -636,7 +635,7 @@ func TestForceNext(t *testing.T) {
 	if err := e.store.DeactivateEvent(ctx, old.ID); err != nil {
 		t.Fatalf("DeactivateEvent: %v", err)
 	}
-	if _, err := e.votes.ForceNext(ctx, "g1", database.EventTypeBOTW, "Hydra"); err == nil {
+	if _, _, err := e.votes.ForceNext(ctx, "g1", database.EventTypeBOTW, "Hydra"); err == nil {
 		t.Error("ForceNext() without a running event succeeded, want an error")
 	}
 	e.addEvent(t, database.EventTypeBOTW, "Zulrah", sunday, true)
@@ -802,16 +801,107 @@ func TestPollWithTheQuestionOfAnEarlierQuarter(t *testing.T) {
 	}
 }
 
-// A poll that was prepared for the old channel is posted in the events channel.
-func TestDraftPollMovesToTheEventsChannel(t *testing.T) {
+// A poll that was prepared for the old channel is posted in the channel for
+// the vote.
+func TestDraftPollMovesToTheVoteChannel(t *testing.T) {
 	e := newVoteEnv(t)
 	draft := &database.MetricPoll{GuildID: "g1", Type: database.EventTypeBOTW, ClosesAt: sunday, ChannelID: "botw-weekly", Status: database.MetricPollDraft, RepeatMetric: "Vorkath", MysteryMetric: "Hydra"}
 	if err := e.store.CreateMetricPoll(t.Context(), draft); err != nil {
 		t.Fatalf("CreateMetricPoll: %v", err)
 	}
 	e.votes.OpenPolls(t.Context(), friday)
-	if got := e.poll(t, database.EventTypeBOTW); got.ChannelID != "events" || e.board.posted[0].channel != "events" {
-		t.Errorf("poll = %+v, posted %+v, want it in events", got, e.board.posted)
+	if got := e.poll(t, database.EventTypeBOTW); got.ChannelID != "vote" || e.board.posted[0].channel != "vote" {
+		t.Errorf("poll = %+v, posted %+v, want it in the channel for the vote", got, e.board.posted)
+	}
+}
+
+// force picks what comes after the running week.
+func (e *voteEnv) force(t *testing.T, eventType database.EventType, name string) {
+	t.Helper()
+	if _, _, err := e.votes.ForceNext(t.Context(), "g1", eventType, name); err != nil {
+		t.Fatalf("ForceNext(%q): %v", name, err)
+	}
+}
+
+func TestNoPollForWhatAnAdminPicked(t *testing.T) {
+	e := newVoteEnv(t)
+	e.force(t, database.EventTypeBOTW, " kraken ")
+	for range 2 {
+		posted := e.votes.OpenPolls(t.Context(), friday)
+		if len(e.board.posted) != 1 || e.board.posted[0].question != "Which skill for week 1?" {
+			t.Fatalf("posted = %+v, want only the poll for the skill", e.board.posted)
+		}
+		if diff := cmp.Diff([]string{"g1"}, posted); diff != "" && posted != nil {
+			t.Errorf("OpenPolls() (-want +got):\n%s", diff)
+		}
+	}
+	e.votes.ClosePolls(t.Context(), sunday, 0)
+	if got := e.prepare(t, database.EventTypeBOTW); got.MetricName != "Kraken" || got.Event.PickedBy != database.PickedByAdmin || len(got.PickNotes) != 0 {
+		t.Errorf("next boss = %q picked by %q, note %q, want Kraken by an admin", got.MetricName, got.Event.PickedBy, got.PickNotes)
+	}
+
+	both := newVoteEnv(t)
+	both.force(t, database.EventTypeBOTW, "Kraken")
+	both.force(t, database.EventTypeSOTW, "Mining")
+	if posted := both.votes.OpenPolls(t.Context(), friday); len(posted)+len(both.board.posted) != 0 {
+		t.Errorf("posted %+v in %q, want nothing", both.board.posted, posted)
+	}
+
+	// A pick for the week before does not count any more.
+	old := newVoteEnv(t)
+	if err := old.store.SaveForcedMetric(t.Context(), &database.ForcedMetric{GuildID: "g1", Type: database.EventTypeBOTW, WeekStart: sunday.AddDate(0, 0, -7), MetricJSONID: "Kraken"}); err != nil {
+		t.Fatal(err)
+	}
+	if old.votes.OpenPolls(t.Context(), friday); len(old.board.posted) != 2 {
+		t.Errorf("posted %+v, want both polls", old.board.posted)
+	}
+}
+
+// The admins never hear that a poll is lost which nobody saw.
+func TestPickAfterAPollThatWasNotPosted(t *testing.T) {
+	for name, tryAgain := range map[string]bool{"the bot tried again": true, "just before the week ended": false} {
+		t.Run(name, func(t *testing.T) {
+			e := newVoteEnv(t)
+			e.board.postErr = func(string) error { return errors.New("down") }
+			e.votes.OpenPolls(t.Context(), friday)
+			e.force(t, database.EventTypeBOTW, "Kraken")
+			e.force(t, database.EventTypeSOTW, "Mining")
+			e.board.postErr = nil
+			if tryAgain {
+				e.votes.OpenPolls(t.Context(), friday.Add(time.Minute))
+			}
+			e.votes.ClosePolls(t.Context(), sunday, 0)
+			for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+				event, err := e.store.ActiveEvent(t.Context(), "g1", eventType)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := e.store.DeactivateEvent(t.Context(), event.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				e.votes.RemoveUsedPolls(t.Context(), sunday.Add(time.Minute))
+			}
+			if len(e.board.posted) != 0 {
+				t.Errorf("posted %+v, want nothing", e.board.posted)
+			}
+			if len(e.problems.messages) != 2 || strings.Contains(strings.Join(e.problems.messages, "\n"), "gone") {
+				t.Errorf("admins read %q, want only that the two polls could not be posted", e.problems.messages)
+			}
+		})
+	}
+}
+
+// A poll whose answer got lost is on Discord, so the pick is one during the vote.
+func TestPickAfterAPollWhoseReplyWasLost(t *testing.T) {
+	e := newVoteEnv(t)
+	e.board.lostReply = true
+	e.votes.OpenPolls(t.Context(), friday)
+	e.force(t, database.EventTypeBOTW, "Kraken")
+	e.votes.OpenPolls(t.Context(), friday.Add(time.Minute))
+	if p := e.poll(t, database.EventTypeBOTW); p.Status != database.MetricPollOpen || len(e.board.posted) != 2 {
+		t.Errorf("poll = %+v, posted %+v, want the bot to know its poll", p, e.board.posted)
 	}
 }
 

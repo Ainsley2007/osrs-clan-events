@@ -15,7 +15,7 @@ import (
 	"osrs-events/internal/pb"
 )
 
-var wantSetup = []string{categoryName, eventsName, proofsName, pbLeaderboardName}
+var wantSetup = []string{categoryName, eventsName, voteName, proofsName, pbLeaderboardName}
 
 // setupOrder sorts channels before messages.
 func setupOrder(name string) int {
@@ -66,7 +66,7 @@ func wantComplete(t *testing.T, b *devBot, server *fakeDiscord) {
 		t.Fatalf("Guild: %v", err)
 	}
 	var saved []string
-	for _, id := range []string{g.EventsCategoryID, g.EventsChannelID, g.PBProofsChannelID, g.PBLeaderboardChannelID} {
+	for _, id := range []string{g.EventsCategoryID, g.EventsChannelID, g.VoteChannelID, g.PBProofsChannelID, g.PBLeaderboardChannelID} {
 		if channel := server.channel(id); channel != nil {
 			saved = append(saved, channel.Name)
 		}
@@ -125,6 +125,7 @@ func TestInitializeContinuesAfterARefusal(t *testing.T) {
 	for _, refused := range []string{
 		categoryName,
 		eventsName,
+		voteName,
 		proofsName,
 		pbLeaderboardName,
 		"# PB rules",

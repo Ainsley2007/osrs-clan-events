@@ -19,6 +19,7 @@ import (
 const (
 	categoryName      = "╔═══Clan Competition═══╗"
 	eventsName        = "📊・leaderboards"
+	voteName          = "🗳️・weekly-vote"
 	proofsName        = "📸・pbs-and-splits"
 	pbLeaderboardName = "🏅・pb-leaderboard"
 )
@@ -52,8 +53,11 @@ type pbBundleRefresher interface {
 	RefreshAllGroupBundles(ctx context.Context, guildID string) error
 }
 
-// pollChannels tells which channels have a poll whose result is not used yet.
+// pollChannels tells which channels have a poll.
 type pollChannels interface {
+	// OpenPollChannels returns those with a poll that takes votes now.
+	OpenPollChannels(ctx context.Context, guildID string) ([]string, error)
+	// UnusedPollChannels returns those with a poll whose result is not used yet.
 	UnusedPollChannels(ctx context.Context, guildID string) ([]string, error)
 }
 
@@ -83,7 +87,8 @@ func (gi *guildInitializer) InitializeGuild(ctx context.Context, guildID string)
 }
 
 // Publish makes the channels that are missing and brings the weekly post up to
-// date. After a start of the bot and after a week change it also removes the
+// date. It opens the channel for the vote while members can vote, and hides it
+// otherwise. After a start of the bot and after a week change it also removes the
 // old channels, once everything new is there. Admins hear about problems.
 func (gi *guildInitializer) Publish(ctx context.Context, guildID string, startOrWeekChange bool) error {
 	unlock, err := gi.locks.lock(ctx, guildID)
@@ -99,19 +104,20 @@ func (gi *guildInitializer) Publish(ctx context.Context, guildID string, startOr
 	if err != nil {
 		return fmt.Errorf("load guild entry: %w", err)
 	}
-	before := []string{guild.EventsChannelID, guild.PBProofsChannelID, guild.PBLeaderboardChannelID}
+	before := []string{guild.EventsChannelID, guild.VoteChannelID, guild.PBProofsChannelID, guild.PBLeaderboardChannelID}
 	channels, channelsErr := gi.keepChannels(ctx, guild)
 	if channelsErr != nil {
 		gi.problems.Report(ctx, guildID, problemSetup, fmt.Sprintf("⚠️ The channels of the bot could not be set up: %v. The bot tries again later.", channelsErr))
 	} else {
 		gi.problems.Solve(ctx, guildID, problemSetup, "✅ The channels of the bot are set up now.")
 	}
+	voteErr := gi.keepVoteChannel(ctx, guild, channels)
 	posted, postErr := gi.eventBoard.Refresh(ctx, guildID)
 	if !startOrWeekChange {
 		channels = slices.DeleteFunc(channels, func(c *discordgo.Channel) bool { return slices.Contains(before, c.ID) })
 	}
 	gi.keepOutThreads(ctx, guildID, channels)
-	if err := errors.Join(channelsErr, postErr); err != nil {
+	if err := errors.Join(channelsErr, voteErr, postErr); err != nil {
 		return err
 	}
 	if !posted || !gi.mustRemoveOld(guildID) {
@@ -177,6 +183,7 @@ func (gi *guildInitializer) keepChannels(ctx context.Context, guild *database.Gu
 		id   *string
 	}{
 		{eventsName, &guild.EventsChannelID},
+		{voteName, &guild.VoteChannelID},
 		{proofsName, &guild.PBProofsChannelID},
 		{pbLeaderboardName, &guild.PBLeaderboardChannelID},
 	} {
@@ -456,6 +463,7 @@ type guildInitializerStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	CreateGuild(ctx context.Context, guildID string) error
 	SaveGuild(ctx context.Context, guild *database.Guild) error
+	SetVoteOpen(ctx context.Context, guildID string, open bool) error
 	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
 	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 }

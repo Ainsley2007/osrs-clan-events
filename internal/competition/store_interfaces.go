@@ -62,6 +62,7 @@ type VoteStore interface {
 	CreateMetricPoll(ctx context.Context, poll *database.MetricPoll) error
 	UpdateMetricPoll(ctx context.Context, poll *database.MetricPoll) error
 	SaveForcedMetric(ctx context.Context, forced *database.ForcedMetric) error
+	ForcedMetric(ctx context.Context, guildID string, eventType database.EventType) (*database.ForcedMetric, error)
 }
 
 // GuildStore is the minimal persistence interface for guild workflows.

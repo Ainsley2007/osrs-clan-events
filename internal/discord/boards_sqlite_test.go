@@ -408,7 +408,7 @@ func TestWeeklyPostFitsWithFullListsAndLongNames(t *testing.T) {
 	}
 	board := newTestBoard(store, pointsStart)
 	last, now := boardWeek{competition.WeekOf(first.AddDate(0, 0, -7)), events[:2]}, boardWeek{competition.WeekOf(first), events[2:]}
-	content, cards, err := board.runningPost(t.Context(), now, last)
+	content, cards, err := board.runningPost(t.Context(), &database.Guild{}, now, last)
 	if err != nil {
 		t.Fatalf("runningPost: %v", err)
 	}

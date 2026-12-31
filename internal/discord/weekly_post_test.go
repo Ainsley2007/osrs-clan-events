@@ -20,10 +20,12 @@ import (
 )
 
 // eventsLines describes the messages in the weekly channel by their first line.
-func (b *devBot) eventsLines(t *testing.T) []string {
+func (b *devBot) eventsLines(t *testing.T) []string { return b.linesIn(t, eventsName) }
+
+func (b *devBot) linesIn(t *testing.T, channel string) []string {
 	t.Helper()
 	var lines []string
-	for _, message := range b.discord.messages(t, eventsName) {
+	for _, message := range b.discord.messages(t, channel) {
 		line, _, _ := strings.Cut(message.content, "\n")
 		switch {
 		case message.poll != nil:
@@ -36,6 +38,13 @@ func (b *devBot) eventsLines(t *testing.T) []string {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+func (b *devBot) wantPolls(t *testing.T, want ...string) {
+	t.Helper()
+	if diff := cmp.Diff(want, b.linesIn(t, voteName)); diff != "" {
+		t.Errorf("the channel for the vote (-want +got):\n%s", diff)
+	}
 }
 
 func (b *devBot) wantEvents(t *testing.T, want ...string) {
@@ -63,7 +72,7 @@ func (b *devBot) wantEndsIn(t *testing.T, want time.Duration) {
 
 // A whole round in dev mode: the weekly post, the polls, the finished card and
 // the new post, with a restart at every step.
-func TestAWholeRoundInTheEventsChannel(t *testing.T) {
+func TestAWholeRound(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		restart := func() {
 			t.Helper()
@@ -82,10 +91,12 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		polls := []string{"poll: Which boss for week 1?", "poll: Which skill for week 1?"}
-		b.wantEvents(t, append([]string{"# Quarter 4, week 13 of 13"}, polls...)...)
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
+		b.wantPolls(t, polls...)
 		b.wantEndsIn(t, 48*time.Hour)
 		restart()
-		b.wantEvents(t, append([]string{"# Quarter 4, week 13 of 13"}, polls...)...)
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
+		b.wantPolls(t, polls...)
 		post := b.discord.weeklyPost(t)
 		if got := len(post.embeds); got != 3 {
 			t.Fatalf("%d cards, want 3", got)
@@ -98,6 +109,7 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
+		b.wantPolls(t)
 		b.wantEndsIn(t, 7*24*time.Hour)
 		finished := b.discord.messages(t, eventsName)[0]
 		if finished.id != post.id {
@@ -195,13 +207,14 @@ func TestDeletedPostAndPollDoNotStopTheBot(t *testing.T) {
 		b.command("owner", "start")
 		b.jump("owner", "friday")
 		letSchedulerRun()
-		events := b.discord.channelNamed(eventsName)
+		events, vote := b.discord.channelNamed(eventsName), b.discord.channelNamed(voteName)
 		b.discord.mu.Lock()
-		events.messages = events.messages[2:] // only the poll for the skill stays
+		events.messages, vote.messages = nil, vote.messages[1:]
 		b.discord.mu.Unlock()
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		b.wantEvents(t, "poll: Which skill for week 1?", "# Quarter 4, week 13 of 13")
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
+		b.wantPolls(t, "poll: Which skill for week 1?")
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")

@@ -102,6 +102,8 @@ type Guild struct {
 	LogChannelID           string
 	EventsCategoryID       string
 	EventsChannelID        string
+	VoteChannelID          string
+	VoteOpen               bool // members can vote in the vote channel now
 	BOTWCategoryID         string
 	BOTWChannelID          string
 	BOTWOverallChannelID   string

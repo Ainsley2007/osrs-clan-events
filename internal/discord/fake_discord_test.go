@@ -397,6 +397,7 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 	if rest[0] == "permissions" {
 		rights := sent.rights
 		channel.PermissionOverwrites = append(slices.DeleteFunc(channel.PermissionOverwrites, func(o *discordgo.PermissionOverwrite) bool { return o.ID == rest[1] }), &rights)
+		channel.hidden = !channel.isVisibleTo("bot")
 		return http.StatusNoContent, ""
 	}
 	if len(rest) == 1 && r.Method == http.MethodGet {
@@ -472,6 +473,19 @@ func (m *fakeMessage) setButtons(rows *[]sentRow) {
 		}
 		m.button, m.label = row.Components[0].CustomID, row.Components[0].Label
 	}
+}
+
+// isVisibleTo reports whether someone without roles has View Channel.
+func (c *fakeChannel) isVisibleTo(userID string) bool {
+	visible := true
+	for _, id := range []string{"g1", userID} {
+		for _, o := range c.PermissionOverwrites {
+			if o.ID == id && (o.Allow|o.Deny)&discordgo.PermissionViewChannel != 0 {
+				visible = o.Allow&discordgo.PermissionViewChannel != 0
+			}
+		}
+	}
+	return visible
 }
 
 func (d *fakeDiscord) delete(channelID string) {

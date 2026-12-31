@@ -176,7 +176,7 @@ func (b *eventBoard) finishPost(ctx context.Context, post *database.WeeklyPost, 
 }
 
 func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts []*database.WeeklyPost, week, previous boardWeek) error {
-	content, cards, err := b.runningPost(ctx, week, previous)
+	content, cards, err := b.runningPost(ctx, guild, week, previous)
 	if err != nil {
 		return err
 	}
@@ -242,7 +242,7 @@ func (b *eventBoard) weekTitle(week competition.Week) string {
 }
 
 // runningPost builds the post of a week that runs.
-func (b *eventBoard) runningPost(ctx context.Context, week, previous boardWeek) (content string, cards []*discordgo.MessageEmbed, err error) {
+func (b *eventBoard) runningPost(ctx context.Context, guild *database.Guild, week, previous boardWeek) (content string, cards []*discordgo.MessageEmbed, err error) {
 	pays := b.points.Pays(week.Week)
 	title := b.weekTitle(week.Week)
 	if pays {
@@ -255,6 +255,9 @@ func (b *eventBoard) runningPost(ctx context.Context, week, previous boardWeek) 
 		}
 	}
 	lines := []string{"# " + title, "⏳ Ends " + countdown(ends)}
+	if guild.VoteOpen {
+		lines = append(lines, "👉 Vote for next week in <#"+guild.VoteChannelID+">")
+	}
 	if !pays {
 		lines = append(lines, pointsStartLine(b.points.Start()))
 	}

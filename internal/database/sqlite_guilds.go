@@ -19,9 +19,9 @@ func (s *SQLiteStore) CreateGuild(ctx context.Context, guildID string) error {
 	return err
 }
 
-// SaveGuild inserts a guild, or updates everything except its log channel:
-// admins can choose that while the bot works with an older copy. Use
-// SetLogChannel to change it.
+// SaveGuild inserts a guild, or updates everything except its log channel and
+// whether the vote is open: those can change while the bot works with an older
+// copy. Use SetLogChannel and SetVoteOpen for them.
 func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -33,13 +33,13 @@ func (s *SQLiteStore) SaveGuild(ctx context.Context, g *Guild) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE guilds SET
-			events_category_id = ?, events_channel_id = ?,
+			events_category_id = ?, events_channel_id = ?, vote_channel_id = ?,
 			botw_category_id = ?, botw_channel_id = ?, botw_overall_channel_id = ?,
 			sotw_category_id = ?, sotw_channel_id = ?, sotw_overall_channel_id = ?,
 			pb_category_id = ?, pb_leaderboard_channel_id = ?, pb_proofs_channel_id = ?,
 			interval_day = ?, interval_time = ?
 		WHERE guild_id = ?`,
-		g.EventsCategoryID, g.EventsChannelID,
+		g.EventsCategoryID, g.EventsChannelID, g.VoteChannelID,
 		g.BOTWCategoryID, g.BOTWChannelID, g.BOTWOverallChannelID,
 		g.SOTWCategoryID, g.SOTWChannelID, g.SOTWOverallChannelID,
 		g.PBCategoryID, g.PBLeaderboardChannelID, g.PBProofsChannelID,
@@ -55,9 +55,15 @@ func (s *SQLiteStore) SetLogChannel(ctx context.Context, guildID, channelID stri
 	return err
 }
 
+// SetVoteOpen stores whether members can vote in the vote channel.
+func (s *SQLiteStore) SetVoteOpen(ctx context.Context, guildID string, open bool) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE guilds SET vote_open = ? WHERE guild_id = ?`, open, guildID)
+	return err
+}
+
 // Guild returns a guild's configuration.
 func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error) {
-	query := `SELECT guild_id, log_channel_id, events_category_id, events_channel_id,
+	query := `SELECT guild_id, log_channel_id, events_category_id, events_channel_id, vote_channel_id, vote_open,
 		botw_category_id, botw_channel_id, botw_overall_channel_id,
 		sotw_category_id, sotw_channel_id, sotw_overall_channel_id,
 		COALESCE(pb_category_id, ''), COALESCE(pb_leaderboard_channel_id, ''), COALESCE(pb_proofs_channel_id, ''),
@@ -66,7 +72,7 @@ func (s *SQLiteStore) Guild(ctx context.Context, guildID string) (*Guild, error)
 
 	var g Guild
 	err := s.db.QueryRowContext(ctx, query, guildID).Scan(
-		&g.GuildID, &g.LogChannelID, &g.EventsCategoryID, &g.EventsChannelID,
+		&g.GuildID, &g.LogChannelID, &g.EventsCategoryID, &g.EventsChannelID, &g.VoteChannelID, &g.VoteOpen,
 		&g.BOTWCategoryID, &g.BOTWChannelID, &g.BOTWOverallChannelID,
 		&g.SOTWCategoryID, &g.SOTWChannelID, &g.SOTWOverallChannelID,
 		&g.PBCategoryID, &g.PBLeaderboardChannelID, &g.PBProofsChannelID,

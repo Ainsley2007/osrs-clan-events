@@ -49,7 +49,7 @@ type Points interface {
 
 // Votes is the part of competition.VoteService the scheduler uses.
 type Votes interface {
-	OpenPolls(ctx context.Context, now time.Time)
+	OpenPolls(ctx context.Context, now time.Time) (postedIn []string)
 	ClosePolls(ctx context.Context, now time.Time, wait time.Duration)
 	RemoveUsedPolls(ctx context.Context, now time.Time)
 }

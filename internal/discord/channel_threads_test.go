@@ -44,13 +44,16 @@ func TestNewChannelsHaveNoThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range wantSetup[1:] {
-		b.wantRights(t, name,
-			&discordgo.PermissionOverwrite{ID: "g1", Allow: discordgo.PermissionViewChannel, Deny: discordgo.PermissionSendMessages | allThreads},
+		everyone := &discordgo.PermissionOverwrite{ID: "g1", Allow: discordgo.PermissionViewChannel, Deny: discordgo.PermissionSendMessages | allThreads}
+		if name == voteName {
+			everyone.Allow, everyone.Deny = 0, everyone.Deny|discordgo.PermissionViewChannel
+		}
+		b.wantRights(t, name, everyone,
 			&discordgo.PermissionOverwrite{ID: "bot", Type: discordgo.PermissionOverwriteTypeMember, Allow: discordgo.PermissionViewChannel | discordgo.PermissionSendMessages},
 			&discordgo.PermissionOverwrite{ID: "owner", Type: discordgo.PermissionOverwriteTypeMember, Allow: discordgo.PermissionViewChannel | discordgo.PermissionSendMessages})
 	}
-	if got := server.rightChanges(); len(got) != 3 {
-		t.Errorf("changes of rights = %q, want one per channel", got)
+	if got := server.rightChanges(); len(got) != 5 {
+		t.Errorf("changes of rights = %q, want one per channel, and one that hides the vote", got)
 	}
 }
 
@@ -68,8 +71,8 @@ func TestThreadsInChannelsThatExist(t *testing.T) {
 			b.wantRights(t, proofsName, admins, &discordgo.PermissionOverwrite{ID: "g1", Allow: discordgo.PermissionViewChannel | publicThreads, Deny: discordgo.PermissionSendMessages | privateThreads | writeInThreads})
 			b.wantRights(t, pbLeaderboardName, &discordgo.PermissionOverwrite{ID: "g1", Allow: publicThreads | privateThreads, Deny: writeInThreads})
 		}
-		if got := b.discord.rightChanges(); len(got) != 2 {
-			t.Errorf("changes of rights = %q, want one for each of two channels", got)
+		if got := b.discord.rightChanges(); len(got) != 4 {
+			t.Errorf("changes of rights = %q, want one for each of two channels, and two for the new one", got)
 		}
 	})
 }
@@ -110,8 +113,8 @@ func TestThreadsStayInTheChannelOfTheAdmins(t *testing.T) {
 		b.start(t)
 		b.mustInitialize(t)
 		b.wantRights(t, "pb-and-split-proofs", &discordgo.PermissionOverwrite{ID: "admins", Allow: 1})
-		if got := b.discord.rightChanges(); len(got) != 2 {
-			t.Errorf("changes of rights = %q, want only the two other channels", got)
+		if got := b.discord.rightChanges(); len(got) != 4 {
+			t.Errorf("changes of rights = %q, want the two other channels, and two for the new one", got)
 		}
 	})
 }
@@ -133,7 +136,8 @@ func TestRefusedThreadRightsHoldUpNothing(t *testing.T) {
 					t.Fatal(err)
 				}
 				b.setIntercept(func(r *http.Request) (*http.Response, error) {
-					if !strings.Contains(r.URL.Path, "/permissions/") {
+					vote := server.channelNamed(voteName)
+					if !strings.Contains(r.URL.Path, "/permissions/") || vote != nil && strings.Contains(r.URL.Path, vote.ID) {
 						return nil, nil
 					}
 					return intercept(r)

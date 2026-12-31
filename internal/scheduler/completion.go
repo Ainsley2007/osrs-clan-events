@@ -76,7 +76,9 @@ func (s *Scheduler) processPolls(ctx context.Context) {
 	defer cancel()
 	now := clock.Now()
 	s.votes.ClosePolls(work, now, 0)
-	s.votes.OpenPolls(work, now)
+	for _, guildID := range s.votes.OpenPolls(work, now) {
+		s.changeOf(guildID) // opens the channel for the vote
+	}
 	s.votes.RemoveUsedPolls(work, now)
 }
 

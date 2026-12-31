@@ -22,7 +22,7 @@ var (
 	oldTree = []string{"logs", "BOTW", "BOTW/botw-weekly", "BOTW/botw-overall", "SOTW", "SOTW/sotw-weekly", "SOTW/sotw-overall", "PB Leaderboards", "PB Leaderboards/🏅・pb-leaderboard", "PB Leaderboards/📸・pb-proofs"}
 	newTree = append([]string{"logs"}, clanCategory...)
 	// clanCategory is the category of the bot with its channels, in the order that members see.
-	clanCategory = []string{"╔═══Clan Competition═══╗", "╔═══Clan Competition═══╗/📊・leaderboards", "╔═══Clan Competition═══╗/📸・pbs-and-splits", "╔═══Clan Competition═══╗/🏅・pb-leaderboard"}
+	clanCategory = []string{"╔═══Clan Competition═══╗", "╔═══Clan Competition═══╗/📊・leaderboards", "╔═══Clan Competition═══╗/🗳️・weekly-vote", "╔═══Clan Competition═══╗/📸・pbs-and-splits", "╔═══Clan Competition═══╗/🏅・pb-leaderboard"}
 )
 
 // runUpgrade runs test on a server as the version before the category
@@ -101,11 +101,10 @@ func (b *devBot) wantTree(t *testing.T, want ...string) {
 	}
 }
 
-// openOldPolls posts the two polls of the running week in #botw-weekly, with the
+// openOldPolls posts the two polls of the running week in a channel, with the
 // question that the version before used.
-func (b *devBot) openOldPolls(t *testing.T) {
+func (b *devBot) openOldPolls(t *testing.T, channelID string) {
 	t.Helper()
-	channelID := b.guild(t).BOTWChannelID
 	closesAt := time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)
 	for eventType, question := range map[database.EventType]string{
 		database.EventTypeBOTW: "Boss of the Week from 3 January 2027?",
@@ -133,7 +132,7 @@ func (b *devBot) openOldPolls(t *testing.T) {
 func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 	runUpgrade(t, func(t *testing.T, b *devBot) {
 		d := b.discord
-		b.openOldPolls(t)
+		b.openOldPolls(t, b.guild(t).BOTWChannelID)
 		boards := d.messages(t, "🏅・pb-leaderboard")
 		proofs := d.channelNamed("📸・pb-proofs")
 		proofs.messages = append(proofs.messages, &fakeMessage{id: d.newID(), author: "bot", reactions: 2})
@@ -150,7 +149,7 @@ func TestUpgradeInTheMiddleOfAWeek(t *testing.T) {
 		withPolls := append(slices.Clone(newTree), "BOTW", "BOTW/botw-weekly")
 		b.wantTree(t, withPolls...)
 		title, _, _ := strings.Cut(d.weeklyPost(t).content, "\n")
-		if diff := cmp.Diff([]string{categoryName, eventsName, title + strings.TrimPrefix(d.weeklyPost(t).content, title)}, d.made); diff != "" {
+		if diff := cmp.Diff([]string{categoryName, eventsName, voteName, title + strings.TrimPrefix(d.weeklyPost(t).content, title)}, d.made); diff != "" {
 			t.Errorf("made (-want +got):\n%s", diff)
 		}
 		guild := b.guild(t)
@@ -236,7 +235,7 @@ func TestOldChannelsThatStay(t *testing.T) {
 			b.discord.add("staff-only", b.guild(t).SOTWCategoryID, discordgo.ChannelTypeGuildText).hidden = true
 		}, []string{"SOTW", "SOTW/staff-only"}},
 		{"a poll whose result is not used yet", func(t *testing.T, b *devBot) {
-			b.openOldPolls(t)
+			b.openOldPolls(t, b.guild(t).BOTWChannelID)
 			for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
 				polls, err := b.store.MetricPolls(t.Context(), "g1", eventType)
 				if err != nil {
@@ -501,9 +500,13 @@ func (b *devBot) openWithNames(t *testing.T, categoryName, events, proofs, board
 	t.Helper()
 	b.stop()
 	d := b.discord
+	d.mu.Lock()
+	d.channels = slices.DeleteFunc(d.channels, func(c *fakeChannel) bool { return c.ID != "logs" }) // the bot may have begun
+	d.changes = nil
+	d.mu.Unlock()
 	category := d.add(categoryName, "", discordgo.ChannelTypeGuildCategory).ID
 	b.changeGuild(t, func(g *database.Guild) {
-		g.EventsCategoryID = category
+		g.EventsCategoryID, g.VoteChannelID = category, ""
 		g.EventsChannelID = d.add(events, category, discordgo.ChannelTypeGuildText).ID
 		g.PBProofsChannelID = d.add(proofs, category, discordgo.ChannelTypeGuildText).ID
 		g.PBLeaderboardChannelID = d.add(boards, category, discordgo.ChannelTypeGuildText).ID
@@ -536,7 +539,7 @@ func TestChannelsGetTheirNewNames(t *testing.T) {
 				b.start(t)
 				for range 2 {
 					b.mustInitialize(t)
-					want := []string{"logs", tt.want.category, tt.want.category + "/" + tt.want.events, tt.want.category + "/" + tt.want.proofs, tt.want.category + "/" + tt.want.boards}
+					want := []string{"logs", tt.want.category, tt.want.category + "/" + tt.want.events, tt.want.category + "/" + voteName, tt.want.category + "/" + tt.want.proofs, tt.want.category + "/" + tt.want.boards}
 					if diff := cmp.Diff(want, b.discord.tree()); diff != "" {
 						t.Errorf("channels (-want +got):\n%s", diff)
 					}
@@ -589,7 +592,7 @@ func TestRefusedNamesHoldUpNothing(t *testing.T) {
 		b.start(t)
 		b.mustInitialize(t)
 		b.command("owner", "start")
-		b.wantTree(t, "logs", "Clan Events", "Clan Events/events", "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard")
+		b.wantTree(t, "logs", "Clan Events", "Clan Events/events", "Clan Events/"+voteName, "Clan Events/pb-and-split-proofs", "Clan Events/pb-leaderboard")
 		if n := len(b.discord.messages(t, "events")); n != 2 {
 			t.Errorf("%d messages in #events, want the weekly post after the old message", n)
 		}

@@ -24,6 +24,7 @@ const (
 	problemLogTimeout = 20 * time.Second
 
 	problemSetup       = "setup"
+	problemVoteChannel = "vote-channel"
 	problemWeeklyPost  = "weekly-post"
 	problemPBBoards    = "pb-boards"
 	problemOldChannel  = "old-channel/"
