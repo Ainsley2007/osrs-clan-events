@@ -236,8 +236,6 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 			b.handleAccountsWindow(s, i, click)
 		} else if click, ok := parseMissingAccountID(window); ok {
 			b.handleNewName(s, i, click)
-		} else if window == oldJoinWindow {
-			b.handleOldJoinWindow(s, i)
 		}
 	}
 }

@@ -536,19 +536,6 @@ func TestOldCardsAfterARestart(t *testing.T) {
 	})
 }
 
-// The window from before the update does the same as the new one with one name.
-func TestOldJoinWindow(t *testing.T) {
-	runProofs(t, func(t *testing.T, b *devBot) {
-		b.join(t, nora, "Ada Main")
-		b.wantShown(t, "Your accounts\n✅ `Ada Main` · new"+threeButtons)
-		if first := b.discord.cards[len(b.discord.cards)-1]; first.Flags != discordgo.MessageFlagsEphemeral {
-			t.Error("others can see the answer")
-		}
-		b.join(t, "20", " ")
-		b.wantShown(t, "Your accounts\nNone yet\n[Add]")
-	})
-}
-
 func TestLongTextsAboutAccountsFit(t *testing.T) {
 	owner := accountOwner{id: "12345678901234567890", name: strings.Repeat("*", 32)}
 	ref := refTo(1<<40, strings.Repeat("n", 100)).String()
