@@ -24,6 +24,10 @@ func (b *Bot) guildsIn(ready *discordgo.Ready) map[string]bool {
 // was off. in comes from the Ready event and not from the state, which leaves out
 // a server with an outage.
 func (b *Bot) cleanupRemovedGuilds(in map[string]bool) {
+	if len(in) == 0 {
+		log.Printf("Startup guild cleanup: the ready event lists no guilds, so nothing is deleted")
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

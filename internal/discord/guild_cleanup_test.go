@@ -1,7 +1,10 @@
 package discord
 
 import (
+	"bytes"
 	"errors"
+	"log"
+	"os"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -71,5 +74,22 @@ func TestAServerThatTheBotLeftWhileItWasOffIsCleanedUp(t *testing.T) {
 			t.Errorf("the server that the bot left: error = %v, want ErrNotFound", err)
 		}
 		b.wantTotals(t, map[string]int{ada: 40})
+	})
+}
+
+func TestAnEmptyListOfServersDeletesNothing(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.addPoints(ada, 40)
+		var output bytes.Buffer
+		log.SetOutput(&output)
+		defer log.SetOutput(os.Stderr)
+		b.receive(t, readyEvent())
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if _, err := b.store.Guild(t.Context(), "g1"); err != nil {
+			t.Errorf("the server: %v", err)
+		}
+		b.wantTotals(t, map[string]int{ada: 40})
+		wantContains(t, "log", output.String(), "lists no guilds")
 	})
 }
