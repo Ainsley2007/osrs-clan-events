@@ -45,7 +45,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	for _, opt := range data.Options {
 		switch opt.Name {
 		case "user":
-			targetUserID = opt.UserValue(s).ID
+			targetUserID = opt.UserValue(nil).ID
 		case "amount":
 			amount = int(opt.IntValue())
 		}
