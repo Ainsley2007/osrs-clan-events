@@ -55,7 +55,8 @@ type Bot struct {
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
-	wg             sync.WaitGroup // handler work started with b.wg.Go
+	stopping       bool           // Stop takes no new interactions
+	wg             sync.WaitGroup // interactions, and handler work started with b.wg.Go
 }
 
 // New creates a Bot and its services. Call Start to connect. devClock adds
@@ -160,10 +161,14 @@ func (b *Bot) Start() error {
 
 // Stop closes the Discord gateway connection, so no new events arrive, then
 // waits for in-flight handler work and PB follow-ups to finish. Each
-// handler is bounded by its own context timeout.
+// handler is bounded by its own context timeout. A command that discordgo hands
+// over only after that does nothing.
 func (b *Bot) Stop() error {
 	b.stopRunning()
 	err := b.session.Close()
+	b.mu.Lock()
+	b.stopping = true
+	b.mu.Unlock()
 	b.wg.Wait()
 	b.pbBoard.stop()
 	b.leaderboardService.stop()
@@ -179,7 +184,22 @@ func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	b.ranks.icons.start()
 }
 
+// beginInteraction makes Stop wait for b.wg.Done, or reports that the bot stops.
+func (b *Bot) beginInteraction() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopping {
+		return false
+	}
+	b.wg.Add(1)
+	return true
+}
+
 func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if !b.beginInteraction() {
+		return
+	}
+	defer b.wg.Done()
 	if i.Type != discordgo.InteractionApplicationCommandAutocomplete {
 		b.noteActor(i)
 	}
