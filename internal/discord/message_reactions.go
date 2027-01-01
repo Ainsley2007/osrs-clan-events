@@ -58,6 +58,14 @@ func (l proofLabels) title(what string) string {
 	return joinParts("**"+what+"**", l.value)
 }
 
+// short writes "**TFA Duo** · 01:50.00" for a PB. Only a drop split needs its kind.
+func (l proofLabels) short() string {
+	if l.kind == "PB" {
+		return joinParts("**"+escapeMarkdown(l.name)+"**", l.value)
+	}
+	return l.title(l.kind)
+}
+
 // approval is what an approved proof changes on Discord.
 type approval struct {
 	card   *discordgo.MessageEmbed // replaces the one of the post

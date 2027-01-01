@@ -91,7 +91,7 @@ On a schedule the bot:
 - **Ranks** — gives everybody in the server the role of their rank and posts rank-ups in the log channel.
 - **Hourly snapshots** — refreshes hiscore data for active competitions and updates the weekly post.
 - **Pending starts** — creates initial snapshots when a competition's start time arrives.
-- **Admin messages** — tells the log channel about problems in red, once per problem and once when it is solved, and reminds admins once a day of proofs that wait longer than 24 hours.
+- **Admin messages** — tells the log channel about problems in red, once per problem and once when it is solved, and reminds admins once a day of proofs that wait longer than 24 hours. Before that reminder it closes the waiting proofs whose post was deleted, and tells the log channel which ones.
 - **Missing accounts** — DMs players whose account is not on the hiscores, with a button to change its name. The log channel hears once whose account it is, and the message about a new week names the ones that are still missing.
 
 When the bot joins a server it **auto-creates** its category, channels, and leaderboard messages. When removed from a server it **purges** that guild's data.

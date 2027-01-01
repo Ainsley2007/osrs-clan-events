@@ -288,6 +288,12 @@ func (a api) message(ctx context.Context, channelID, messageID string) (*discord
 	return &message, a.call(ctx, http.MethodGet, discordgo.EndpointChannelMessage(channelID, messageID), discordgo.EndpointChannelMessage(channelID, ""), nil, &message)
 }
 
+// lookForMessage has a rate limit of its own, so that looking for many messages
+// does not hold up other requests for the channel.
+func (a api) lookForMessage(ctx context.Context, channelID, messageID string) error {
+	return a.call(ctx, http.MethodGet, discordgo.EndpointChannelMessage(channelID, messageID), discordgo.EndpointChannelMessage(channelID, "")+"#look", nil, nil)
+}
+
 // latestMessages returns up to 100 messages, newest first.
 func (a api) latestMessages(ctx context.Context, channelID string) ([]*discordgo.Message, error) {
 	return a.messages(ctx, channelID, discordgo.EndpointChannelMessages(channelID), url.Values{})
