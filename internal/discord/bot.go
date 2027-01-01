@@ -173,7 +173,8 @@ func (b *Bot) Stop() error {
 
 func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	log.Printf("Logged in as: %v#%v", s.State.User.Username, s.State.User.Discriminator)
-	b.wg.Go(func() { b.cleanupRemovedGuilds(event) })
+	in := b.guildsIn(event)
+	b.wg.Go(func() { b.cleanupRemovedGuilds(in) })
 	b.wg.Go(b.initializeAllGuilds)
 	b.ranks.icons.start()
 }
