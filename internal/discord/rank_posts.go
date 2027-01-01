@@ -74,6 +74,7 @@ func (k *rankKeeper) postChanges(ctx context.Context, guildID string) error {
 type rankChange struct {
 	*database.MemberRank
 	accounts []string // as people read them
+	icon     string   // of the new rank, see rankIcons.before
 }
 
 func (c rankChange) isUp() bool { return c.Rank > c.ToldRank }
@@ -148,7 +149,7 @@ func (k *rankKeeper) rankChanges(ctx context.Context, members []*database.Member
 		if err != nil {
 			return nil, nil, fmt.Errorf("load accounts: %w", err)
 		}
-		change := rankChange{MemberRank: member}
+		change := rankChange{MemberRank: member, icon: k.icons.before(member.Rank)}
 		for _, account := range accounts {
 			change.accounts = append(change.accounts, devplayers.AccountName(account.RSN))
 		}
@@ -291,7 +292,7 @@ func rankLine(list []rankChange, i int, change rankChange) string {
 		line = codeNames(change.accounts) + " " + memberLabel(change.DiscordUserID)
 	}
 	if i == 0 || list[i-1].Rank != change.Rank {
-		line = "\n**" + ranks.Get(change.Rank).Name + "**\n" + line
+		line = "\n" + change.icon + "**" + ranks.Get(change.Rank).Name + "**\n" + line
 	}
 	return "\n" + line
 }

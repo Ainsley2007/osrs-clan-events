@@ -53,6 +53,9 @@ type fakeDiscord struct {
 	answers     []*discordgo.MessageEmbed // the cards in answers that came later
 	roleChanges []string                  // "+role user", "-role user" and what was done to a role itself
 
+	emojis        []*discordgo.Emoji // of the application of the bot
+	emojiPictures map[string][]byte  // by ID
+
 	// gateway is what the bot knows from the gateway. It hears about new channels,
 	// but not in time about those that it moves or deletes itself.
 	gateway *discordgo.State
@@ -110,7 +113,7 @@ const (
 
 // newFakeDiscord returns a server with only the channel "logs".
 func newFakeDiscord() *fakeDiscord {
-	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, avatars: map[string]string{}, members: map[string][]string{}, admins: map[string]bool{"owner": true}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}, nonces: map[string]bool{}}
+	d := &fakeDiscord{lastID: 1000, names: map[string]string{}, avatars: map[string]string{}, members: map[string][]string{}, admins: map[string]bool{"owner": true}, gone: map[string]bool{}, people: map[string]string{}, roleIcons: map[string]string{}, nonces: map[string]bool{}, emojiPictures: map[string][]byte{}}
 	d.add("logs", "", discordgo.ChannelTypeGuildText).ID = "logs"
 	return d
 }
@@ -340,6 +343,8 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 		return http.StatusOK, fmt.Sprintf(`{"id":"dm-%s"}`, sent.Recipient)
 	case parts[0] == "users":
 		return http.StatusOK, fmt.Sprintf(`{"id":%q}`, parts[1])
+	case path == emojiPath:
+		return d.answerEmojis(r.Method, body)
 	case path == "/guilds/g1":
 		return http.StatusOK, d.guildJSON()
 	case path == "/guilds/g1/members":

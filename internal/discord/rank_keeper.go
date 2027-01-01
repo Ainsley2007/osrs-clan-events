@@ -44,6 +44,7 @@ type rankKeeper struct {
 	api      api
 	problems *problemLog
 	members  *memberKeeper
+	icons    *rankIcons
 	due      chan struct{} // see Due
 
 	mu    sync.Mutex
@@ -80,7 +81,7 @@ type rankStore interface {
 }
 
 func newRankKeeper(store rankStore, api api, problems *problemLog, members *memberKeeper) *rankKeeper {
-	return &rankKeeper{store: store, api: api, problems: problems, members: members, due: make(chan struct{}, 1), tasks: make(map[string]*rankTasks)}
+	return &rankKeeper{store: store, api: api, problems: problems, members: members, icons: newRankIcons(api), due: make(chan struct{}, 1), tasks: make(map[string]*rankTasks)}
 }
 
 // Settle gives every member the rank of their points, without asking Discord.
