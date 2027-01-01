@@ -204,11 +204,11 @@ func (b *devBot) build(t *testing.T) {
 		api:                api,
 		problems:           problems,
 		members:            members,
-		proofReminder:      &proofReminder{store: b.store, problems: problems},
 		ranks:              newRankKeeper(b.store, api, problems, members),
 		notifier:           NewSessionNotifier(api),
 		initInProgress:     make(map[string]bool),
 	}
+	b.proofReminder = &proofReminder{bot: b.Bot, store: b.store, problems: problems}
 	b.devPlayers = devplayers.NewService(b.accountService, b.store)
 	b.setupCommands()
 	b.stop = func() {}

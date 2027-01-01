@@ -98,7 +98,6 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		api:                api,
 		problems:           problems,
 		members:            members,
-		proofReminder:      &proofReminder{store: store, problems: problems},
 		ranks:              newRankKeeper(store, api, problems, members),
 		eventService:       eventService,
 		voteService:        voteService,
@@ -115,6 +114,8 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		initInProgress:     make(map[string]bool),
 		legacyStore:        store,
 	}
+
+	bot.proofReminder = &proofReminder{bot: bot, store: store, problems: problems}
 
 	if devMode {
 		bot.devPlayers = devplayers.NewService(accountService, store)
