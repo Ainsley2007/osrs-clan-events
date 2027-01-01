@@ -55,12 +55,13 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - **Rank roles** — the bot makes ten Discord roles, and everybody in the server has exactly one of them. Bots get none, and people who still have to accept the rules of the server get theirs after that. A new rank shows within about a minute, after `/addpoints` or an approved PB or split within a few seconds. The bot looks at everybody at every start and then about every 10 minutes, so someone new gets a role, and a rank role that was changed by hand is put right. It never touches a role that it did not make itself. The roles have the colors of the list. The member list shows the members of each rank role separately, in the order that the roles have in the server settings; the bot turns that on again if it is off. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
 - **Rank-up posts** — the log channel hears about every change of rank, just as fast, with the account names to give the rank in the game. Members who go up at the same moment are in one message, the highest rank first. One member alone, and a lower rank, get a card with the picture of the rank. An admin clicks **Updated in game** when that is done.
 - Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
+- **Icons in the messages** — the message about several new ranks and `/rank` show the icon of a rank in front of its name. These icons are emojis of the bot itself, not of the server. The bot makes the missing ones at its start, and they need no boosts. Until they are there, the messages come without them. The bot never deletes one, because older messages use it.
 
 **Another name, number of points, picture or color for a rank:**
 
 1. Put a square PNG of at least 64x64 pixels and at most 256 KB in `internal/ranks/pictures`.
 2. Change the name, the points, the picture or the color of its line in `internal/ranks/ranks.go`. Never change the order of the lines. Pick a light shade as the color, because names stand on a dark background.
-3. Open a pull request. Its checks name a picture that does not fit. After the merge the bot changes the existing role at its next start, so nobody loses a rank.
+3. Open a pull request. Its checks name a picture that does not fit. After the merge the bot changes the existing role at its next start, so nobody loses a rank. New messages get the new icon, older ones keep the old one.
 
 ### Personal bests (PB)
 
@@ -110,7 +111,7 @@ The channel for admin messages is the one that admins choose with `/setup-loggin
 
 **Threads:** at its start and after a week change the bot denies @everyone Create Public Threads, Create Private Threads and Send Messages in Threads in these channels. A right that an admin allowed or denied there stays, and so do all other rights. Discord refuses this if the bot does not have those rights itself; then there is only a line in the program log, and an admin can deny them by hand. The bot leaves the channel for admin messages alone, also if it is one of the four.
 
-**The channel for the vote:** the bot hides it by denying @everyone View Channel there, and opens it by giving that right the value that it has in its other channels. All other rights stay as they are. For this it needs Manage Roles. If Discord refuses it, the log channel says so once, the bot keeps trying, and members can see the channel all the time.
+**The channel for the vote:** the bot hides it by denying @everyone View Channel there, and opens it by giving that right the value that it has in its other channels. All other rights stay as they are. For this it needs Manage Roles. If Discord refuses it, the log channel says so once, the bot keeps trying, and members can see the channel all the time. Messages from a time when it was the channel for admin messages stay in it, so members can read them when it opens on Friday.
 
 A channel or message that was deleted by hand is made again. If Discord gives another error, the bot leaves it and tries again later.
 

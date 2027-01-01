@@ -45,7 +45,7 @@ func TestEventDisplayName(t *testing.T) {
 }
 
 func TestAccountList(t *testing.T) {
-	if got, want := accountList([]string{"Zed", "Abe", "Zed"}), "`Abe`, `Zed`"; got != want {
+	if got, want := accountList([]string{"Zed", "Abe", "Zed", "test:Jaap 2"}), "`Abe`, `Zed`, `Jaap 2`"; got != want {
 		t.Errorf("accountList() = %q, want %q", got, want)
 	}
 	var many []string

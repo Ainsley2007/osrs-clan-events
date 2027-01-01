@@ -171,6 +171,7 @@ func (b *Bot) Stop() error {
 	b.wg.Wait()
 	b.pbBoard.stop()
 	b.leaderboardService.stop()
+	b.ranks.icons.stop()
 	return err
 }
 
@@ -179,6 +180,7 @@ func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	b.wg.Go(func() { b.runLegacyDonationCleanup(event) })
 	b.wg.Go(func() { b.cleanupRemovedGuilds(event) })
 	b.wg.Go(b.initializeAllGuilds)
+	b.ranks.icons.start()
 }
 
 func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {

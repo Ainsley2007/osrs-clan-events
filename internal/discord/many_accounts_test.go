@@ -49,11 +49,11 @@ var troubles = []trouble{
 	}, "", manyAccounts - 1},
 	{"one fails", func(b *devBot) {
 		b.hiscores.errs = map[string]error{"Player 7": &osrs.APIError{StatusCode: 503}}
-	}, "the hiscores gave no usable answer for Player 7 (hiscores HTTP 503)", 0},
+	}, "the hiscores gave no usable answer for `Player 7` (hiscores HTTP 503)", 0},
 	{"one gives no answer", func(b *devBot) {
 		b.hiscores.errs = map[string]error{"Player 7": fmt.Errorf("execute request: %w",
 			&url.Error{Op: "Get", URL: "https://hiscores.example/?player=Player+7", Err: context.DeadlineExceeded})}
-	}, "the hiscores gave no usable answer for Player 7 (no answer)", 0},
+	}, "the hiscores gave no usable answer for `Player 7` (no answer)", 0},
 	{"half not found", func(b *devBot) {
 		b.hiscores.errs = map[string]error{}
 		for i := range manyAccounts / 2 {
@@ -65,7 +65,7 @@ var troubles = []trouble{
 		for _, rsn := range []string{"Player 3", "Player 21", "Zezima"} {
 			b.hiscores.errs[rsn] = &osrs.PlayerNotFoundError{RSN: rsn}
 		}
-	}, "the hiscores gave no usable answer for Player 7 (hiscores HTTP 503)", 0},
+	}, "the hiscores gave no usable answer for `Player 7` (hiscores HTTP 503)", 0},
 	{"slow hiscores", func(b *devBot) { b.hiscores.delay = 9 * time.Second }, "it took too long to get every account from the hiscores", 0},
 	{"no turn before the time limit", func(b *devBot) {
 		for range 285 {

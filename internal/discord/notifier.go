@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 	"osrs-events/internal/scheduler"
 
 	"github.com/bwmarrin/discordgo"
@@ -85,11 +86,11 @@ func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent,
 	}
 }
 
-// accountList writes "`A`, `B`" in order, every account once.
+// accountList writes "`A`, `B`" in order, every account once, as people read them.
 func accountList(rsns []string) string {
 	var names []string
 	for _, rsn := range slices.Compact(slices.Sorted(slices.Values(rsns))) {
-		names = append(names, "`"+rsn+"`")
+		names = append(names, "`"+devplayers.AccountName(rsn)+"`")
 	}
 	return rsnPreview(names)
 }

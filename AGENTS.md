@@ -90,6 +90,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Private message about a missing account and its button | `internal/discord/missing_account.go` |
 | Rank of a member | `internal/database/sqlite_ranks.go` (never drops, except by a correction), `internal/scheduler/ranks.go` (when) |
 | Rank roles, rank-up posts | `internal/discord/rank_keeper.go`, `rank_roles.go`, `rank_posts.go` (members who go up together share a post and its key); `rank_api.go` keeps their rate limits apart |
+| Rank icons in the messages (emojis of the bot itself) | `internal/discord/rank_icons.go` (made in the background at a start; without them every message still comes) |
 | `/rank` | `internal/discord/cmd_rank.go` |
 | Metric pick | `internal/competition/event.go` |
 | Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |

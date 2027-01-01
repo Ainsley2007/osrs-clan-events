@@ -49,7 +49,7 @@ func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		respondError(s, i.Interaction, err)
 		return
 	}
-	err = withoutRefusedPicture(rankCard(standing, append(lines, quarter)), ranks.Get(standing.Rank), func(card *discordgo.MessageEmbed, files func() []*discordgo.File) error {
+	err = withoutRefusedPicture(rankCard(standing, b.ranks.icons, append(lines, quarter)), ranks.Get(standing.Rank), func(card *discordgo.MessageEmbed, files func() []*discordgo.File) error {
 		return s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionResponseChannelMessageWithSource,
 			Data: &discordgo.InteractionResponseData{
@@ -97,13 +97,13 @@ func weekLine(week competition.MemberWeek) string {
 
 // rankCard shows a member where they stand, with lines about the week and the
 // quarter.
-func rankCard(standing competition.MemberStanding, lines []string) *discordgo.MessageEmbed {
+func rankCard(standing competition.MemberStanding, icons *rankIcons, lines []string) *discordgo.MessageEmbed {
 	rank := ranks.Get(standing.Rank)
 	progress := "You have the highest rank"
 	if standing.Rank < len(ranks.All) {
 		next := ranks.Get(standing.Rank + 1)
-		progress = fmt.Sprintf("%s\n%s to go to **%s**",
-			progressBar(standing.Points-rank.Points, next.Points-rank.Points), formatNumber(int64(next.Points-standing.Points)), next.Name)
+		progress = fmt.Sprintf("%s\n%s to go to %s**%s**",
+			progressBar(standing.Points-rank.Points, next.Points-rank.Points), formatNumber(int64(next.Points-standing.Points)), icons.before(standing.Rank+1), next.Name)
 	}
 	return &discordgo.MessageEmbed{
 		Title:       "Your rank: " + rank.Name,

@@ -194,7 +194,7 @@ func failedAccounts(failures []FailedAccountUpdate) string {
 		if errors.As(f.Error, &netErr) {
 			reason = "no answer"
 		}
-		names = append(names, fmt.Sprintf("%s (%s)", f.RSN, reason))
+		names = append(names, fmt.Sprintf("`%s` (%s)", f.RSN, reason))
 	}
 	slices.Sort(names)
 	if more := len(names) - maxNames; more > 0 {

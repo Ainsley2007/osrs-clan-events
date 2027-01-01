@@ -31,7 +31,7 @@ func TestFailedWeekChangeIsReported(t *testing.T) {
 		events    *mockCompletionEvents
 		want      string
 	}{
-		{"hiscores down", failed("Bob", &osrs.APIError{StatusCode: 502, Message: "Bad Gateway"}), &mockCompletionEvents{}, "week-change: ⚠️ The new week could not start: the hiscores gave no usable answer for Bob"},
+		{"hiscores down", failed("Bob", &osrs.APIError{StatusCode: 502, Message: "Bad Gateway"}), &mockCompletionEvents{}, "week-change: ⚠️ The new week could not start: the hiscores gave no usable answer for `Bob`"},
 		{"nobody found", failed("Bob", &osrs.PlayerNotFoundError{RSN: "Bob"}), &mockCompletionEvents{}, "week-change: ⚠️ The new week could not start: too few accounts were found on the hiscores"},
 		{"update failed", &mockCompletionSnapshots{updateErr: errors.New("disk full")}, &mockCompletionEvents{}, "week-change: ⚠️ The new week could not start: disk full"},
 		{"no config", snapshotsWithNoFailures(), &mockCompletionEvents{prepareRolloverFn: func(context.Context, string, database.EventType, time.Time) (*competition.PreparedRolloverEvent, error) {

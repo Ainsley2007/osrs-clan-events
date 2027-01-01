@@ -142,11 +142,12 @@ func (b *devBot) start(t *testing.T) {
 func (b *devBot) run(t *testing.T) {
 	sched := b.Scheduler(b.store)
 	sched.Start(t.Context())
-	pbBoard, board := b.pbBoard, b.leaderboardService
+	pbBoard, board, icons := b.pbBoard, b.leaderboardService, b.ranks.icons
 	b.stop = func() {
 		sched.Stop()
 		pbBoard.stop()
 		board.stop()
+		icons.stop()
 	}
 }
 

@@ -70,7 +70,7 @@ func TestTheFirstWeekStartsByItself(t *testing.T) {
 				}
 				want := " ⚠️ **The week did not start:** " + tt.why + ". The bot tries again every 10 minutes"
 				if len(notFound) > 0 {
-					want += "\n\n**Not found on the hiscores:** " + strings.Join(notFound, ", ")
+					want += "\n\n**Not found on the hiscores:** `" + strings.Join(notFound, "`, `") + "`"
 				}
 				if len(notFound) == manyAccounts/2 {
 					want += "\n\nIf a name is wrong, fix it with `/accounts`"
@@ -100,7 +100,7 @@ func TestAFailingStartIsTriedEveryTenMinutes(t *testing.T) {
 		if n := len(b.hiscores.calls); n < 16 || n > 19 {
 			t.Errorf("%d tries in 3 hours, want about 18", n)
 		}
-		const want = " ⚠️ **The week did not start:** the hiscores gave no usable answer for Zezima (hiscores HTTP 503). The bot tries again every 10 minutes"
+		const want = " ⚠️ **The week did not start:** the hiscores gave no usable answer for `Zezima` (hiscores HTTP 503). The bot tries again every 10 minutes"
 		if log := b.discord.takeAdminLog(); len(log) != 1 || log[0] != want {
 			t.Errorf("admin log = %q, want only %q", log, want)
 		}

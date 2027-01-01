@@ -3,7 +3,6 @@ package discord
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -242,7 +241,7 @@ func (k *rankKeeper) setIcons(ctx context.Context, guild *discordgo.Guild, saved
 			return err
 		}
 		err = patiently(ctx, func() error {
-			return k.api.editRole(ctx, guild.ID, role.RoleID, discordgo.RoleParams{Icon: ptr("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))})
+			return k.api.editRole(ctx, guild.ID, role.RoleID, discordgo.RoleParams{Icon: ptr(pngURI(png))})
 		})
 		if err != nil {
 			err = fmt.Errorf("set the icon of the role %s: %w", ranks.Get(number).Name, err)

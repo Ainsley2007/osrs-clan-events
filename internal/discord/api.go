@@ -86,21 +86,25 @@ func (e *tooSoonError) Error() string {
 func patiently(ctx context.Context, request func() error) error {
 	for {
 		err := request()
-		var tooSoon *tooSoonError
-		var limitErr *discordgo.RateLimitError
-		var wait time.Duration
-		switch {
-		case errors.As(err, &tooSoon):
-			wait = tooSoon.wait
-		case errors.As(err, &limitErr):
-			wait = limitErr.RetryAfter
-		default:
-			return err
-		}
-		if sleep(ctx, max(wait, time.Second)) != nil {
+		wait, limited := rateLimit(err)
+		if !limited || sleep(ctx, max(wait, time.Second)) != nil {
 			return err
 		}
 	}
+}
+
+// rateLimit reports whether a request failed because of a rate limit, and how
+// long that lasts.
+func rateLimit(err error) (wait time.Duration, limited bool) {
+	var tooSoon *tooSoonError
+	var limitErr *discordgo.RateLimitError
+	switch {
+	case errors.As(err, &tooSoon):
+		return tooSoon.wait, true
+	case errors.As(err, &limitErr):
+		return limitErr.RetryAfter, true
+	}
+	return 0, false
 }
 
 // isGoneErr reports whether Discord says the message or the channel does not exist.
