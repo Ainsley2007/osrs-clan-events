@@ -330,8 +330,8 @@ func TestAddPointsWithoutAnotherRankAsksDiscordNothing(t *testing.T) {
 		b.addPoints("user", -100)
 		letSchedulerRun()
 		b.wantRankPosts(t)
-		if requests != 4 { // each command looks up the admin, with the server, and the member
-			t.Errorf("%d requests, want none for the ranks", requests-4)
+		if requests != 2 { // each command looks up the member
+			t.Errorf("%d requests, want none for the ranks", requests-2)
 		}
 	})
 }
