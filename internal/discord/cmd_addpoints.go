@@ -56,7 +56,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	if err := respondDeferred(s, i.Interaction); err != nil {
-		log.Printf("Failed to defer addpoints interaction: %v", err)
+		log.Printf("Failed to defer addpoints interaction: %v", withoutLink(withoutLink(err)))
 		return
 	}
 	ctx, cancel := cmdContext()

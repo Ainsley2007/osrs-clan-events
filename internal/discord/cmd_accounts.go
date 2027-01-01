@@ -296,7 +296,7 @@ func (b *Bot) mayChangeAccounts(s *discordgo.Session, i *discordgo.InteractionCr
 
 func openWindow(s *discordgo.Session, i *discordgo.InteractionCreate, window *discordgo.InteractionResponse) {
 	if err := s.InteractionRespond(i.Interaction, window); err != nil {
-		log.Printf("Failed to open the window (%s): %v", interactionLabel(i.Interaction), err)
+		log.Printf("Failed to open the window (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 	}
 }
 
@@ -335,7 +335,7 @@ func (b *Bot) answerWithCard(s *discordgo.Session, i *discordgo.InteractionCreat
 		}
 	}
 	if err := s.InteractionRespond(i.Interaction, first); err != nil {
-		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), err)
+		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 		return
 	}
 	b.wg.Go(func() {
@@ -352,7 +352,7 @@ func (b *Bot) answerWithCard(s *discordgo.Session, i *discordgo.InteractionCreat
 			content, cards, buttons = errorText("", err), []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{}
 		}
 		if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &content, Embeds: &cards, Components: &buttons}); err != nil {
-			log.Printf("Failed to show the accounts (%s): %v", interactionLabel(i.Interaction), err)
+			log.Printf("Failed to show the accounts (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 		}
 	})
 }

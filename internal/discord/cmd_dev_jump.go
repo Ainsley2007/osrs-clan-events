@@ -49,7 +49,7 @@ func (b *Bot) handleDevJump(s *discordgo.Session, i *discordgo.InteractionCreate
 		day = time.Friday
 	}
 	if err := respondDeferred(s, i.Interaction); err != nil {
-		log.Printf("Failed to defer dev-jump interaction: %v", err)
+		log.Printf("Failed to defer dev-jump interaction: %v", withoutLink(withoutLink(err)))
 		return
 	}
 

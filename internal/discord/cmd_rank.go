@@ -60,7 +60,7 @@ func (b *Bot) showRank(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		})
 	})
 	if err != nil {
-		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), err)
+		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 	}
 }
 

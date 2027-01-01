@@ -1,8 +1,10 @@
 package discord
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"net/url"
 
 	"osrs-events/internal/usererr"
 
@@ -51,6 +53,16 @@ func errorText(what string, err error) string {
 	return "❌ " + text
 }
 
+// withoutLink returns the cause of an error from answering an interaction. The
+// web address in it has the token that answers it.
+func withoutLink(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
+}
+
 // respondError logs err and tells the user about it in an ephemeral reply.
 func respondError(s *discordgo.Session, i *discordgo.Interaction, err error) {
 	log.Printf("Command failed (%s): %v", interactionLabel(i), err)
@@ -65,7 +77,7 @@ func respondEphemeral(s *discordgo.Session, i *discordgo.Interaction, message st
 			Flags:   discordgo.MessageFlagsEphemeral,
 		},
 	}); err != nil {
-		log.Printf("Failed to respond to interaction: %v", err)
+		log.Printf("Failed to respond to interaction: %v", withoutLink(withoutLink(err)))
 	}
 }
 
@@ -89,12 +101,12 @@ func editDeferredError(s *discordgo.Session, i *discordgo.Interaction, what stri
 
 func editDeferredCard(s *discordgo.Session, i *discordgo.Interaction, card *discordgo.MessageEmbed) {
 	if _, err := s.InteractionResponseEdit(i, &discordgo.WebhookEdit{Embeds: &[]*discordgo.MessageEmbed{card}}); err != nil {
-		log.Printf("Failed to edit deferred response (%s): %v", interactionLabel(i), err)
+		log.Printf("Failed to edit deferred response (%s): %v", interactionLabel(i), withoutLink(err))
 	}
 }
 
 func editDeferredContent(s *discordgo.Session, i *discordgo.Interaction, content string) {
 	if _, err := s.InteractionResponseEdit(i, &discordgo.WebhookEdit{Content: &content}); err != nil {
-		log.Printf("Failed to edit deferred response (%s): %v", interactionLabel(i), err)
+		log.Printf("Failed to edit deferred response (%s): %v", interactionLabel(i), withoutLink(err))
 	}
 }

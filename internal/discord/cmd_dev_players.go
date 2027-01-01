@@ -44,7 +44,7 @@ func (b *Bot) handleDevPlayers(s *discordgo.Session, i *discordgo.InteractionCre
 		done, logged = "✅ Removed %d test players, with everything stored about them.", "🧪 <@%s> removed the test players."
 	}
 	if err := respondDeferred(s, i.Interaction); err != nil {
-		log.Printf("Failed to defer dev-players interaction: %v", err)
+		log.Printf("Failed to defer dev-players interaction: %v", withoutLink(withoutLink(err)))
 		return
 	}
 
