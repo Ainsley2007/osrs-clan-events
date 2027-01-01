@@ -40,7 +40,7 @@ func (s *Scheduler) updateAll(ctx context.Context) {
 // only overwrites current_value, so it is safe to abort at any point and is
 // cancelled immediately on shutdown.
 func (s *Scheduler) updateActiveSnapshots(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, competition.FetchTimeout)
 	defer cancel()
 
 	events, err := s.store.AllActiveEvents(ctx)

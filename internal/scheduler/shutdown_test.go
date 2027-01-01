@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"osrs-events/internal/competition"
@@ -149,4 +150,65 @@ func TestShutdownDuringRolloverFinishesGuildAndStartsNoOther(t *testing.T) {
 		t.Errorf("commits=%d deactivations=%d, want 2 and 2 (one whole guild, then stop)",
 			es.commitCount, store.deactivateCount)
 	}
+}
+
+// slowSnapshots needs almost 20 minutes for a round through all accounts.
+type slowSnapshots struct {
+	*mockCompletionSnapshots
+	rounds *int // that were not cut short
+}
+
+func (s slowSnapshots) UpdateSnapshotsForEventsWithResult(ctx context.Context, events []*database.Event) (*competition.UpdateSnapshotsForEventsResult, error) {
+	select {
+	case <-time.After(19*time.Minute + 59*time.Second):
+		*s.rounds++
+		return s.mockCompletionSnapshots.UpdateSnapshotsForEventsWithResult(ctx, events)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestSavingHasItsOwnTimeAfterASlowFetch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		es := &mockCompletionEvents{
+			commitFn: func(ctx context.Context, _ *competition.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
+				time.Sleep(20 * time.Second)
+				return ctx.Err()
+			},
+		}
+		ended := time.Now().Add(-time.Hour)
+		store := &mockCompletionStore{}
+		snapshots := snapshotsWithNoFailures()
+		s := completionSchedulerWithEvents(store, snapshots, es)
+		s.snapshots = slowSnapshots{snapshots, new(int)}
+		s.processEventCompletionsForEvents(t.Context(), []*database.Event{
+			{ID: 1, GuildID: "g1", Type: "botw", EndTime: ended},
+			{ID: 2, GuildID: "g2", Type: "botw", EndTime: ended},
+		})
+		if es.commitCount != 2 {
+			t.Errorf("%d weeks were saved, want 2", es.commitCount)
+		}
+		for _, guildID := range []string{"g1", "g2"} {
+			if change := s.changeOf(guildID); change.problem != "" || len(change.notStarted) != 0 {
+				t.Errorf("problem of %s = %q, %v, want none", guildID, change.problem, change.notStarted)
+			}
+		}
+	})
+}
+
+func TestHourlyUpdateWaitsForManyAccounts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rounds := 0
+		snapshots := snapshotsWithNoFailures()
+		s := completionSchedulerWithEvents(&mockCompletionStore{}, snapshots, &mockCompletionEvents{})
+		s.store = &activeEventsStore{
+			mockCompletionStore: &mockCompletionStore{},
+			active:              []*database.Event{{ID: 1, GuildID: "g1", Type: "botw"}},
+		}
+		s.snapshots = slowSnapshots{snapshots, &rounds}
+		s.updateActiveSnapshots(t.Context())
+		if rounds != 1 {
+			t.Errorf("%d complete rounds, want 1", rounds)
+		}
+	})
 }

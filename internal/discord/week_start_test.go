@@ -53,6 +53,9 @@ func TestTheFirstWeekStartsByItself(t *testing.T) {
 					}
 				}
 				slices.Sort(notFound)
+				if tt.slow {
+					time.Sleep(15 * time.Minute)
+				}
 				time.Sleep(7 * time.Minute)
 				synctest.Wait()
 				b.wantRunning(t, tt.found)

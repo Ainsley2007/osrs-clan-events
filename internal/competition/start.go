@@ -16,13 +16,13 @@ import (
 	"osrs-events/internal/usererr"
 )
 
-// WeekChangeTimeout limits how long the week change and StartWeek may
-// take to fetch the hiscores of every account.
-const WeekChangeTimeout = 5 * time.Minute
+// FetchTimeout limits how long a round through the hiscores of every account
+// may take, at about one account per second.
+const FetchTimeout = 20 * time.Minute
 
-// commitTimeout limits the database work after the fetch. It is not cut short
+// CommitTimeout limits the database work after the fetch. It is not cut short
 // by a shutdown, so it must stay well below the time a shutdown may take.
-const commitTimeout = 30 * time.Second
+const CommitTimeout = 30 * time.Second
 
 // StartedWeek is what StartWeek started.
 type StartedWeek struct {
@@ -60,7 +60,7 @@ func (e *StartRefusedError) Unwrap() error { return e.Err }
 // started. Cancelling ctx stops the fetch. It holds changing while it saves, so
 // that this does not run into a week change.
 func (s *EventService) StartWeek(ctx context.Context, guildID string, changing sync.Locker) (*StartedWeek, error) {
-	fetch, cancel := context.WithTimeout(ctx, WeekChangeTimeout)
+	fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
 	running, err := s.runningEvents(fetch, guildID)
 	if err != nil {
@@ -93,7 +93,7 @@ func (s *EventService) StartWeek(ctx context.Context, guildID string, changing s
 
 	changing.Lock()
 	defer changing.Unlock()
-	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
+	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), CommitTimeout)
 	defer cancel()
 	running, err = s.runningEvents(commit, guildID)
 	if err != nil {
