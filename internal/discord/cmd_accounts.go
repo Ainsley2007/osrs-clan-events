@@ -196,13 +196,17 @@ func (b *Bot) renameAccount(ctx context.Context, i *discordgo.InteractionCreate,
 		return accountsMessage{}, err
 	}
 	if result.Problem == 0 {
-		b.accountsChanged(i, owner, renamedLine(from, result.Name), colorRenamed)
+		b.accountsChanged(i, owner, renamedLine(from, result), colorRenamed)
 	}
 	return b.accountsCardWith(newsAboutRenamed(from, result, owner.self))(ctx, owner)
 }
 
-func renamedLine(from, to string) string {
-	return fmt.Sprintf("✏️ %s is now %s", codeName(from), codeName(to))
+func renamedLine(from string, result competition.NameResult) string {
+	line := fmt.Sprintf("✏️ %s is now %s", codeName(from), codeName(result.Name))
+	if result.OtherAccount {
+		line += "\nThis is another account, so its week starts at 0"
+	}
+	return line
 }
 
 // rename gives the account that a custom ID is about another name.

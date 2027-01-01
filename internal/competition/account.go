@@ -40,6 +40,7 @@ const (
 	NameNotFound NameProblem = iota + 1 // not on the hiscores, or not a name at all
 	NameTaken                           // an account of somebody else
 	NameOwn                             // an account of the member already
+	NameNotChecked                      // only for a rename: the hiscores did not answer about the old name
 )
 
 // NameResult is what happened to a name that a member sent in.
@@ -49,6 +50,9 @@ type NameResult struct {
 	OwnerID   string            // with NameTaken
 	Account   *database.Account // without a problem; nil if nothing changed
 	Unchecked bool              // the hiscores did not answer
+	// OtherAccount means that the old name is still on the hiscores, so that this
+	// is not a new name of the same account.
+	OtherAccount bool
 }
 
 // ErrAccountGone means that an account is removed or renamed in the meantime.
@@ -188,7 +192,9 @@ func (s *AccountService) add(ctx, looking context.Context, guildID, discordUserI
 }
 
 // RenameAccount gives an account of a member another name and keeps what it did
-// this week. If the new name has a problem, nothing changes.
+// this week. If the old name is still on the hiscores it is another account, which
+// starts at zero. If the new name has a problem, or the hiscores do not answer
+// about the old one, nothing changes.
 func (s *AccountService) RenameAccount(ctx context.Context, guildID, discordUserID string, accountID int64, from, to string) (NameResult, error) {
 	looking, cancel := context.WithTimeout(ctx, lookupTime)
 	defer cancel()
@@ -212,6 +218,14 @@ func (s *AccountService) RenameAccount(ctx context.Context, guildID, discordUser
 	claim, result, err := s.check(ctx, looking, guildID, discordUserID, to)
 	if err != nil || result.Problem != 0 {
 		return result, err
+	}
+	if database.AccountKey(from) != database.AccountKey(to) {
+		exists, err := s.isOnHiscores(looking, from)
+		if err != nil {
+			log.Printf("The hiscores did not answer about %s, so it is not renamed: %v", from, err)
+			return NameResult{Name: to, Problem: NameNotChecked}, nil
+		}
+		claim.StartAgain, result.OtherAccount = exists, exists
 	}
 	claimed, err := s.store.RenameAccount(ctx, accountID, from, claim, clock.Now())
 	if err != nil {
@@ -267,6 +281,17 @@ func (s *AccountService) check(ctx, looking context.Context, guildID, discordUse
 	}
 	claim.StartValues = s.snapshots.startValues(events, stats)
 	return claim, result, nil
+}
+
+func (s *AccountService) isOnHiscores(looking context.Context, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(looking, oneLookupTime)
+	defer cancel()
+	_, err := s.snapshots.hiscores.PlayerStats(ctx, name)
+	var notFound *osrs.PlayerNotFoundError
+	if errors.As(err, &notFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // runningEvents returns the boss and the skill of this week, if they have started.

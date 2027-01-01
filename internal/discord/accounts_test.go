@@ -412,13 +412,17 @@ func TestRenamingAnAccount(t *testing.T) {
 		}
 		rename("Ada Alt", "ADA ALT")
 		b.wantShown(t, "Your accounts\n✅ `Acc 11`\n✅ `ADA ALT` · was `Ada Alt`"+threeButtons)
+		b.hiscoresSay(map[string]error{"ADA ALT": errNotFound})
 		rename("ADA ALT", " Ada  Iron ")
 		b.wantShown(t, "Your accounts\n✅ `Acc 11`\n✅ `Ada Iron` · was `ADA ALT`"+threeButtons)
+		b.hiscoresSay(map[string]error{"Ada Iron": errNotFound, "Slow": errNoAnswer})
 		rename("Ada Iron", "Slow")
 		b.wantShown(t, "Your accounts\n✅ `Acc 11`\n⏳ `Slow` · was `Ada Iron`. The hiscores do not answer now, so the bot checks it later"+threeButtons)
 		if got := b.week(t, "Slow"); got != "10 to 50" {
 			t.Errorf("this week = %s, want what it did under its old name", got)
 		}
+		rename("Slow", "Ada Main")
+		b.wantShown(t, "Your accounts\n✅ `Acc 11`\n✅ `Slow`\n❌ The hiscores do not answer now, so `Ada Main` is not saved. Try again later"+threeButtons)
 	})
 }
 
@@ -601,6 +605,7 @@ func TestAdminsSeeChangedAccounts(t *testing.T) {
 		b.wantAccountCards(t)
 		b.clickOn(t, nora, "Rename")
 		b.pick(t, nora, b.lastShown(t), "Ada Alt")
+		b.hiscoresSay(map[string]error{"Ada Alt": errNotFound})
 		b.send(t, nora, "Ada Iron")
 		b.wantAccountCards(t, top+"✏️ `Ada Alt` is now `Ada Iron`\n80848e")
 		b.clickOn(t, nora, "Remove")
@@ -615,7 +620,7 @@ func TestAdminsSeeChangedAccounts(t *testing.T) {
 		b.clickOn(t, "owner", "Rename")
 		b.pick(t, "owner", b.lastShown(t), "C")
 		b.send(t, "owner", "D")
-		b.wantAccountCards(t, top+"✏️ `C` is now `D`\n80848e\nDone by Cleo_")
+		b.wantAccountCards(t, top+"✏️ `C` is now `D`\nThis is another account, so its week starts at 0\n80848e\nDone by Cleo_")
 		b.clickOn(t, "owner", "Remove")
 		b.pick(t, "owner", b.lastShown(t), "D")
 		b.clickOn(t, "owner", "Remove")

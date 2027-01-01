@@ -102,7 +102,7 @@ func (b *Bot) newNameResult(ctx context.Context, i *discordgo.InteractionCreate,
 		card.Description += "\n" + refusedName(result, true)
 		return card, buttons
 	}
-	b.renamedPrivately(ctx, i, click.guildID, renamedLine(from, result.Name))
+	b.renamedPrivately(ctx, i, click.guildID, renamedLine(from, result))
 	text := "Its kills and XP count again."
 	if result.Unchecked {
 		text = checkedLater + "."

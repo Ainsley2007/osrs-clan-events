@@ -150,6 +150,8 @@ func refusedName(result competition.NameResult, self bool) string {
 		return name + " is one of your accounts already"
 	case result.Problem == competition.NameOwn:
 		return name + " is one of these accounts already"
+	case result.Problem == competition.NameNotChecked:
+		return "❌ The hiscores do not answer now, so " + codeName(result.Name) + " is not saved. Try again later"
 	}
 	return name + " is not on the hiscores. Is the name right?"
 }

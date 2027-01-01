@@ -86,7 +86,7 @@ func TestChangeTheNameInThePrivateMessage(t *testing.T) {
 			"no name": "❌ `no name` is not on the hiscores. Is the name right?",
 			"acc-12":  "❌ `acc-12` belongs to <@12>",
 		} {
-			b.hiscoresSay(map[string]error{"no name": errNotFound})
+			b.hiscoresSay(map[string]error{"Acc 11": errNotFound, "no name": errNotFound})
 			b.sendPrivately(t, ada, name)
 			b.wantShown(t, "Acc 11 is not on the hiscores\n"+missingText+"\n"+line+"\n[Change the name]")
 			b.pressPrivately(t, ada, b.lastShown(t).buttonIn(t, "Change the name"))
@@ -110,7 +110,11 @@ func TestChangeTheNameInThePrivateMessage(t *testing.T) {
 		// The new name goes missing too: a new message, and the hiscores do not answer.
 		message = b.goMissing(t, "Ada_Iron")
 		b.pressPrivately(t, ada, message.buttonIn(t, "Change the name"))
-		b.hiscoresSay(map[string]error{"Ada Main": errNoAnswer})
+		b.hiscoresSay(map[string]error{"Ada_Iron": errNoAnswer})
+		b.sendPrivately(t, ada, "Ada Main")
+		b.wantShown(t, "Ada_Iron is not on the hiscores\n"+missingText+"\n❌ The hiscores do not answer now, so `Ada Main` is not saved. Try again later\n[Change the name]")
+		b.pressPrivately(t, ada, message.buttonIn(t, "Change the name"))
+		b.hiscoresSay(map[string]error{"Ada_Iron": errNotFound, "Ada Main": errNoAnswer})
 		b.setIntercept(func(r *http.Request) (*http.Response, error) { // no answer about the member
 			if strings.HasSuffix(r.URL.Path, "/members/"+ada) {
 				return nil, errors.New("connection reset")
