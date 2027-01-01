@@ -87,7 +87,7 @@ func TestConfigErrorMessages(t *testing.T) {
 	}
 }
 
-func TestExtractProjectIDFromFile(t *testing.T) {
+func TestReadServiceAccount(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {
 		t.Helper()
@@ -98,9 +98,9 @@ func TestExtractProjectIDFromFile(t *testing.T) {
 		return path
 	}
 
-	got, err := extractProjectIDFromFile(write("ok.json", `{"project_id":"clan-bot"}`))
-	if err != nil || got != "clan-bot" {
-		t.Errorf("extractProjectIDFromFile(valid) = %q, %v, want clan-bot", got, err)
+	got, err := readServiceAccount(write("ok.json", `{"project_id":"clan-bot"}`))
+	if err != nil || got.ProjectID != "clan-bot" {
+		t.Errorf("readServiceAccount(valid) = %+v, %v, want clan-bot", got, err)
 	}
 
 	for name, path := range map[string]string{
@@ -109,8 +109,8 @@ func TestExtractProjectIDFromFile(t *testing.T) {
 		"bad JSON":      write("bad.json", "{"),
 		"no project_id": write("none.json", `{"type":"service_account"}`),
 	} {
-		if _, err := extractProjectIDFromFile(path); err == nil {
-			t.Errorf("extractProjectIDFromFile(%s) error = nil, want an error", name)
+		if _, err := readServiceAccount(path); err == nil {
+			t.Errorf("readServiceAccount(%s) error = nil, want an error", name)
 		}
 	}
 
