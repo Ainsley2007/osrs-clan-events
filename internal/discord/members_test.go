@@ -16,12 +16,20 @@ import (
 	"osrs-events/internal/osrs"
 )
 
-func (b *devBot) exec(t *testing.T, query string, args ...any) {
+// openDB opens a second connection to the database of the bot. It waits while the
+// bot writes.
+func (b *devBot) openDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(b.clock), "dev.db"))
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(filepath.Dir(b.clock), "dev.db"))+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func (b *devBot) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	db := b.openDB(t)
 	defer db.Close()
 	if _, err := db.Exec(query, args...); err != nil {
 		t.Fatalf("%s: %v", query, err)
@@ -36,7 +44,7 @@ func (b *devBot) gain(t *testing.T, rsn string, gain int) {
 
 func TestWithoutAnAccountSomebodyTakesPart(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		if got := b.addPoints(nora, 10_000); got != "✅ <@19> got 10,000 points" {
 			t.Errorf("answer to /addpoints = %q", got)
 		}
@@ -48,7 +56,7 @@ func TestWithoutAnAccountSomebodyTakesPart(t *testing.T) {
 		b.approve(t, b.sendSplit(t, nora, "45m", ""), "✅ Drop split · 45M\nNora · +1,000 points", "<@19>: +1,000 points")
 		b.wantTotals(t, map[string]int{nora: 17_000, ada: 3000})
 
-		const text = "**17,000 points**\n▰▱▱▱▱▱▱▱▱▱\n20,500 to go to **Ruby**\n\n🏆 Quarter 4: 1st place, 17,000 points"
+		const text = "**17,000 points**\n▰▱▱▱▱▱▱▱▱▱\n20,500 to go to **Ruby**\n\n🎯 Boss and skill: no account yet, add one with `/accounts`\n🏆 Quarter 4: 1st place, 17,000 points"
 		if title, got, _ := b.rank(t, nora); title != "Your rank: Emerald" || got != text {
 			t.Errorf("/rank = %q\n%s", title, got)
 		}
@@ -58,14 +66,14 @@ func TestWithoutAnAccountSomebodyTakesPart(t *testing.T) {
 		}
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
-		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 **<@19>** · 17,000 points")
+		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 <@19> · 17,000")
 	})
 }
 
 // Ada leaves in the middle of a week with an account that is not on the hiscores.
 func TestLeavingAndComingBack(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.pay(t, ada, 13_000)
 		b.pay(t, bram, 1_000)
 		b.gain(t, "Acc 11", 40)
@@ -79,7 +87,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 			}
 			return strings.Join(all, "\n")
 		}
-		wantContains(t, "boards", boards(), "🥇 **<@11>** · 40 kills", "🥇 **<@11>** · 40 XP", "🥇 **<@11>** · 13,000 points")
+		wantContains(t, "boards", boards(), "🥇 <@11> · 40 kills", "🥇 <@11> · 40 XP", "🥇 <@11> · 13,000")
 		posts := len(b.discord.rankPosts(t))
 		b.discord.takeAdminLog()
 
@@ -88,7 +96,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 		b.hiscores.errs = map[string]error{"Acc 11": &osrs.PlayerNotFoundError{RSN: "Acc 11"}}
 		b.hiscores.mu.Unlock()
 		nextCheckOfEverybody()
-		if got := boards(); strings.Contains(got, "<@11>") || !strings.Contains(got, "🥇 **<@12>** · 30 kills") {
+		if got := boards(); strings.Contains(got, "<@11>") || !strings.Contains(got, "🥇 <@12> · 30 kills") {
 			t.Errorf("boards after Ada left:\n%s", got)
 		}
 		b.hiscores.mu.Lock()
@@ -108,7 +116,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 		b.hiscores.mu.Unlock()
 		b.discord.comeBack(ada)
 		nextCheckOfEverybody()
-		wantContains(t, "boards", boards(), "🥇 **<@11>** · 40 kills", "🥇 **<@11>** · 40 XP", "🥇 **<@11>** · 13,000 points")
+		wantContains(t, "boards", boards(), "🥇 <@11> · 40 kills", "🥇 <@11> · 40 XP", "🥇 <@11> · 13,000")
 		b.wantRoles(t, "11: Emerald")
 		b.wantTotals(t, map[string]int{ada: 13_000})
 		if got := len(b.discord.rankPosts(t)); got != posts {
@@ -120,7 +128,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 
 func TestWhoeverLeftGetsNothingAtTheEnd(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		for i := range 4 { // enough weeks for the bonus of the quarter
 			for user, points := range map[string]int{ada: 9_000, bram: 8_000} {
 				if err := b.store.SavePointPayout(t.Context(), &database.PointPayout{GuildID: "g1", DiscordUserID: user, Source: database.PointSourceBOTWMinimum,

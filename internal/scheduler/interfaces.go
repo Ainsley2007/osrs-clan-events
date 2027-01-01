@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"osrs-events/internal/competition"
@@ -30,6 +31,7 @@ type Store interface {
 type Events interface {
 	PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
 	CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
+	StartWeek(ctx context.Context, guildID string, changing sync.Locker) (*competition.StartedWeek, error)
 }
 
 // Snapshots is the part of competition.SnapshotService the scheduler uses.
@@ -49,7 +51,7 @@ type Points interface {
 
 // Votes is the part of competition.VoteService the scheduler uses.
 type Votes interface {
-	OpenPolls(ctx context.Context, now time.Time)
+	OpenPolls(ctx context.Context, now time.Time) (postedIn []string)
 	ClosePolls(ctx context.Context, now time.Time, wait time.Duration)
 	RemoveUsedPolls(ctx context.Context, now time.Time)
 }
@@ -60,6 +62,18 @@ type Publisher interface {
 	// Publish makes channels that are missing and updates the weekly post. An
 	// error means that it is worth trying again soon.
 	Publish(ctx context.Context, guildID string, startOrWeekChange bool) error
+	// IsIn reports whether the bot is in a guild, as far as Discord told it.
+	IsIn(guildID string) bool
+}
+
+// Problems tells the admins about problems and about weeks that start by
+// themselves; package discord implements it.
+type Problems interface {
+	competition.ProblemLog
+	// WeekStarted tells what started, and forgets that it did not before.
+	WeekStarted(ctx context.Context, guildID string, started *competition.StartedWeek)
+	// WeekNotStarted tells why nothing started, unless the admins know that.
+	WeekNotStarted(ctx context.Context, guildID string, err error)
 }
 
 // Ranks gives members their rank; package discord implements it.
@@ -70,8 +84,9 @@ type Ranks interface {
 	CheckAll(guildID string)
 	// Due receives when a rank changed that Publish must show right away.
 	Due() <-chan struct{}
-	// Publish shows the ranks on Discord. It can take minutes.
-	Publish(ctx context.Context)
+	// Publish shows the ranks on Discord. It can take minutes. It returns the
+	// guilds in which a next Publish still has new ranks to tell the admins.
+	Publish(ctx context.Context) (unfinished []string)
 }
 
 // ProofReminder reminds admins of proofs that wait for review; package discord

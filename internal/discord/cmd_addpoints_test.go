@@ -13,7 +13,7 @@ func TestAddPoints(t *testing.T) {
 		b.stop()
 		b.pointsStart = time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
 		b.start(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.discord.gone["stranger"] = true
 		add := func(admin, user string, amount float64) string {
 			return b.command(admin, "addpoints",
@@ -34,7 +34,7 @@ func TestAddPoints(t *testing.T) {
 		if total, err := b.store.TotalPoints(t.Context(), "g1", "user"); err != nil || total != 1200 {
 			t.Errorf("total = %d, %v, want 1200", total, err)
 		}
-		wantContains(t, "board", b.card(t, "🏆 Most points in Quarter 4").Description, "🥇 **<@user>** · 1,200 points")
+		wantContains(t, "board", b.card(t, "🏆 Most points in Quarter 4").Description, "🥇 <@user> · 1,200")
 		add("owner", "user", -5000) // more than the member has
 		if got := b.card(t, "🏆").Description; strings.Contains(got, "<@user>") || !strings.Contains(got, "Nobody has points yet") {
 			t.Errorf("board = %q, want nobody with a score below zero", got)
@@ -44,7 +44,7 @@ func TestAddPoints(t *testing.T) {
 
 func TestLinesOfCommandsInTheAdminLog(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.pay(t, ada, 40_000) // so that no command changes the rank, which gives a post of its own
 		b.startOfMinute(t)
 		b.addPoints(ada, 10_000)

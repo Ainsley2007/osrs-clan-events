@@ -31,7 +31,7 @@ internal/
   usererr/             Errors that are written for the reader; all others are only logged
   devplayers/          Test players for the dev bot, with a stand-in for the hiscores
   discord/             Slash commands, reactions, and everything posted to Discord
-  scheduler/           Hourly updates and weekly rollover
+  scheduler/           Hourly updates, weekly rollover and weeks that start by themselves
   config/ firebase/ logging/ osrs/ proofstorage/   Config, Remote Config, logs, hiscores API, R2
 docs/
   solutions/           Documented solutions — search here first
@@ -57,7 +57,7 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 - **PB categories:** seed in `sqlite_seed_pb.go` (`seedPBCategories`); no migration for new slugs (`ON CONFLICT DO UPDATE`). Then regenerate the schema guard file (see below).
 - **Production database:** the bot runs on a live SQLite database. `TestSchemaUnchanged` compares a fresh schema and seed data with `internal/database/testdata/schema.golden`. Never change tables, columns or stored values (e.g. `"botw"`, `"pending"`) in a refactor; a real schema change must be an additive migration that works on the existing database. Regenerate with `go test ./internal/database -run TestSchemaUnchanged -update-schema` only for intended changes.
 - **Time:** a rule asks `clock.Now()`, also for SQL (pass it as a parameter, no `datetime('now')`), so `/dev-jump` moves it. Convert a time that Discord reports with `clock.FromReal`. Only measuring a duration uses `time.Now()`; `TestOnlyTheClockAsksForTheRealTime` guards this.
-- **Metrics:** BOTW/SOTW pools = Firebase Remote Config; PB categories = SQLite seeds.
+- **Metrics:** BOTW/SOTW pools, with goals and pictures = Firebase Remote Config (README tells how to change them); PB categories = SQLite seeds.
 - **Branching:** Feature branch for non-trivial work. Do not commit unless asked.
 
 ## Compound Engineering
@@ -82,25 +82,28 @@ Use **[CONCEPTS.md](CONCEPTS.md)** for PB Category, Leaderboard Group, Proof Que
 | Private message after a ✅ or ❌ | `internal/discord/private_result.go` (texts, who gets it, sent in the background without holding up a stop) |
 | PB seeds | `internal/database/sqlite_seed_pb.go` |
 | Rollover | `internal/scheduler/completion.go` |
-| `/start` | `internal/competition/start.go` (fetch first, then save), `internal/discord/cmd_start.go` |
+| A week that starts by itself | `internal/scheduler/start.go` (when, tries again), `internal/competition/start.go` (fetch first, then save), `internal/discord/week_start.go` (messages to the admins) |
 | Points table, payouts, quarters | `internal/competition/points.go`, `internal/competition/quarter.go` |
 | Ranks: list and pictures | `internal/ranks/`; the database stores only the number of a rank |
 | Who is in: everybody in the server except bots | `internal/discord/members.go` (full list, and one person sooner), `internal/database/sqlite_participants.go` |
 | `/accounts`: the card, its buttons and windows | `internal/discord/cmd_accounts.go`, `accounts_card.go` (texts, custom IDs), `internal/competition/account.go` (rules), `internal/database/sqlite_account_names.go` (one owner per name) |
 | Private message about a missing account and its button | `internal/discord/missing_account.go` |
 | Rank of a member | `internal/database/sqlite_ranks.go` (never drops, except by a correction), `internal/scheduler/ranks.go` (when) |
-| Rank roles, rank-up posts | `internal/discord/rank_keeper.go`, `rank_roles.go`, `rank_posts.go`; `rank_api.go` keeps their rate limits apart |
+| Rank roles, rank-up posts | `internal/discord/rank_keeper.go`, `rank_roles.go`, `rank_posts.go` (members who go up together share a post and its key); `rank_api.go` keeps their rate limits apart |
 | `/rank` | `internal/discord/cmd_rank.go` |
 | Metric pick | `internal/competition/event.go` |
 | Dev mode (`/dev-jump`) | `internal/clock/clock.go`, `internal/discord/cmd_dev_jump.go` |
 | Test players (`/dev-players`) | `internal/devplayers/`, `internal/discord/cmd_dev_players.go` |
 | Weekly vote | `internal/competition/vote.go` (options, results, forced pick), `internal/discord/vote_board.go` (Discord polls) |
-| Channels of a guild | `internal/discord/guild_initializer.go` (their names, and the old ones that it renames); `old_channels.go` removes the ones from before Clan Events |
-| No threads in the three channels | `internal/discord/channel_threads.go` (requests of their own, because Discord may refuse them) |
+| Channel for the vote, hidden without polls | `internal/discord/vote_channel.go` |
+| Channels of a guild | `internal/discord/guild_initializer.go` (names of the category and the four channels, and the old ones that it renames); `old_channels.go` removes the ones from before Clan Events |
+| No threads in the four channels | `internal/discord/channel_threads.go` (requests of their own, because Discord may refuse them; `setEveryoneRights` is the only place that changes rights of @everyone) |
 | Weekly post (live and finished) | `internal/discord/event_board.go`; its buttons My accounts and My rank in `weekly_post_buttons.go` |
+| Post about the winners of a quarter | `internal/discord/quarter_winners.go`; `settled_quarters.winners_post` says whether it is due |
+| Pictures of the bosses and skills | `internal/discord/pictures.go` (links from Firebase, asked at most every 5 minutes; never stops the weekly post) |
 | Warning about a team PB without teammates | `internal/pb/teammates.go` |
 | Errors that a member sees | `internal/usererr/`, `internal/discord/responses.go`; a plain error becomes a general sentence, and the bot's log gets the details |
-| Messages to admins about problems | `internal/discord/problem_log.go`, `proof_reminder.go` |
+| Messages to admins about problems | `internal/discord/problem_log.go`, `proof_reminder.go` (called after a round of ranks, `internal/scheduler/ranks.go`) |
 | Discord calls that must not block | `internal/discord/api.go` (time limit, no retries); `insist.go` tries again for reviews, private results and lines in the log channel; the week change only collects work for `internal/scheduler/publish.go` |
 | Proof storage | `internal/proofstorage/r2.go`; the screenshots of older PBs stay, only a rejection deletes |
 

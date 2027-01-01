@@ -19,17 +19,21 @@ import (
 	"osrs-events/internal/pb"
 )
 
-// eventsLines describes the messages in #weekly-boss-and-skill by their first line.
-func (b *devBot) eventsLines(t *testing.T) []string {
+// eventsLines describes the messages in the weekly channel by their first line.
+func (b *devBot) eventsLines(t *testing.T) []string { return b.linesIn(t, eventsName) }
+
+func (b *devBot) linesIn(t *testing.T, channel string) []string {
 	t.Helper()
 	var lines []string
-	for _, message := range b.discord.messages(t, eventsName) {
+	for _, message := range b.discord.messages(t, channel) {
 		line, _, _ := strings.Cut(message.content, "\n")
 		switch {
 		case message.poll != nil:
 			line = "poll: " + message.poll.question
 		case message.resultOf != "":
 			line = "result message"
+		case message.container != "":
+			line, _, _ = strings.Cut(message.container, "\n")
 		case line == "" && len(message.embeds) == 1:
 			line = message.embeds[0].Title
 		}
@@ -38,10 +42,17 @@ func (b *devBot) eventsLines(t *testing.T) []string {
 	return lines
 }
 
+func (b *devBot) wantPolls(t *testing.T, want ...string) {
+	t.Helper()
+	if diff := cmp.Diff(want, b.linesIn(t, voteName)); diff != "" {
+		t.Errorf("the channel for the vote (-want +got):\n%s", diff)
+	}
+}
+
 func (b *devBot) wantEvents(t *testing.T, want ...string) {
 	t.Helper()
 	if diff := cmp.Diff(want, b.eventsLines(t)); diff != "" {
-		t.Errorf("#weekly-boss-and-skill (-want +got):\n%s", diff)
+		t.Errorf("the weekly channel (-want +got):\n%s", diff)
 	}
 }
 
@@ -63,7 +74,7 @@ func (b *devBot) wantEndsIn(t *testing.T, want time.Duration) {
 
 // A whole round in dev mode: the weekly post, the polls, the finished card and
 // the new post, with a restart at every step.
-func TestAWholeRoundInTheEventsChannel(t *testing.T) {
+func TestAWholeRound(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		restart := func() {
 			t.Helper()
@@ -73,7 +84,7 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 			letSchedulerRun()
 		}
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.players("owner", "add")
 		// From Wednesday 30 December 12:00 to Sunday 00:00.
 		b.wantEvents(t, "# Quarter 4, week 13 of 13")
@@ -82,10 +93,12 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		polls := []string{"poll: Which boss for week 1?", "poll: Which skill for week 1?"}
-		b.wantEvents(t, append([]string{"# Quarter 4, week 13 of 13"}, polls...)...)
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
+		b.wantPolls(t, polls...)
 		b.wantEndsIn(t, 48*time.Hour)
 		restart()
-		b.wantEvents(t, append([]string{"# Quarter 4, week 13 of 13"}, polls...)...)
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
+		b.wantPolls(t, polls...)
 		post := b.discord.weeklyPost(t)
 		if got := len(post.embeds); got != 3 {
 			t.Fatalf("%d cards, want 3", got)
@@ -98,6 +111,7 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
+		b.wantPolls(t)
 		b.wantEndsIn(t, 7*24*time.Hour)
 		finished := b.discord.messages(t, eventsName)[0]
 		if finished.id != post.id {
@@ -108,8 +122,10 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 			"📚 **Mining** · 🥇 Bram · 🥈 Ada · 🥉 Cleo and Dirk",
 			"8 members reached a goal")
 		fresh := b.discord.weeklyPost(t)
-		wantContains(t, "new post", render(fresh), "🥇 Last week: **Ada** got the most Vorkath kills, **Bram** the most Mining XP",
-			"🎯 Boss of the Week: Vorkath", "Run it back, 3 of 4 votes", "🏆 Most points in Quarter 1")
+		if want := fmt.Sprintf("# Quarter 1, week 1 of 13\n⏳ Ends %s", countdownPattern.FindString(fresh.content)[len("⏳ Ends "):]); fresh.content != want {
+			t.Errorf("text above the cards = %q, want %q", fresh.content, want)
+		}
+		wantContains(t, "new post", render(fresh), "🎯 Boss of the Week\nVorkath\n", "🏆 Most points in Quarter 1")
 		t.Logf("after the week change:\n%s\n\n%s", render(finished), render(fresh))
 		restart()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
@@ -125,7 +141,7 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 		// No written dates.
 		for _, message := range b.discord.messages(t, eventsName) {
 			if date := regexp.MustCompile(`20\d\d|January|December|<t:\d+(:[^R])?>`).FindString(render(message)); date != "" {
-				t.Errorf("%q in #weekly-boss-and-skill:\n%s", date, render(message))
+				t.Errorf("%q in the weekly channel:\n%s", date, render(message))
 			}
 		}
 	})
@@ -134,7 +150,11 @@ func TestAWholeRoundInTheEventsChannel(t *testing.T) {
 func render(m fakeMessage) string {
 	lines := []string{m.content}
 	for _, card := range m.embeds {
-		lines = append(lines, "", card.Title, card.Description)
+		lines = append(lines, "")
+		if card.Author != nil {
+			lines = append(lines, card.Author.Name)
+		}
+		lines = append(lines, card.Title, card.Description)
 		if card.Footer != nil {
 			lines = append(lines, card.Footer.Text)
 		}
@@ -146,7 +166,7 @@ func TestWeeklyPostIsUpdatedEveryHour(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
 		b.players("owner", "add")
-		b.command("owner", "start")
+		b.startWeek(t)
 		before := b.discord.weeklyPost(t)
 		time.Sleep(26 * time.Hour)
 		synctest.Wait()
@@ -160,7 +180,7 @@ func TestWeeklyPostIsUpdatedEveryHour(t *testing.T) {
 func TestWarmUpWeek(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		text := render(b.discord.weeklyPost(t))
 		wantContains(t, "warm-up post", text, "# Warm-up week\n", "\nPoints for the boss and the skill start later")
 		if strings.Contains(text, " points") || strings.Contains(text, "Quarter") {
@@ -178,7 +198,7 @@ func TestWarmUpWeek(t *testing.T) {
 func TestMissedWeeksAreCaughtUp(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.stop()
 		time.Sleep(3 * 7 * 24 * time.Hour)
 		b.start(t)
@@ -192,16 +212,17 @@ func TestMissedWeeksAreCaughtUp(t *testing.T) {
 func TestDeletedPostAndPollDoNotStopTheBot(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
-		events := b.discord.channelNamed(eventsName)
+		events, vote := b.discord.channelNamed(eventsName), b.discord.channelNamed(voteName)
 		b.discord.mu.Lock()
-		events.messages = events.messages[2:] // only the poll for the skill stays
+		events.messages, vote.messages = nil, vote.messages[1:]
 		b.discord.mu.Unlock()
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		b.wantEvents(t, "poll: Which skill for week 1?", "# Quarter 4, week 13 of 13")
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
+		b.wantPolls(t, "poll: Which skill for week 1?")
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
@@ -222,7 +243,7 @@ func TestLostReplyDoesNotGiveASecondPost(t *testing.T) {
 			}
 			return nil, errors.New("connection reset")
 		}
-		b.command("owner", "start")
+		b.startWeek(t)
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		b.wantEvents(t, "# Quarter 4, week 13 of 13")
@@ -233,7 +254,7 @@ func TestBrokenWeeklyPostIsReportedOnceAndWhenSolved(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.skipRanksLine(t)
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.discord.takeAdminLog()
 		b.discord.setFail(func(method, path, name string) (int, string) {
 			if method == http.MethodPatch && name == eventsName {
@@ -261,7 +282,7 @@ func TestBrokenWeeklyPostIsReportedOnceAndWhenSolved(t *testing.T) {
 func TestRefusedPollRemovalGoesOn(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		b.discord.takeAdminLog()
@@ -285,13 +306,13 @@ func TestRefusedPollRemovalGoesOn(t *testing.T) {
 func TestOnlyOneOfTheTwoEventsRuns(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.mustInitialize(t)
-		b.command("owner", "start")
-		if err := b.store.DeactivateEvent(t.Context(), b.event(t, database.EventTypeSOTW).ID); err != nil {
+		b.startWeek(t)
+		b.stop() // it would start the other one
+		b.exec(t, `DELETE FROM events WHERE type = 'sotw'`)
+		if err := b.initializer.Publish(t.Context(), "g1", false); err != nil {
 			t.Fatal(err)
 		}
-		b.jump("owner", "sunday")
-		letSchedulerRun()
-		b.wantEvents(t, "✅ Quarter 4, week 13", "# Quarter 1, week 1 of 13")
+		b.wantEvents(t, "# Quarter 4, week 13 of 13")
 		if got := len(b.discord.weeklyPost(t).embeds); got != 2 {
 			t.Errorf("%d cards, want the Boss and the quarter", got)
 		}
@@ -321,7 +342,7 @@ func TestDiscordTroubleNeverHoldsUpANewWeek(t *testing.T) {
 			runWithBoards(t, func(t *testing.T, b *devBot) {
 				b.mustInitialize(t)
 				b.players("owner", "add")
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.jump("owner", "sunday")
 				b.discord.mu.Lock()
 				b.discord.intercept = func(r *http.Request) (*http.Response, error) { return answer(r) }
@@ -341,7 +362,7 @@ func TestDiscordTroubleNeverHoldsUpANewWeek(t *testing.T) {
 				time.Sleep(90 * time.Minute)
 				synctest.Wait()
 				if got := b.eventsLines(t); got[0] != "✅ Quarter 4, week 13" || got[len(got)-1] != "# Quarter 1, week 2 of 13" {
-					t.Errorf("#weekly-boss-and-skill after the trouble = %q", got)
+					t.Errorf("the weekly channel after the trouble = %q", got)
 				}
 			})
 		})
@@ -390,7 +411,7 @@ func TestSetupDoesNotOverwriteTheLogChannel(t *testing.T) {
 	}
 }
 
-// addProof posts a proof in #submissions, with the look of the version
+// addProof posts a proof in the proofs channel, with the look of the version
 // before, and returns the submission.
 func (b *devBot) addProof(t *testing.T, created time.Time) *database.PBSubmission {
 	t.Helper()
@@ -429,7 +450,7 @@ func TestApprovedAndRejectedProofs(t *testing.T) {
 		b.pbBoard.stop()
 		messages := b.discord.messages(t, proofsName)
 		if len(messages) != 1 {
-			t.Fatalf("%d messages in #submissions, want only the approved proof", len(messages))
+			t.Fatalf("%d messages in the proofs channel, want only the approved proof", len(messages))
 		}
 		if got := messages[0]; got.waits() || got.content != "" || got.reactions != 0 || got.embeds[0].Description != "Zezima · 🥇 +3,000 points" || got.embeds[0].Image.URL != "https://proofs.example/1.png" {
 			t.Errorf("approved proof = %+v, want its last card with the screenshot", got)
@@ -467,7 +488,7 @@ func TestWaitingProofsGiveOneReminderADay(t *testing.T) {
 		}
 		time.Sleep(72 * time.Hour)
 		synctest.Wait()
-		if got := b.discord.takeAdminLog(); len(got) != 0 {
+		if got := strings.Join(b.discord.takeAdminLog(), "\n"); strings.Contains(got, "📋") {
 			t.Errorf("admin log without waiting proofs = %q", got)
 		}
 	})

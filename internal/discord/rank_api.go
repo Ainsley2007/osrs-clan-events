@@ -48,7 +48,8 @@ func (a api) membersAfter(ctx context.Context, guildID, userID string) ([]*disco
 	var members []*discordgo.Member
 	endpoint := discordgo.EndpointGuildMembers(guildID)
 	query := url.Values{"limit": {strconv.Itoa(membersPerPage)}, "after": {userID}}
-	return members, a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), rankBucket(endpoint), nil, &members)
+	err := a.call(ctx, http.MethodGet, endpoint+"?"+query.Encode(), rankBucket(endpoint), nil, &members)
+	return members, err
 }
 
 func (a api) addRole(ctx context.Context, guildID, userID, roleID string) error {

@@ -8,14 +8,15 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - **BOTW** tracks boss kill count for a randomly selected boss each week.
 - **SOTW** tracks XP gained in a randomly selected skill each week.
-- Competitions run from Sunday 00:00 UTC to the next Sunday 00:00 UTC. A week started with `/start` ends at the next Sunday 00:00 UTC, so it can be shorter. BOTW and SOTW for a guild share the same start and end time.
-- **Weekly vote** — two Discord polls in `#weekly-boss-and-skill`, one for the next boss and one for the next skill, open from Friday to Sunday 00:00 UTC. The bot removes them when the new week starts; the votes stay stored:
+- Competitions run from Sunday 00:00 UTC to the next Sunday 00:00 UTC. BOTW and SOTW for a guild share the same start and end time.
+- **The week starts by itself.** When no boss or no skill runs in a server, such as in a new one, the bot starts it within a minute or so: picked at random, until the next Sunday 00:00 UTC, with a start value for every account. That first week can be short. It also starts when nobody has an account yet. Looking up every account takes about a second each. If the hiscores or Firebase fail, nothing starts, the log channel says why once, and the bot tries again about every 10 minutes.
+- **Weekly vote** — two Discord polls in `🗳️・weekly-vote`, one for the next boss and one for the next skill, open from Friday to Sunday 00:00 UTC. Members see that channel only while they can vote, and the weekly post then has a link to it. There is no poll for something that an admin picked already with `/force-next`. The bot removes the polls when the new week starts; the votes stay stored:
   - **Crowd favourite**: the highest score, which is votes in past polls plus members who reached the minimum in past weeks. Never this week's boss or skill.
   - **Run it back**: this week's boss or skill again.
   - **Mystery pick**: a random one, revealed when the week starts. It also wins a tie or a poll without votes.
 - **Metric selection** uses the pick an admin made with `/force-next`, else the poll result, else a random draw from Firebase Remote Config. Draws down-weight recently used bosses/skills so the pool rotates naturally.
 - Without a poll result the next week starts with a random draw, and the log channel says so.
-- **Weekly post** — one message a week in `#weekly-boss-and-skill` with three cards: the boss, the skill and the leaderboard of the quarter. It is updated every hour. Under it are two buttons: **My accounts** does what `/accounts` does, **My rank** does what `/rank` does. When the week ends the message shrinks to a small card with the winners and without buttons, and the new week gets a new message.
+- **Weekly post** — one message a week in `📊・leaderboards` with three cards: the boss, the skill and the leaderboard of the quarter. The cards of the boss and the skill show the goal and the first five members with kills or XP: 🥇 to 5️⃣ reached the goal, ▫️ not yet. It is updated every hour. Under it are two buttons: **My accounts** does what `/accounts` does, **My rank** does what `/rank` does: your rank, how you do this week and your place in the quarter. When the week ends the message shrinks to a small card with the winners and without buttons, and the new week gets a new message.
 - **Points** are paid when a week ends, to every member who reached the minimum of the boss or skill. The gains of all accounts of a member count together. A shared place pays everyone on it, and the next place is skipped.
 
   | Source | Points |
@@ -31,6 +32,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - **PBs and drop splits** pay when an admin approves them, also before `POINTS_START` or without it. A PB pays everyone on the team, a drop split only the member who sent it in: the others already got money from the split. Whoever is not in the server at that moment gets nothing. The approval decides the quarter. A PB category pays a member once per quarter; a better place later in that quarter pays the difference. It does not matter when it was sent in. The bot never takes these points back; use `/addpoints` for that.
 
 - **Quarters** start on the first Sunday of January, April, July and October. The leaderboard of the quarter starts at zero; the total of a member keeps counting. The quarter bonus is for members who reached a minimum in at least 4 weeks of that quarter. A week counts for the quarter in which it starts.
+- **Winners of a quarter** — when a quarter has closed, its top 3 get a post of their own in `📊・leaderboards`, above the first week of the new quarter. It notifies them and nobody else, and it stays for good.
 
 ### Who is in
 
@@ -51,7 +53,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - The total points of a member, over all quarters, give one of ten ranks. The names, points and colors are in `internal/ranks/ranks.go`. Everyone starts with the first, also without an account.
 - A rank never drops, except when an admin takes points away with `/addpoints`.
 - **Rank roles** — the bot makes ten Discord roles, and everybody in the server has exactly one of them. Bots get none, and people who still have to accept the rules of the server get theirs after that. A new rank shows within about a minute, after `/addpoints` or an approved PB or split within a few seconds. The bot looks at everybody at every start and then about every 10 minutes, so someone new gets a role, and a rank role that was changed by hand is put right. It never touches a role that it did not make itself. The roles have the colors of the list. The member list shows the members of each rank role separately, in the order that the roles have in the server settings; the bot turns that on again if it is off. Admins may change the color and the place of the ten roles; their color stays until the list gets another one. A deleted role comes back at the bottom of the list; drag it to its place.
-- **Rank-up posts** — the log channel gets a post for every change of rank, just as fast, with the account names to give the rank in the game. An admin clicks **Updated in game** when that is done.
+- **Rank-up posts** — the log channel hears about every change of rank, just as fast, with the account names to give the rank in the game. Members who go up at the same moment are in one message, the highest rank first. One member alone, and a lower rank, get a card with the picture of the rank. An admin clicks **Updated in game** when that is done.
 - Role icons show only in a server with enough boosts. After the server gets there, they come at the next start of the bot.
 
 **Another name, number of points, picture or color for a rank:**
@@ -64,7 +66,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - Players submit proofs with `/submit-pb` (screenshot + declared time).
 - Only **improving** submissions are accepted (faster than the player's current record, or no record yet).
-- Submissions land in the **proof queue** (`#submissions` channel) for moderator review.
+- Submissions land in the **proof queue** (`📸・pbs-and-splits` channel) for moderator review.
 - Admins approve with ✅ or reject with ❌ on the proof post, also their own. The post of an approved proof turns green and keeps its picture, with the names and the points; a rejected one is removed. The log channel gets a message about every decision, and about a ✅ or ❌ that did not count. If a post still shows ✅ and ❌ after a click, take your reaction off and put it on again, or click the other one. The bot then finishes the decision that was made, whichever of the two you click, and never pays twice.
 - After a ✅ or ❌ everyone on the team who is in the server gets a **private message** with the place and their points, or that it is not approved. For a drop split that is the sender. It comes once, right after the decision. Someone who takes no private messages gets none, and nobody else notices. The bot does not send it later if it stops at that moment.
 - Approved proofs are stored in **Cloudflare R2** with a durable public URL on the leaderboard. The screenshot of an older PB stays when the player gets a faster one, because its post still shows it. Only the screenshot of a rejected proof is deleted.
@@ -75,7 +77,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 
 - Members send in a drop that they shared with clan members with `/submit-split` (total value + screenshot that shows the drop and who they shared it with). Only the sender gets the points.
 - The value can be written as `45m`, `1.2b` or `45,000,000`. The bot refuses a value that can mean two things. A split starts at 10M. There is no price lookup: the admin checks the value on the screenshot.
-- A split waits in `#submissions` and is approved or rejected like a PB, and the sender hears the result in a private message. The screenshot of a rejected split is deleted.
+- A split waits in `📸・pbs-and-splits` and is approved or rejected like a PB, and the sender hears the result in a private message. The screenshot of a rejected split is deleted.
 
 ### Automation
 
@@ -83,7 +85,8 @@ On a schedule the bot:
 
 - **Rollover** — completes expired weeks, pays points, and starts the next BOTW/SOTW together (Sunday 00:00 UTC).
 - **Quarter bonus** — pays the top 3 after the last week of a quarter is paid.
-- **Weekly polls** — posts the polls on Friday, ends them on Sunday 00:00 UTC and reads the final votes.
+- **First week** — starts the boss and the skill where they do not run.
+- **Weekly polls** — posts the polls on Friday and opens their channel, closes it and ends them on Sunday 00:00 UTC, and reads the final votes.
 - **Ranks** — gives everybody in the server the role of their rank and posts rank-ups in the log channel.
 - **Hourly snapshots** — refreshes hiscore data for active competitions and updates the weekly post.
 - **Pending starts** — creates initial snapshots when a competition's start time arrives.
@@ -94,17 +97,20 @@ When the bot joins a server it **auto-creates** its category, channels, and lead
 
 ## Discord channels
 
-The bot creates and maintains one category, **Clan Events**, with these channels. Members can read them but not type or start threads.
+The bot creates and maintains one category, `╔═══Clan Competition═══╗`, with these four channels. Members can read them but not type or start threads.
 
 | Channel | Purpose |
 |---------|---------|
-| `#weekly-boss-and-skill` | The weekly post, and the two polls from Friday to Sunday |
-| `#submissions` | Proof queue: PBs and drop splits that wait for review, and the approved ones, with their pictures |
-| `#pb-leaderboard` | PB category boards and quick links |
+| `📊・leaderboards` | The weekly post, and the winners of each quarter |
+| `🗳️・weekly-vote` | The two polls. Members see it from Friday to Sunday 00:00 UTC, while they can vote |
+| `📸・pbs-and-splits` | Proof queue: PBs and drop splits that wait for review, and the approved ones, with their pictures |
+| `🏅・pb-leaderboard` | PB category boards and quick links |
 
 The channel for admin messages is the one that admins choose with `/setup-logging-channel`. The bot never moves, renames or deletes it.
 
-**Threads:** at its start and after a week change the bot denies @everyone Create Public Threads, Create Private Threads and Send Messages in Threads in these channels. A right that an admin allowed or denied there stays, and so do all other rights. Discord refuses this if the bot does not have those rights itself; then there is only a line in the program log, and an admin can deny them by hand. The bot leaves the channel for admin messages alone, also if it is one of the three.
+**Threads:** at its start and after a week change the bot denies @everyone Create Public Threads, Create Private Threads and Send Messages in Threads in these channels. A right that an admin allowed or denied there stays, and so do all other rights. Discord refuses this if the bot does not have those rights itself; then there is only a line in the program log, and an admin can deny them by hand. The bot leaves the channel for admin messages alone, also if it is one of the four.
+
+**The channel for the vote:** the bot hides it by denying @everyone View Channel there, and opens it by giving that right the value that it has in its other channels. All other rights stay as they are. For this it needs Manage Roles. If Discord refuses it, the log channel says so once, the bot keeps trying, and members can see the channel all the time.
 
 A channel or message that was deleted by hand is made again. If Discord gives another error, the bot leaves it and tries again later.
 
@@ -112,9 +118,9 @@ The bot needs these permissions: Manage Channels, Add Reactions, View Channels, 
 
 It also needs **Server Members Intent**, a switch in the [developer portal](https://discord.com/developers/applications) on the page **Bot** of the application. Without it the bot can't see who is in the server: it still works, but only people who used the bot, were tagged on a PB or got points have a rank role, and whoever leaves the server stays on the lists. The log channel says so.
 
-**Updating from a version with BOTW and SOTW channels:** `#pb-leaderboard` moves into the new category, and `pb-proofs` moves too and becomes `#submissions`; both keep their messages. Once the new channels and the weekly post are there, the bot deletes `botw-weekly`, `botw-overall`, `sotw-weekly` and `sotw-overall`, and then the old categories if they are empty. A channel with a poll that is still needed stays until the new week starts.
+**Updating from a version with BOTW and SOTW channels:** `pb-leaderboard` and `pb-proofs` move into the new category, with their new names, and keep their messages. The new category gets the place of the old BOTW category. Once the new channels and the weekly post are there, the bot deletes `botw-weekly`, `botw-overall`, `sotw-weekly` and `sotw-overall`, and then the old categories if they are empty. A channel with a poll that is still needed stays until the new week starts.
 
-**Updating from a version with `#events` or `#pb-and-split-proofs`:** the bot renames them to `#weekly-boss-and-skill` and `#submissions` at its next start. Their messages, order and rights stay. A channel that an admin gave another name keeps it.
+**Updating from a version with the category `Clan Events`:** at its next start the bot gives the category and its channels the names above, from `events` or `weekly-boss-and-skill`, `submissions` or `pb-and-split-proofs`, and `pb-leaderboard`. Their messages, place and rights stay. A category or channel that an admin gave another name keeps it. The channel for the vote is new and stays hidden until the next Friday. Polls that are open during the update stay where they are: they count, and the bot removes them as always.
 
 ## Commands
 
@@ -123,7 +129,7 @@ It also needs **Server Members Intent**, a switch in the [developer portal](http
 | Command | Description |
 |---------|-------------|
 | `/accounts` | A card with your accounts for the boss and the skill of the week, and buttons to add, rename and remove them. Only you see it. Someone without an account gets the window to add some at once. |
-| `/rank` | Show your own rank, total points and place in the quarter. Only you see the answer. |
+| `/rank` | Show your own rank, total points, kills and XP of this week, and place in the quarter. Only you see the answer. |
 | `/submit-pb` `category` `attachment` `time` `teammates?` | Send in a PB with a screenshot. Time format: `MM:SS.xx` or `H:MM:SS.xx`. |
 | `/submit-split` `value` `attachment` `drop?` | Send in a drop that you split with clan members. Only you, who sends it in, get the points. |
 
@@ -131,8 +137,7 @@ It also needs **Server Members Intent**, a switch in the [developer portal](http
 
 | Command | Description |
 |---------|-------------|
-| `/start` | Start BOTW and SOTW for the current week. If one of them runs already, it starts the other until the same Sunday. Takes about a second per account. If the hiscores fail, nothing starts and you can try again. |
-| `/force-next` `boss?` `skill?` | Choose next week's boss and/or skill. Beats the poll. |
+| `/force-next` `boss?` `skill?` | Choose next week's boss and/or skill. Before Friday there is then no poll for it; during the vote your pick wins. |
 | `/addpoints` `user` `amount` | Add points to the total and the current quarter (negative to subtract, which can lower the rank). |
 | `/setup-logging-channel` `channel` | Channel for admin messages: problems, reminders, rank-ups, reviews and new weeks. The bot posts a test message first; if that fails, the old channel stays. |
 
@@ -140,7 +145,58 @@ Admins can also use `/accounts` `user` to see and change the accounts of another
 
 In [dev mode](#configuration) there are two more admin commands: `/dev-jump` `to` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC, and `/dev-players` `action` adds or removes 12 test players. See [DEPLOY.md](DEPLOY.md#the-dev-bot).
 
-The review of PBs and drop splits uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `#submissions` and only by server administrators.
+The review of PBs and drop splits uses **message reactions** (not slash commands): ✅ to approve, ❌ to reject, only on posts in `📸・pbs-and-splits` and only by server administrators.
+
+## Bosses, skills and their pictures
+
+The bosses and skills are in Firebase, in the **server template** of Remote Config. A change needs no merge and no restart. Both bots read the same template.
+
+1. Open the project in the [Firebase console](https://console.firebase.google.com/), go to **Remote Config** and choose the **Server** template, not the client one.
+2. Edit the parameter `osrs_bosses` for a boss or `osrs_skills` for a skill. Each is a JSON list with one block per boss or skill. Copy a block, put a comma between the blocks, and change the fields.
+3. Click **Publish changes**. The bot can pick a new boss or skill from the next vote or week on.
+
+A boss in `osrs_bosses`:
+
+```json
+{
+  "name": "Dagannoth Kings",
+  "bosses_to_track": ["Dagannoth Prime", "Dagannoth Rex", "Dagannoth Supreme"],
+  "threshold_kc": 50,
+  "points_per_kc": 1,
+  "image_url": "https://oldschool.runescape.wiki/images/Fighting_Dagannoth_Kings.png"
+}
+```
+
+| Field | Example | Meaning |
+|---|---|---|
+| `name` | `"Dagannoth Kings"` | The short name, in the poll and on **My rank**. Do not change it for a boss that was played before: its history goes by this name. |
+| `bosses_to_track` | `["Dagannoth Prime", "Dagannoth Rex"]` | The names on the hiscores, spelled exactly like there. The kills count together. |
+| `threshold_kc` | `50` | The goal in kills. |
+| `points_per_kc` | `1` | Only for an older version of the bot. |
+| `image_url` | `"https://oldschool.runescape.wiki/images/Fighting_Dagannoth_Kings.png"` | The picture on the card. May be left out. |
+
+A skill in `osrs_skills`:
+
+```json
+{
+  "name": "Fishing",
+  "xp_threshold": 300000,
+  "points_per_xp": 0.001,
+  "image_url": "https://oldschool.runescape.wiki/images/Fishing_icon_%28detail%29.png"
+}
+```
+
+| Field | Example | Meaning |
+|---|---|---|
+| `name` | `"Fishing"` | The name on the hiscores. |
+| `xp_threshold` | `300000` | The goal in XP, without dots or commas. |
+| `points_per_xp` | `0.001` | Only for an older version of the bot. |
+| `image_url` | `"https://oldschool.runescape.wiki/images/Fishing_icon_%28detail%29.png"` | The picture on the card. May be left out. |
+
+**To change a picture**, change `image_url` and publish. The weekly post shows it within about an hour, also in the week that runs.
+
+- The link must start with `https://` and be the picture itself, not the page of the wiki. On the wiki, click the picture, then right-click the large one and choose **Copy image address**. Open the link in a new tab: you must see only the picture.
+- With a link that does not work, the weekly post simply comes without that picture. The program log has a line about a link that is not a full address or that Discord refuses.
 
 ## Configuration
 

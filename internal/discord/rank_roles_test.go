@@ -188,7 +188,7 @@ func TestRolesAreRepaired(t *testing.T) {
 				b.member(t, "gifted", 0)
 				b.member(t, "back", 0)
 				b.discord.gone["back"] = true
-				b.command("owner", "start")
+				b.startWeek(t)
 				letSchedulerRun()
 				b.discord.giveByHand("robbed")
 				b.discord.giveByHand("gifted", b.rankRole(t, 1), b.rankRole(t, 10))
@@ -446,17 +446,13 @@ func TestOtherPointsInTheListOnlyRaiseRanks(t *testing.T) {
 		})
 		b.start(t)
 		letSchedulerRun()
-		posts := []string{
-			"⬆️ New rank: Diamond\n<@a> was Ruby\nGive `Acc a` this rank in the game",
-			"⬆️ New rank: Dragonstone\n<@b> was Diamond\nGive `Acc b` this rank in the game",
-			"⬆️ New rank: Dragonstone\n<@c> was Diamond\nGive `Acc c` this rank in the game",
-		}
-		b.wantRankPosts(t, posts...)
+		const post = "⬆️ 3 new ranks\nGive them in the game:\n\n**Dragonstone**\n`Acc b` <@b>\n`Acc c` <@c>\n\n**Diamond**\n`Acc a` <@a>"
+		b.wantRankPosts(t, post)
 		b.wantRoles(t, "a: Diamond", "b: Dragonstone", "c: Dragonstone", "d: Dragonstone", "e: Emerald", "f: Legend", "g: Myth")
 		b.wantRoleChanges(t, "+Diamond a", "-Ruby a", "+Dragonstone b", "-Diamond b", "+Dragonstone c", "-Diamond c")
 
 		b.restart(t)
-		b.wantRankPosts(t, posts...)
+		b.wantRankPosts(t, post)
 		b.wantRoleChanges(t)
 	})
 }
@@ -681,7 +677,7 @@ func TestRefusedRolesAreReportedOnceAndWhenSolved(t *testing.T) {
 					}
 					return 0, ""
 				})
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.jump("owner", "sunday")
 				b.discord.takeAdminLog()
 				for range 5 {

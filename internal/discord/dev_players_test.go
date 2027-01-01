@@ -2,9 +2,7 @@ package discord
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -42,12 +40,13 @@ func (b *devBot) players(user, action string) string {
 		Name: "action", Type: discordgo.ApplicationCommandOptionString, Value: action})
 }
 
-// card returns the card of the weekly post whose title starts with prefix.
+// card returns the card of the weekly post whose title, or the small line above
+// it, starts with prefix.
 func (b *devBot) card(t *testing.T, prefix string) *discordgo.MessageEmbed {
 	t.Helper()
 	post := b.discord.weeklyPost(t)
 	for _, card := range post.embeds {
-		if strings.HasPrefix(card.Title, prefix) {
+		if strings.HasPrefix(card.Title, prefix) || card.Author != nil && strings.HasPrefix(card.Author.Name, prefix) {
 			return card
 		}
 	}
@@ -55,12 +54,12 @@ func (b *devBot) card(t *testing.T, prefix string) *discordgo.MessageEmbed {
 	return nil
 }
 
-// board returns the lines of a card about a member with points.
+// board returns the lines of a card about a member.
 func (b *devBot) board(t *testing.T, title string) []string {
 	t.Helper()
 	var lines []string
 	for line := range strings.Lines(b.card(t, title).Description) {
-		if line = strings.TrimSpace(line); strings.Contains(line, " · ") && strings.HasSuffix(line, " points") {
+		if line = strings.TrimSpace(line); strings.Contains(line, " · ") {
 			lines = append(lines, line)
 		}
 	}
@@ -68,13 +67,13 @@ func (b *devBot) board(t *testing.T, title string) []string {
 }
 
 const (
-	bossTitle  = "🎯 Boss of the Week: "
-	skillTitle = "📚 Skill of the Week: "
+	bossTitle  = "🎯 Boss of the Week"
+	skillTitle = "📚 Skill of the Week"
 )
 
 func TestTestPlayersPlayAWholeRound(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		wantContains(t, "/dev-players reply", b.players("owner", "add"), "12 test players")
 		b.players("owner", "add")
 		if accounts, err := b.store.AccountsByGuild(t.Context(), "g1"); err != nil || len(accounts) != 14 {
@@ -85,8 +84,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		want := []string{
-			"🥇 **Ada** · 286 kills · +8,000 points", "🥈 **Bram** · 229 kills · +7,000 points", "🥈 **Cleo** · 229 kills · +7,000 points",
-			"4️⃣ **Dirk** · 171 kills · +5,000 points", "5️⃣ **Eva** · 114 kills · +5,000 points",
+			"🥇 Ada · 286 kills", "🥈 Bram · 229 kills", "🥈 Cleo · 229 kills", "4️⃣ Dirk · 171 kills", "5️⃣ Eva · 114 kills",
 		}
 		if diff := cmp.Diff(want, b.board(t, bossTitle)); diff != "" {
 			t.Errorf("Boss board on Friday (-want +got):\n%s", diff)
@@ -118,9 +116,7 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 			"Kim":  2000, // only skills
 		}) // Iris is just under the minimum, Luuk does nothing
 		want = []string{
-			"🥇 **Ada** · 11,000 points", "🥈 **Bram** · 10,500 points", "🥉 **Cleo** · 9,500 points", "4️⃣ **Dirk** · 7,500 points",
-			"5️⃣ **Eva** · 7,000 points", "5️⃣ **Finn** · 7,000 points", "5️⃣ **Gwen** · 7,000 points", "5️⃣ **Hugo** · 7,000 points", "5️⃣ **Jaap** · 7,000 points",
-			"🔟 **Kim** · 2,000 points",
+			"🥇 Ada · 11,000", "🥈 Bram · 10,500", "🥉 Cleo · 9,500", "4️⃣ Dirk · 7,500", "5️⃣ Eva · 7,000",
 		}
 		if diff := cmp.Diff(want, b.board(t, "🏆 Most points in Quarter 1")); diff != "" {
 			t.Errorf("quarter board (-want +got):\n%s", diff)
@@ -135,8 +131,8 @@ func TestTestPlayersPlayAWholeRound(t *testing.T) {
 		// Removed in the middle of a week.
 		b.jump("owner", "friday")
 		letSchedulerRun()
-		if got := b.board(t, skillTitle); len(got) != 10 {
-			t.Errorf("Skill board before removing = %q, want 10 members", got)
+		if got := b.board(t, skillTitle); len(got) != maxListed {
+			t.Errorf("Skill board before removing = %q, want %d members", got, maxListed)
 		}
 		wantContains(t, "reply", b.players("owner", "remove"), "Removed 12 test players")
 		wantNoTestPlayers(t, b)
@@ -183,8 +179,8 @@ func TestAdminLogTellsWhoGotPoints(t *testing.T) {
 		boss, skill string
 	}{
 		{"paid", week, true, false, "7 members got points", "8 members got points"},
-		{"start not set", time.Time{}, true, false, "no points, because points have not started yet", ""},
-		{"before the start", week.AddDate(0, 0, 7), true, false, "no points, because the first week that pays starts on Sunday 3 January 2027", ""},
+		{"start not set", time.Time{}, true, false, "no points, because points for the boss and the skill have not started yet", ""},
+		{"before the start", week.AddDate(0, 0, 7), true, false, "no points, because points for the boss and the skill start on Sunday 3 January 2027", ""},
 		{"already paid", week, true, true, "no points, because the points of this week were already paid", ""},
 		{"nobody reached the minimum", week, false, false, "no points, because nobody reached the minimum", ""},
 	}
@@ -200,7 +196,7 @@ func TestAdminLogTellsWhoGotPoints(t *testing.T) {
 				if tt.players {
 					b.players("owner", "add")
 				}
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.jump("owner", "friday")
 				letSchedulerRun()
 				if tt.paidBefore {
@@ -236,10 +232,7 @@ func wantPoints(t *testing.T, b *devBot, quarter string, want map[string]int) {
 // wantNoTestPlayers looks for test players in every table and on every board.
 func wantNoTestPlayers(t *testing.T, b *devBot) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(b.clock), "dev.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := b.openDB(t)
 	defer db.Close()
 	names := func(query string) []string {
 		t.Helper()
@@ -289,7 +282,7 @@ func TestDevPlayersIsAdminOnly(t *testing.T) {
 func TestTestPlayersJoinBeforeAWeekRuns(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		wantContains(t, "reply", b.players("owner", "add"), "12 test players")
-		wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
+		b.startWeek(t)
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		if scores, err := b.store.QuarterScores(t.Context(), "g1", "2026-Q4"); err != nil || len(scores) == 0 {
@@ -301,7 +294,7 @@ func TestTestPlayersJoinBeforeAWeekRuns(t *testing.T) {
 func TestAQuarterEndsWithItsBonus(t *testing.T) {
 	runWithBoards(t, func(t *testing.T, b *devBot) {
 		b.players("owner", "add")
-		b.command("owner", "start")
+		b.startWeek(t)
 		for range 14 { // 3 January up to and including 4 April
 			b.jump("owner", "sunday")
 			letSchedulerRun()
@@ -313,8 +306,7 @@ func TestAQuarterEndsWithItsBonus(t *testing.T) {
 			"Ada": 13*11000 + 30000, "Bram": 13*10500 + 20000, "Cleo": 13*9500 + 10000, "Dirk": 13 * 7500,
 			"Eva": 91000, "Finn": 91000, "Gwen": 91000, "Hugo": 91000, "Jaap": 91000, "Kim": 13 * 2000,
 		})
-		wantContains(t, "first post of the quarter", b.discord.weeklyPost(t).content, "# Quarter 2, week 1 of 13\n",
-			"🏆 Quarter 1: 🥇 **Ada** · 🥈 **Bram** · 🥉 **Cleo**")
+		wantContains(t, "first post of the quarter", b.discord.weeklyPost(t).content, "# Quarter 2, week 1 of 13\n")
 		if got := b.board(t, "🏆 Most points in Quarter 2"); len(got) != 0 {
 			t.Errorf("new quarter board = %q, want nobody", got)
 		}

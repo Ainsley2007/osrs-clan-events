@@ -17,16 +17,20 @@ import (
 )
 
 const (
-	eventsCategoryName = "Clan Events"
-	eventsName         = "weekly-boss-and-skill"
-	proofsName         = "submissions"
-	pbLeaderboardName  = "pb-leaderboard"
+	categoryName      = "╔═══Clan Competition═══╗"
+	eventsName        = "📊・leaderboards"
+	voteName          = "🗳️・weekly-vote"
+	proofsName        = "📸・pbs-and-splits"
+	pbLeaderboardName = "🏅・pb-leaderboard"
 )
 
-// oldChannelNames are the names that earlier versions gave to a channel.
+// oldChannelNames are the names that earlier versions gave to a channel or to
+// the category.
 var oldChannelNames = map[string][]string{
-	eventsName: {"events"},
-	proofsName: {"pb-and-split-proofs", "pb-proofs"},
+	categoryName:      {"Clan Events"},
+	eventsName:        {"events", "weekly-boss-and-skill"},
+	proofsName:        {"submissions", "pb-and-split-proofs", "pb-proofs", "📸・pb-proofs"},
+	pbLeaderboardName: {"pb-leaderboard"},
 }
 
 // guildInitializer keeps the category, the channels and the messages of the
@@ -49,8 +53,11 @@ type pbBundleRefresher interface {
 	RefreshAllGroupBundles(ctx context.Context, guildID string) error
 }
 
-// pollChannels tells which channels have a poll whose result is not used yet.
+// pollChannels tells which channels have a poll.
 type pollChannels interface {
+	// OpenPollChannels returns those with a poll that takes votes now.
+	OpenPollChannels(ctx context.Context, guildID string) ([]string, error)
+	// UnusedPollChannels returns those with a poll whose result is not used yet.
 	UnusedPollChannels(ctx context.Context, guildID string) ([]string, error)
 }
 
@@ -79,8 +86,15 @@ func (gi *guildInitializer) InitializeGuild(ctx context.Context, guildID string)
 	return errors.Join(eventsErr, pbErr)
 }
 
+// IsIn reports whether the bot is in a guild, as far as the gateway told it.
+func (gi *guildInitializer) IsIn(guildID string) bool {
+	_, err := gi.api.session.State.Guild(guildID)
+	return err == nil
+}
+
 // Publish makes the channels that are missing and brings the weekly post up to
-// date. After a start of the bot and after a week change it also removes the
+// date. It opens the channel for the vote while members can vote, and hides it
+// otherwise. After a start of the bot and after a week change it also removes the
 // old channels, once everything new is there. Admins hear about problems.
 func (gi *guildInitializer) Publish(ctx context.Context, guildID string, startOrWeekChange bool) error {
 	unlock, err := gi.locks.lock(ctx, guildID)
@@ -96,19 +110,20 @@ func (gi *guildInitializer) Publish(ctx context.Context, guildID string, startOr
 	if err != nil {
 		return fmt.Errorf("load guild entry: %w", err)
 	}
-	before := []string{guild.EventsChannelID, guild.PBProofsChannelID, guild.PBLeaderboardChannelID}
+	before := []string{guild.EventsChannelID, guild.VoteChannelID, guild.PBProofsChannelID, guild.PBLeaderboardChannelID}
 	channels, channelsErr := gi.keepChannels(ctx, guild)
 	if channelsErr != nil {
 		gi.problems.Report(ctx, guildID, problemSetup, fmt.Sprintf("⚠️ The channels of the bot could not be set up: %v. The bot tries again later.", channelsErr))
 	} else {
 		gi.problems.Solve(ctx, guildID, problemSetup, "✅ The channels of the bot are set up now.")
 	}
+	voteErr := gi.keepVoteChannel(ctx, guild, channels)
 	posted, postErr := gi.eventBoard.Refresh(ctx, guildID)
 	if !startOrWeekChange {
 		channels = slices.DeleteFunc(channels, func(c *discordgo.Channel) bool { return slices.Contains(before, c.ID) })
 	}
 	gi.keepOutThreads(ctx, guildID, channels)
-	if err := errors.Join(channelsErr, postErr); err != nil {
+	if err := errors.Join(channelsErr, voteErr, postErr); err != nil {
 		return err
 	}
 	if !posted || !gi.mustRemoveOld(guildID) {
@@ -142,7 +157,7 @@ func (gi *guildInitializer) saveGuild(ctx context.Context, guild *database.Guild
 	return nil
 }
 
-// keepChannels makes sure that the Clan Events category has its three channels.
+// keepChannels makes sure that the category of the bot has its channels.
 // Existing PB channels move into it. A channel is only made again if Discord
 // says that it does not exist. It returns the channels that are there, also with
 // an error, but without the one that the admins chose for their messages.
@@ -153,16 +168,19 @@ func (gi *guildInitializer) keepChannels(ctx context.Context, guild *database.Gu
 	}
 	category, err := gi.findChannel(ctx, existing, guild.EventsCategoryID)
 	if err != nil {
-		return nil, fmt.Errorf("look up the category %s: %w", eventsCategoryName, err)
+		return nil, fmt.Errorf("look up the category %s: %w", categoryName, err)
 	}
 	if category == nil {
-		category, err = gi.createChannel(ctx, guild, existing, &guild.EventsCategoryID, discordgo.GuildChannelCreateData{
-			Name: eventsCategoryName,
-			Type: discordgo.ChannelTypeGuildCategory,
+		category, err = gi.createChannel(ctx, guild, existing, &guild.EventsCategoryID, newChannel{
+			Name:     categoryName,
+			Type:     discordgo.ChannelTypeGuildCategory,
+			Position: placeOf(existing, guild.BOTWCategoryID),
 		})
 		if err != nil {
 			return nil, err
 		}
+	} else {
+		gi.keepName(ctx, guild.GuildID, category, categoryName)
 	}
 
 	var errs []error
@@ -171,6 +189,7 @@ func (gi *guildInitializer) keepChannels(ctx context.Context, guild *database.Gu
 		id   *string
 	}{
 		{eventsName, &guild.EventsChannelID},
+		{voteName, &guild.VoteChannelID},
 		{proofsName, &guild.PBProofsChannelID},
 		{pbLeaderboardName, &guild.PBLeaderboardChannelID},
 	} {
@@ -214,7 +233,7 @@ func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Gui
 		if err != nil {
 			return nil, fmt.Errorf("load the roles for #%s: %w", name, err)
 		}
-		return gi.createChannel(ctx, guild, existing, id, discordgo.GuildChannelCreateData{
+		return gi.createChannel(ctx, guild, existing, id, newChannel{
 			Name:                 name,
 			Type:                 discordgo.ChannelTypeGuildText,
 			ParentID:             categoryID,
@@ -228,22 +247,38 @@ func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Gui
 	if channel.ParentID != categoryID {
 		channel, err = gi.api.moveChannel(ctx, channel.ID, categoryID)
 		if err != nil {
-			return nil, fmt.Errorf("move #%s into %s: %w", oldName, eventsCategoryName, err)
+			return nil, fmt.Errorf("move #%s into %s: %w", oldName, categoryName, err)
 		}
-		log.Printf("[Guild %s] Moved #%s into %s", guild.GuildID, oldName, eventsCategoryName)
+		log.Printf("[Guild %s] Moved #%s into %s", guild.GuildID, oldName, categoryName)
 	}
-	if slices.Contains(oldChannelNames[name], oldName) {
-		// Discord allows 2 renames in 10 minutes, and nothing needs the new name.
-		if err := gi.api.renameChannel(ctx, channel.ID, name); err != nil {
-			log.Printf("[Guild %s] Could not rename #%s to #%s yet: %v", guild.GuildID, oldName, name, err)
-		}
-	}
+	gi.keepName(ctx, guild.GuildID, channel, name)
 	return channel, nil
+}
+
+// keepName renames a channel or a category that still has a name of an earlier
+// version. Discord allows 2 renames in 10 minutes, and nothing needs the new name.
+func (gi *guildInitializer) keepName(ctx context.Context, guildID string, channel *discordgo.Channel, name string) {
+	if !slices.Contains(oldChannelNames[name], channel.Name) {
+		return
+	}
+	if err := gi.api.renameChannel(ctx, channel.ID, name); err != nil {
+		log.Printf("[Guild %s] Could not rename %s to %s yet: %v", guildID, channel.Name, name, err)
+	}
+}
+
+// placeOf returns the position of a channel, or nil if it is not there.
+func placeOf(channels []*discordgo.Channel, id string) *int {
+	for _, channel := range channels {
+		if id != "" && channel.ID == id {
+			return &channel.Position
+		}
+	}
+	return nil
 }
 
 // createChannel makes a channel and saves its ID, unless an earlier attempt made
 // it without the bot knowing.
-func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, id *string, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, id *string, data newChannel) (*discordgo.Channel, error) {
 	channel, err := gi.findUnsavedChannel(ctx, guild, existing, data)
 	if err != nil {
 		return nil, fmt.Errorf("look for an earlier %s: %w", data.Name, err)
@@ -264,7 +299,7 @@ func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.G
 // findUnsavedChannel looks for a channel as described by data, or returns nil. It
 // exists if the bot never got the answer to an earlier attempt. A category must
 // be empty, because the bot saves its category before it puts anything in it.
-func (gi *guildInitializer) findUnsavedChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+func (gi *guildInitializer) findUnsavedChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, data newChannel) (*discordgo.Channel, error) {
 	for _, channel := range existing {
 		if channel.Name != data.Name || channel.Type != data.Type || channel.ParentID != data.ParentID || channel.ID == guild.LogChannelID {
 			continue
@@ -434,6 +469,7 @@ type guildInitializerStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
 	CreateGuild(ctx context.Context, guildID string) error
 	SaveGuild(ctx context.Context, guild *database.Guild) error
+	SetVoteOpen(ctx context.Context, guildID string, open bool) error
 	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
 	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 }

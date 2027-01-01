@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -29,7 +30,7 @@ func (gi *guildInitializer) keepOutThreads(ctx context.Context, guildID string, 
 		if !changed {
 			continue
 		}
-		if err := gi.api.setPermissions(ctx, channel.ID, rights); err != nil {
+		if err := gi.setEveryoneRights(ctx, channel, rights); err != nil {
 			errs = append(errs, fmt.Errorf("#%s: %w", channel.Name, err))
 		}
 	}
@@ -46,6 +47,17 @@ func everyoneRights(guildID string, channel *discordgo.Channel) discordgo.Permis
 		}
 	}
 	return discordgo.PermissionOverwrite{ID: guildID, Type: discordgo.PermissionOverwriteTypeRole}
+}
+
+// setEveryoneRights replaces everything that is set for @everyone, also in
+// channel, so that the next change starts from it.
+func (gi *guildInitializer) setEveryoneRights(ctx context.Context, channel *discordgo.Channel, rights discordgo.PermissionOverwrite) error {
+	if err := gi.api.setPermissions(ctx, channel.ID, rights); err != nil {
+		return err
+	}
+	channel.PermissionOverwrites = append(slices.DeleteFunc(channel.PermissionOverwrites,
+		func(o *discordgo.PermissionOverwrite) bool { return o.ID == rights.ID }), &rights)
+	return nil
 }
 
 func withoutThreads(rights discordgo.PermissionOverwrite) (denied discordgo.PermissionOverwrite, changed bool) {

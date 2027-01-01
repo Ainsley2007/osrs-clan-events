@@ -22,7 +22,11 @@ Open a pull request from `develop` to `main` and merge it with **Create a merge 
 
 The boss and the skill of the week pay no points until `POINTS_START` is set. PBs and drop splits pay without it, from the first approval. Choose the first week that pays, add the date of its Sunday to `~/osrs-events/.env`, for example `POINTS_START=2027-02-07`, and [recreate the container](#2-create-app-directory-and-put-configsecrets-there). The boards then show the day.
 
-At its first start the new version renames `pb-proofs` to `#submissions`, with its messages and rights, and tries to keep threads out of its three channels. Discord may refuse that last part, because the invite has no rights for threads. Then the log of the container has a line `Members can start threads`, and an admin can deny the three rights for threads to @everyone by hand.
+At its first start the new version makes the category `╔═══Clan Competition═══╗` in the place of the old BOTW category. `pb-leaderboard` and `pb-proofs` move into it and get their new names, `🏅・pb-leaderboard` and `📸・pbs-and-splits`, with their messages and rights. `📊・leaderboards` and `🗳️・weekly-vote` are new. Members see the channel for the vote only from Friday to Sunday, while they can vote. Polls that are open at that moment stay in their old channel and still count. If no boss or skill runs, the bot starts the week by itself.
+
+The pictures of the bosses and skills come from the field `image_url` in Firebase; [the README](README.md#bosses-skills-and-their-pictures) tells how to fill it in. Older versions ignore that field, so you can do it before the update. Without it the cards have no picture.
+
+The new version also tries to keep threads out of its four channels. Discord may refuse that last part, because the invite has no rights for threads. Then the log of the container has a line `Members can start threads`, and an admin can deny the three rights for threads to @everyone by hand.
 
 The bot makes ten rank roles and gives everybody in the server one of them, also people without an account. For that, turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. Do this once for each application: the clan bot and the dev bot. The bot tries again about every 10 minutes, so it needs no restart. While it is off, the bot can't see who is in the server: only people who use the bot, are tagged on a PB or get points have a role, someone who leaves stays on the lists, and the log channel says so. In the server settings under **Roles**, the bot needs Manage Roles, and its own role must be above the ten. If that is not so, the log channel says it. The first time it also says how many members got a rank; there is no post per member. In a big server that first time takes some minutes, and the rest of the bot goes on meanwhile.
 
@@ -195,7 +199,7 @@ It reads the same bosses, skills and goals from Firebase as the clan bot. A chan
    docker compose -f docker-compose.dev.yml up -d
    ```
 
-6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it; it posts a test message and tells you if that fails. Then run `/setup-logging-channel` with that channel, add an account with `/accounts`, and `/start`.
+6. In Discord, make a text channel for the log messages, because `/setup-logging-channel` needs a channel that already exists. The bot must be able to see it and send messages in it; it posts a test message and tells you if that fails. Then run `/setup-logging-channel` with that channel, and add an account with `/accounts`. The week starts by itself, also without an account.
 
 The Watchtower that already runs updates the dev bot too. Do not add a second one.
 
@@ -203,8 +207,8 @@ The Watchtower that already runs updates the dev bot too. Do not add a second on
 
 `/dev-jump` moves the clock of the bot forward to the next Friday or Sunday 00:00 UTC. From there the clock runs on normally. Within a minute the bot does what is due:
 
-- **Friday**: the polls for the next week open.
-- **Sunday**: the polls close and the new week starts.
+- **Friday**: the polls for the next week open, and members see `🗳️・weekly-vote`.
+- **Sunday**: the polls close, that channel is hidden again and the new week starts. After the last week of a quarter there is also a post with its winners.
 
 Wait until the bot has done that before you jump again. A jump to Friday on a Friday or Saturday goes to the Friday after that: the running week ends first, then the next polls open. The clock only goes forward, and a jump survives a restart and an update.
 
@@ -220,7 +224,7 @@ Everyone has a fixed pace per week, so a full week from Sunday to Sunday shows e
 - Iris ends just under the minimum, Jaap reaches it only with two accounts together.
 - Kim only does skills, Luuk does nothing.
 
-They get ranks too, and rank-up posts with their names, but no roles, because they do not exist on Discord.
+They get ranks too, in the messages about new ranks with their names, and they can win a quarter, but they have no roles and get no notifications, because they do not exist on Discord.
 
 In a week that they join halfway they gain less, so fewer of them reach the minimum. Points of a week go to the quarter in which it started: after a jump over the start of a quarter the leaderboard is empty.
 
@@ -234,8 +238,8 @@ In a week that they join halfway they gain less, so fewer of them reach the mini
    sudo rm -r ~/osrs-events-dev/data
    ```
 
-2. In your private server, delete the **Clan Events** category, its three channels and the ten rank roles. The bot makes new ones and does not reuse the old ones.
-3. Start the bot with `docker compose -f docker-compose.dev.yml up -d`, and do step 6 of the setup again.
+2. In your private server, delete the category `╔═══Clan Competition═══╗`, its four channels and the ten rank roles. The bot makes new ones and does not reuse the old ones.
+3. Start the bot with `docker compose -f docker-compose.dev.yml up -d`, and do step 6 of the setup again. The bot starts a week by itself within a minute or so.
 
 ## Summary
 

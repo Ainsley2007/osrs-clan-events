@@ -66,7 +66,7 @@ func tags(users ...string) string {
 	return out
 }
 
-// lastProof returns the ID of the newest post in #submissions.
+// lastProof returns the ID of the newest post in the proofs channel.
 func (b *devBot) lastProof(t *testing.T) string {
 	t.Helper()
 	posts := b.discord.messages(t, proofsName)
@@ -219,7 +219,7 @@ func TestProofsPayWithoutAStart(t *testing.T) {
 	for name, start := range map[string]time.Time{"later": time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC), "not set": {}} {
 		t.Run(name, func(t *testing.T) {
 			runProofsFrom(t, start, func(t *testing.T, b *devBot) {
-				b.command("owner", "start")
+				b.startWeek(t)
 				b.startOfMinute(t)
 				b.gain(t, "Acc 12", 100_000)
 				b.approvePB(t, ada, "zulrah", "01:05.00", "✅ Zulrah · 01:05.00\nAda · 🥇 +3,000 points", "<@11>: +3,000 points")
@@ -250,13 +250,13 @@ func TestProofsPayWithoutAStart(t *testing.T) {
 
 func TestPointsFromBeforeTheStartAreOnTheQuarterCard(t *testing.T) {
 	runProofsFrom(t, time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC), func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		b.approvePB(t, ada, "zulrah", "01:05.00", "✅ Zulrah · 01:05.00\nAda · 🥇 +3,000 points", "<@11>: +3,000 points")
 		b.jump("owner", "sunday")
 		letSchedulerRun()
-		wantContains(t, "card of the quarter", b.card(t, "🏆").Description, "🥇 **<@11>** · 3,000 points")
+		wantContains(t, "card of the quarter", b.card(t, "🏆").Description, "🥇 <@11> · 3,000")
 	})
 }
 
@@ -321,17 +321,17 @@ func TestApprovalPassesABorder(t *testing.T) {
 		b.react(t, "owner", pb.ApproveEmoji, post)
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
-		b.wantRankPosts(t, emeraldPost(ada, "Acc 11"), emeraldPost(bram, "Acc 12"))
+		b.wantRankPosts(t, "⬆️ 2 new ranks\nGive them in the game:\n\n**Emerald**\n`Acc 11` <@11>\n`Acc 12` <@12>")
 		b.wantRoles(t, "11: Emerald", "12: Emerald", "13: Sapphire")
-		if log := b.discord.messages(t, "logs")[posts:]; len(log) != 3 || !strings.Contains(log[0].embeds[0].Description, "PB approved") {
-			t.Errorf("%d messages in the admin log, want the approval first and then two rank-up posts", len(log))
+		if log := b.discord.messages(t, "logs")[posts:]; len(log) != 2 || !strings.Contains(log[0].embeds[0].Description, "PB approved") {
+			t.Errorf("%d messages in the admin log, want the approval first and then the new ranks", len(log))
 		}
 	})
 }
 
 func TestWeeklyPostShowsNewPointsSoon(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		letSchedulerRun()
 		var posts []string
 		for i, user := range []string{ada, bram, cleo, dirk, emma} {
@@ -355,6 +355,6 @@ func TestWeeklyPostShowsNewPointsSoon(t *testing.T) {
 		if edits != 1 {
 			t.Errorf("%d updates of the weekly post for 5 approvals, want 1", edits)
 		}
-		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 **<@11>** · 3,000 points", "🥈 **<@12>** · 2,000 points")
+		wantContains(t, "board", b.card(t, "🏆").Description, "🥇 <@11> · 3,000", "🥈 <@12> · 2,000")
 	})
 }

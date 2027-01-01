@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -134,6 +135,11 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 func (b *devBot) start(t *testing.T) {
 	t.Helper()
 	b.build(t)
+	b.run(t)
+}
+
+// run starts the scheduler of a bot that build made.
+func (b *devBot) run(t *testing.T) {
 	sched := b.Scheduler(b.store)
 	sched.Start(t.Context())
 	pbBoard, board := b.pbBoard, b.leaderboardService
@@ -171,7 +177,7 @@ func (b *devBot) build(t *testing.T) {
 	points := competition.NewPointsService(b.store, b.pointsStart)
 	api := api{session: session}
 	problems := newProblemLog(b.store, api)
-	board := newEventBoard(b.store, points, api, problems)
+	board := newEventBoard(b.store, points, api, problems, b.metrics)
 	members := newMemberKeeper(b.store, api, board.refreshSoon)
 	votes := competition.NewVoteService(b.store, b.metrics, &voteBoard{api: api}, problems)
 	pbBoard := newPBBoard(b.store, api, problems)
@@ -230,6 +236,20 @@ func (b *devBot) beginCommand(user, name string, options ...*discordgo.Applicati
 	}})
 }
 
+// startWeek starts what does not run, without waiting for the scheduler.
+func (b *devBot) startWeek(t *testing.T) {
+	t.Helper()
+	started, err := b.eventService.StartWeek(t.Context(), "g1", new(sync.Mutex))
+	var running *competition.WeekRunningError
+	switch {
+	case err == nil:
+		b.problems.WeekStarted(t.Context(), "g1", started)
+	case !errors.As(err, &running):
+		t.Fatalf("StartWeek: %v", err)
+	}
+	_ = b.initializer.Publish(t.Context(), "g1", true) // some tests have trouble with Discord
+}
+
 func (b *devBot) jump(user, day string) string {
 	return b.command(user, "dev-jump", &discordgo.ApplicationCommandInteractionDataOption{
 		Name: "to", Type: discordgo.ApplicationCommandOptionString, Value: day})
@@ -271,7 +291,7 @@ func wantContains(t *testing.T, what, got string, wants ...string) {
 
 func TestDevJumpPlaysAWholeRound(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		wantContains(t, "/start reply", b.command("owner", "start"), "✅ **The week started**")
+		b.startWeek(t)
 		first := map[database.EventType]string{
 			database.EventTypeBOTW: b.event(t, database.EventTypeBOTW).MetricJSONID,
 			database.EventTypeSOTW: b.event(t, database.EventTypeSOTW).MetricJSONID,
@@ -312,7 +332,7 @@ func TestDevJumpPlaysAWholeRound(t *testing.T) {
 
 func TestDevJumpFromFridayToFridayEndsTheWeekFirst(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		wantContains(t, "reply", b.jump("owner", "friday"), "Friday 8 January 2027", "running week ends", "Then the polls")
@@ -330,7 +350,7 @@ func TestDevJumpFromFridayToFridayEndsTheWeekFirst(t *testing.T) {
 
 func TestDevJumpToSundayWithoutPollsDrawsAtRandom(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "sunday")
 		letSchedulerRun()
 		b.wantWeek(t, 2, "2027-01-03 00:00:00", database.PickedByRandom)
@@ -339,7 +359,7 @@ func TestDevJumpToSundayWithoutPollsDrawsAtRandom(t *testing.T) {
 
 func TestDevJumpSurvivesARestart(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "friday")
 		letSchedulerRun()
 		b.stop()
@@ -355,7 +375,7 @@ func TestDevJumpSurvivesARestart(t *testing.T) {
 
 func TestDevJumpDuringARollover(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.jump("owner", "sunday")
 		b.hiscores.onFetch = func() {
 			if _, err := b.devClock.JumpTo(time.Sunday); err != nil {
@@ -371,11 +391,7 @@ func TestDevJumpDuringARollover(t *testing.T) {
 
 func TestDevJumpWithoutARunningWeek(t *testing.T) {
 	runDevBot(t, func(t *testing.T, b *devBot) {
-		wantContains(t, "reply", b.jump("owner", "friday"), "Friday 1 January 2027", "No week is running", "/start")
-		letSchedulerRun()
-		if n := len(b.discord.polls); n != 0 {
-			t.Errorf("%d polls without a running week, want none", n)
-		}
+		wantContains(t, "reply", b.jump("owner", "friday"), "Friday 1 January 2027", "No week is running yet. The bot starts one by itself.")
 	})
 }
 

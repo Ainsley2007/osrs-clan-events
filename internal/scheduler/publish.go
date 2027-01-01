@@ -19,7 +19,7 @@ const publishTimeout = 40 * time.Second
 const problemWeekChange = "week-change"
 
 // ProblemNotStarted is the problem that no event of a type runs since a week
-// change broke off. Only /start solves it.
+// change broke off. The next start solves it.
 func ProblemNotStarted(eventType database.EventType) string {
 	return "not-started/" + string(eventType)
 }
@@ -55,6 +55,9 @@ func (s *Scheduler) changeOf(guildID string) *guildChange {
 // publishChanges shows the changes on Discord. The admins hear about a week
 // change even during a shutdown; the rest is done again at the next start.
 func (s *Scheduler) publishChanges(shutdown context.Context) {
+	for _, guildID := range s.takeUnpublished() {
+		s.changeOf(guildID).weekChanged = true
+	}
 	if len(s.toPublish) == 0 {
 		return
 	}
@@ -84,7 +87,7 @@ func (s *Scheduler) publishChanges(shutdown context.Context) {
 func (s *Scheduler) tellAdmins(ctx context.Context, guildID string, change *guildChange) {
 	for _, failed := range change.notStarted {
 		s.problems.Report(ctx, guildID, ProblemNotStarted(failed.eventType),
-			fmt.Sprintf("⚠️ The %s ended, but the next one could not start: %v. Start it with `/start`.", eventName(failed.eventType), failed.err))
+			fmt.Sprintf("⚠️ The %s ended, but the next one could not start: %v. The bot tries again by itself", eventName(failed.eventType), failed.err))
 	}
 	if change.problem != "" {
 		s.problems.Report(ctx, guildID, problemWeekChange,

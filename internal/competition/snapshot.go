@@ -53,7 +53,7 @@ func (s *SnapshotService) CreateInitialSnapshots(ctx context.Context, eventID in
 }
 
 // CreateInitialSnapshotsWithResult records the starting value of the metric
-// for every account in the guild.
+// for every account in the guild. A guild without accounts is not an error.
 func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, eventID int64, guildID, metricName string) (*InitialSnapshotResult, error) {
 	startTime := time.Now()
 	accounts, err := s.store.AccountsByGuild(ctx, guildID)
@@ -62,7 +62,7 @@ func (s *SnapshotService) CreateInitialSnapshotsWithResult(ctx context.Context, 
 	}
 
 	if len(accounts) == 0 {
-		return nil, fmt.Errorf("no participants found")
+		return &InitialSnapshotResult{}, nil
 	}
 
 	event, err := s.store.Event(ctx, eventID)

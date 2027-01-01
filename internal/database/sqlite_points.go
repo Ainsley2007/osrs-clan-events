@@ -58,16 +58,25 @@ func insertPointPayout(ctx context.Context, e execer, p *PointPayout) error {
 	return nil
 }
 
+// winnersPostDue is what winners_post holds until the post is there. After that it
+// is the ID of the message, and "" means that the quarter gets no post.
+const winnersPostDue = "due"
+
 // SettleQuarter stores the bonuses of a quarter and marks it as settled, in one
-// transaction. It stores nothing and returns false if it was settled before.
+// transaction. If there are any, a post about the winners is due. It stores nothing
+// and returns false if it was settled before.
 func (s *SQLiteStore) SettleQuarter(ctx context.Context, guildID, quarter string, bonuses []*PointPayout, settledAt time.Time) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO settled_quarters (guild_id, quarter, settled_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-		guildID, quarter, settledAt)
+	post := ""
+	if len(bonuses) > 0 {
+		post = winnersPostDue
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO settled_quarters (guild_id, quarter, settled_at, winners_post) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		guildID, quarter, settledAt, post)
 	if err != nil {
 		return false, fmt.Errorf("mark %s as settled: %w", quarter, err)
 	}
@@ -140,20 +149,54 @@ func (s *SQLiteStore) PaidMembers(ctx context.Context, guildID string, source Po
 	return members, err
 }
 
-// QuarterBonuses returns who got a bonus for a quarter, highest first.
-func (s *SQLiteStore) QuarterBonuses(ctx context.Context, guildID, quarter string) ([]QuarterScore, error) {
+// WinnersPosts returns the quarters of a guild whose winners still need a post,
+// oldest first, and the messages that are there for earlier ones.
+func (s *SQLiteStore) WinnersPosts(ctx context.Context, guildID string) (due, messageIDs []string, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT quarter, winners_post FROM settled_quarters WHERE guild_id = ? AND winners_post != '' ORDER BY quarter`, guildID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var quarter, post string
+		if err := rows.Scan(&quarter, &post); err != nil {
+			return nil, nil, err
+		}
+		if post == winnersPostDue {
+			due = append(due, quarter)
+		} else {
+			messageIDs = append(messageIDs, post)
+		}
+	}
+	return due, messageIDs, rows.Err()
+}
+
+// SaveWinnersPost stores the message about the winners of a quarter.
+func (s *SQLiteStore) SaveWinnersPost(ctx context.Context, guildID, quarter, messageID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE settled_quarters SET winners_post = ? WHERE guild_id = ? AND quarter = ?`, messageID, guildID, quarter)
+	return err
+}
+
+// QuarterBonuses returns who got a bonus for a quarter, highest first, with the
+// points that they had without it.
+func (s *SQLiteStore) QuarterBonuses(ctx context.Context, guildID, quarter string) ([]QuarterBonus, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT discord_user_id, amount FROM point_payouts
-		WHERE guild_id = ? AND quarter = ? AND source = ? ORDER BY amount DESC, discord_user_id`,
-		guildID, quarter, PointSourceQuarterTop3)
+		SELECT discord_user_id,
+			SUM(CASE WHEN source = ?1 THEN amount ELSE 0 END) AS bonus,
+			SUM(CASE WHEN source != ?1 THEN amount ELSE 0 END)
+		FROM point_payouts
+		WHERE guild_id = ?2 AND quarter = ?3
+		GROUP BY discord_user_id HAVING bonus > 0
+		ORDER BY bonus DESC, discord_user_id`,
+		PointSourceQuarterTop3, guildID, quarter)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var bonuses []QuarterScore
+	var bonuses []QuarterBonus
 	for rows.Next() {
-		var bonus QuarterScore
-		if err := rows.Scan(&bonus.DiscordUserID, &bonus.Points); err != nil {
+		var bonus QuarterBonus
+		if err := rows.Scan(&bonus.DiscordUserID, &bonus.Bonus, &bonus.Points); err != nil {
 			return nil, err
 		}
 		bonuses = append(bonuses, bonus)

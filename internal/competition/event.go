@@ -15,6 +15,7 @@ import (
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
+	"osrs-events/internal/usererr"
 )
 
 // EventService starts BOTW and SOTW events.
@@ -43,6 +44,8 @@ var ErrEventAlreadyRunning = errors.New("event already running")
 // Remote Config pool.
 var ErrMetricNotInPool = errors.New("not in the pool")
 
+const errNoPools = usererr.Error("Firebase gave no list of bosses and skills")
+
 // prepareBOTWEvent builds a BOTW event (not persisted). Caller must CreateEvent and then create initial snapshots.
 // An empty bossName draws a random boss.
 func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, startTime time.Time, bossName string) (*database.Event, string, error) {
@@ -58,7 +61,7 @@ func (s *EventService) prepareBOTWEvent(ctx context.Context, guildID string, sta
 	}
 	config, err := s.configProvider.FetchOSRSConfig(ctx)
 	if err != nil {
-		return nil, "", fmt.Errorf("fetch OSRS config: %w", err)
+		return nil, "", fmt.Errorf("%w: %w", errNoPools, err)
 	}
 	if len(config.Bosses) == 0 {
 		return nil, "", fmt.Errorf("no bosses configured")
@@ -116,7 +119,7 @@ func (s *EventService) prepareSOTWEvent(ctx context.Context, guildID string, sta
 	}
 	config, err := s.configProvider.FetchOSRSConfig(ctx)
 	if err != nil {
-		return nil, "", fmt.Errorf("fetch OSRS config: %w", err)
+		return nil, "", fmt.Errorf("%w: %w", errNoPools, err)
 	}
 	if len(config.Skills) == 0 {
 		return nil, "", fmt.Errorf("no skills configured")

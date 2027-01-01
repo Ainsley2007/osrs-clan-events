@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -101,6 +102,10 @@ type mockCompletionEvents struct {
 	commitCount       int
 }
 
+func (m *mockCompletionEvents) StartWeek(context.Context, string, sync.Locker) (*competition.StartedWeek, error) {
+	return nil, &competition.WeekRunningError{}
+}
+
 func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error) {
 	if m.prepareRolloverFn != nil {
 		return m.prepareRolloverFn(ctx, guildID, eventType, startTime)
@@ -121,17 +126,20 @@ func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared
 // noopVotes is a vote service without polls.
 type noopVotes struct{}
 
-func (noopVotes) OpenPolls(context.Context, time.Time)                 {}
+func (noopVotes) OpenPolls(context.Context, time.Time) []string        { return nil }
 func (noopVotes) ClosePolls(context.Context, time.Time, time.Duration) {}
 func (noopVotes) RemoveUsedPolls(context.Context, time.Time)           {}
 
 // noopDiscord is the Discord side of the scheduler, without Discord.
 type noopDiscord struct{}
 
-func (noopDiscord) Publish(context.Context, string, bool) error    { return nil }
-func (noopDiscord) Remind(context.Context, string)                 {}
-func (noopDiscord) Report(context.Context, string, string, string) {}
-func (noopDiscord) Solve(context.Context, string, string, string)  {}
+func (noopDiscord) Publish(context.Context, string, bool) error                   { return nil }
+func (noopDiscord) IsIn(string) bool                                              { return true }
+func (noopDiscord) WeekStarted(context.Context, string, *competition.StartedWeek) {}
+func (noopDiscord) WeekNotStarted(context.Context, string, error)                 {}
+func (noopDiscord) Remind(context.Context, string)                                {}
+func (noopDiscord) Report(context.Context, string, string, string)                {}
+func (noopDiscord) Solve(context.Context, string, string, string)                 {}
 func (noopDiscord) ReportMissingAccounts(context.Context, string, []*database.MissingAccountNotification) {
 }
 func (noopDiscord) SendAccountNotFoundDM(context.Context, *database.MissingAccountNotification) error {
@@ -143,10 +151,10 @@ func (noopDiscord) SendRolloverCompleteLog(context.Context, string, []RolloverEv
 // noopRanks is separate, because Publisher also has a method Publish.
 type noopRanks struct{}
 
-func (noopRanks) Settle(context.Context) error { return nil }
-func (noopRanks) CheckAll(string)              {}
-func (noopRanks) Due() <-chan struct{}         { return nil }
-func (noopRanks) Publish(context.Context)      {}
+func (noopRanks) Settle(context.Context) error     { return nil }
+func (noopRanks) CheckAll(string)                  {}
+func (noopRanks) Due() <-chan struct{}             { return nil }
+func (noopRanks) Publish(context.Context) []string { return nil }
 
 func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshots) *Scheduler {
 	return completionSchedulerWithEvents(store, snapshot, &mockCompletionEvents{})

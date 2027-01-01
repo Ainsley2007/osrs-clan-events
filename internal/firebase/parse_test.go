@@ -26,6 +26,24 @@ func TestParseOSRSConfig(t *testing.T) {
 	}
 }
 
+// A picture is optional, and a mistake in it does not cost the pool.
+func TestParsePictures(t *testing.T) {
+	got, err := parseOSRSConfig(
+		`[{"name":"Nex","image_url":"https://pictures.example/nex.png"},{"name":"Zulrah","image_url":5},{"name":"Vorkath","image_url":null}]`,
+		`[{"name":"Attack","image_url":{"a":1}},{"name":"Fishing","image_url":"fishing.png"}]`,
+	)
+	if err != nil {
+		t.Fatalf("parseOSRSConfig: %v", err)
+	}
+	want := &OSRSConfig{
+		Bosses: []BossConfig{{Name: "Nex", ImageURL: "https://pictures.example/nex.png"}, {Name: "Zulrah"}, {Name: "Vorkath"}},
+		Skills: []SkillConfig{{Name: "Attack"}, {Name: "Fishing", ImageURL: "fishing.png"}},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("parseOSRSConfig() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestParseOSRSConfigErrors(t *testing.T) {
 	tests := []struct {
 		name                   string

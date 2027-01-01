@@ -68,7 +68,7 @@ func (b *devBot) goMissing(t *testing.T, rsn string) shownMessage {
 
 func TestChangeTheNameInThePrivateMessage(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.gain(t, "Acc 11", 40)
 		message := b.goMissing(t, "Acc 11")
 		button := message.rows[0].Components[0]
@@ -148,7 +148,7 @@ func TestNewNameOfSomebodyWhoLeft(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			runProofs(t, func(t *testing.T, b *devBot) {
-				b.command("owner", "start")
+				b.startWeek(t)
 				message := b.goMissing(t, "Acc 11")
 				trouble(t, b)
 				if _, err := b.store.Participant(t.Context(), ada, "g1"); !errors.Is(err, database.ErrNotFound) {
@@ -185,7 +185,7 @@ func (b *devBot) answerAboutMembers(status int, body string) {
 
 func TestAdminsHearAboutMissingAccounts(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.discord.takeAdminLog()
 		b.hiscoresSay(map[string]error{"Acc 11": errNotFound, "Acc 12": errNotFound})
 		nextHour()

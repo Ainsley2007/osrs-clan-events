@@ -16,6 +16,8 @@ type mockInitializerPBStore struct {
 func (m *mockInitializerPBStore) Guild(context.Context, string) (*database.Guild, error) {
 	return nil, fmt.Errorf("not implemented")
 }
+func (m *mockInitializerPBStore) SetVoteOpen(context.Context, string, bool) error { return nil }
+
 func (m *mockInitializerPBStore) SaveGuild(context.Context, *database.Guild) error {
 	return fmt.Errorf("not implemented")
 }

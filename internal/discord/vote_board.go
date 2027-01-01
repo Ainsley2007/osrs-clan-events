@@ -121,6 +121,17 @@ func (b *voteBoard) RemovePoll(ctx context.Context, channelID, messageID string)
 	return resultRemoved, nil
 }
 
+func (b *voteBoard) IsVisible(ctx context.Context, channelID string) (bool, error) {
+	channel, err := b.api.channel(ctx, channelID)
+	if isRefused(err) {
+		return false, nil // it is gone, or the bot can't see it
+	}
+	if err != nil {
+		return false, err
+	}
+	return everyoneRights(channel.GuildID, channel).Deny&discordgo.PermissionViewChannel == 0, nil
+}
+
 func pollRemovalErr(err error) error {
 	if isRefused(err) {
 		return fmt.Errorf("%w: %w", competition.ErrPollRemovalRefused, err)

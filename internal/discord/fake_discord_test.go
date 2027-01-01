@@ -28,6 +28,7 @@ type fakeDiscord struct {
 	polls      []*fakePoll               // also deleted ones
 	replies    []string                  // what the admin sees
 	adminLog   []string                  // embeds in the channel "logs"
+	weekLog    []string                  // messages about a week that the bot started; they come in every test
 	colors     []int                     // of the embeds in adminLog
 	adminCards []*discordgo.MessageEmbed // the same as in adminLog
 	avatars    map[string]string         // hashes of pictures by user ID
@@ -84,6 +85,9 @@ type fakeMessage struct {
 	buttons    []string
 	nonce      string
 	file       []byte
+	container  string   // its text
+	color      int      // of the container
+	notified   []string // user IDs that get a notification
 }
 
 type fakePoll struct {
@@ -210,7 +214,11 @@ func fakeReply(r *http.Request, status int, body string, header map[string]strin
 }
 
 type sentRow struct {
-	Components []struct {
+	Type        discordgo.ComponentType
+	AccentColor int `json:"accent_color"`
+	Components  []struct {
+		Type        discordgo.ComponentType
+		Content     string
 		CustomID    string `json:"custom_id"`
 		Label       string
 		Style       discordgo.ButtonStyle
@@ -230,11 +238,14 @@ type sentToDiscord struct {
 	Name, Content string
 	ParentID      string `json:"parent_id"`
 	Type          discordgo.ChannelType
+	Position      *int
 	Overwrites    []*discordgo.PermissionOverwrite `json:"permission_overwrites"`
 	Poll          *discordgo.Poll
 	Embeds        []*discordgo.MessageEmbed
 	Data          fakeReplyData
 	Components    *[]sentRow
+	Mentions      discordgo.MessageAllowedMentions `json:"allowed_mentions"`
+	Flags         discordgo.MessageFlags
 	Nonce         string
 	EnforceNonce  bool   `json:"enforce_nonce"`
 	Recipient     string `json:"recipient_id"`
@@ -251,8 +262,22 @@ func (d *fakeDiscord) answer(r *http.Request, path string, body []byte) (int, st
 	if parts[len(parts)-2] == "permissions" {
 		_ = json.Unmarshal(body, &sent.rights)
 	}
+	for _, card := range sent.Embeds {
+		if card.Thumbnail != nil && strings.Contains(card.Thumbnail.URL, "refused") {
+			return http.StatusBadRequest, `{"message":"Invalid Form Body","code":50035}`
+		}
+	}
 	if status, reply := checkPicture(slices.Concat(sent.Embeds, sent.Data.Embeds), file); status != 0 {
 		return status, reply
+	}
+	if sent.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(body, &fields)
+		for _, field := range []string{"content", "embeds", "sticker_ids", "poll"} {
+			if value, ok := fields[field]; ok {
+				return http.StatusBadRequest, fmt.Sprintf(`{"message":"%s is %s in a message with components V2","code":50035}`, field, strings.ReplaceAll(string(value), `"`, "'"))
+			}
+		}
 	}
 	name := sent.Name + sent.Content
 	if name == "" && len(sent.Embeds) > 0 {
@@ -349,6 +374,9 @@ func (d *fakeDiscord) answerGuildChannels(method string, body []byte, sent sentT
 	case http.MethodPost:
 		channel := d.add(sent.Name, sent.ParentID, sent.Type)
 		channel.PermissionOverwrites = sent.Overwrites
+		if sent.Position != nil {
+			channel.Position = *sent.Position
+		}
 		d.made = append(d.made, sent.Name)
 		return http.StatusOK, asJSON(channel.Channel)
 	case http.MethodPatch:
@@ -393,6 +421,7 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 	if rest[0] == "permissions" {
 		rights := sent.rights
 		channel.PermissionOverwrites = append(slices.DeleteFunc(channel.PermissionOverwrites, func(o *discordgo.PermissionOverwrite) bool { return o.ID == rest[1] }), &rights)
+		channel.hidden = !channel.isVisibleTo("bot")
 		return http.StatusNoContent, ""
 	}
 	if len(rest) == 1 && r.Method == http.MethodGet {
@@ -409,7 +438,18 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 			return http.StatusOK, asJSON(channel.messages[i].json())
 		}
 		message := &fakeMessage{id: d.newID(), author: "bot", content: sent.Content, embeds: sent.Embeds, nonce: sent.Nonce, file: sent.file}
-		message.setButtons(sent.Components)
+		if sent.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
+			container := (*sent.Components)[0]
+			message.container, message.color = container.Components[0].Content, container.AccentColor
+			for _, id := range sent.Mentions.Users {
+				if strings.Contains(message.container, "<@"+id+">") {
+					message.notified = append(message.notified, id)
+				}
+			}
+			name, _, _ = strings.Cut(message.container, "\n")
+		} else {
+			message.setButtons(sent.Components)
+		}
 		if sent.Poll != nil {
 			message.poll = &fakePoll{channelID: id, question: sent.Poll.Question.Text, endsAt: time.Now().Add(time.Duration(sent.Poll.Duration) * time.Hour)}
 			for _, answer := range sent.Poll.Answers {
@@ -421,6 +461,10 @@ func (d *fakeDiscord) answerChannel(r *http.Request, id string, rest []string, s
 		channel.messages = append(channel.messages, message)
 		if id == "logs" {
 			for _, embed := range sent.Embeds {
+				if strings.HasPrefix(embed.Description, "✅ **The week started**") {
+					d.weekLog = append(d.weekLog, embed.Description)
+					continue
+				}
 				d.adminLog = append(d.adminLog, embed.Title+" "+embed.Description)
 				d.colors = append(d.colors, embed.Color)
 				d.adminCards = append(d.adminCards, embed)
@@ -470,6 +514,19 @@ func (m *fakeMessage) setButtons(rows *[]sentRow) {
 	}
 }
 
+// isVisibleTo reports whether someone without roles has View Channel.
+func (c *fakeChannel) isVisibleTo(userID string) bool {
+	visible := true
+	for _, id := range []string{"g1", userID} {
+		for _, o := range c.PermissionOverwrites {
+			if o.ID == id && (o.Allow|o.Deny)&discordgo.PermissionViewChannel != 0 {
+				visible = o.Allow&discordgo.PermissionViewChannel != 0
+			}
+		}
+	}
+	return visible
+}
+
 func (d *fakeDiscord) delete(channelID string) {
 	d.channels = slices.DeleteFunc(d.channels, func(c *fakeChannel) bool { return c.ID == channelID })
 	for _, channel := range d.channels {
@@ -496,6 +553,9 @@ func (m *fakeMessage) json() map[string]any {
 	out := map[string]any{"id": m.id, "type": m.kind, "content": m.content, "embeds": m.embeds, "author": map[string]string{"id": m.author}}
 	if m.button != "" {
 		out["components"] = []any{map[string]any{"type": 1, "components": []any{map[string]any{"type": 2, "style": 3, "label": m.label, "custom_id": m.button}}}}
+	}
+	if m.container != "" {
+		out["components"] = []any{map[string]any{"type": 17, "accent_color": m.color, "components": []any{map[string]any{"type": 10, "content": m.container}}}}
 	}
 	var reactions []*discordgo.MessageReactions
 	for _, emoji := range []string{"✅", "❌"}[:min(m.reactions, 2)] {
@@ -548,15 +608,15 @@ func (d *fakeDiscord) messages(t *testing.T, channelName string) []fakeMessage {
 	return out
 }
 
-// weeklyPost returns the last message in #weekly-boss-and-skill that is not about a poll.
+// weeklyPost returns the last weekly post.
 func (d *fakeDiscord) weeklyPost(t *testing.T) fakeMessage {
 	t.Helper()
 	for _, message := range slices.Backward(d.messages(t, eventsName)) {
-		if message.poll == nil && message.resultOf == "" {
+		if message.poll == nil && message.resultOf == "" && message.container == "" {
 			return message
 		}
 	}
-	t.Fatal("no weekly post in #weekly-boss-and-skill")
+	t.Fatal("no weekly post")
 	return fakeMessage{}
 }
 

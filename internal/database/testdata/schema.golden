@@ -114,7 +114,9 @@ pb_proofs_channel_id TEXT,
 interval_day TEXT DEFAULT 'Sunday',
 interval_time TEXT DEFAULT '22:00',
 events_category_id TEXT NOT NULL DEFAULT '',
-events_channel_id TEXT NOT NULL DEFAULT ''
+events_channel_id TEXT NOT NULL DEFAULT '',
+vote_channel_id TEXT NOT NULL DEFAULT '',
+vote_open BOOLEAN NOT NULL DEFAULT 0
 )
 
 -- table member_ranks
@@ -297,6 +299,7 @@ CREATE TABLE settled_quarters (
 guild_id TEXT NOT NULL,
 quarter TEXT NOT NULL,
 settled_at DATETIME NOT NULL,
+winners_post TEXT NOT NULL DEFAULT '',
 PRIMARY KEY (guild_id, quarter)
 )
 
@@ -347,7 +350,7 @@ id | guild_id | type | week_number | metric_json_id | bosses_to_track | start_ti
 guild_id | type | week_start | metric_json_id
 
 -- rows guilds
-guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | interval_day | interval_time | events_category_id | events_channel_id
+guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | interval_day | interval_time | events_category_id | events_channel_id | vote_channel_id | vote_open
 
 -- rows member_ranks
 guild_id | discord_user_id | rank | told_rank | role_rank | post_key | post_rank | post_channel_id | post_after
@@ -424,7 +427,7 @@ id | guild_id | discord_user_id | source | amount | quarter | once_key | reason 
 guild_id | rank | role_id | name | picture_id | color
 
 -- rows settled_quarters
-guild_id | quarter | settled_at
+guild_id | quarter | settled_at | winners_post
 
 -- rows snapshots
 id | event_id | account_id | start_value | current_value

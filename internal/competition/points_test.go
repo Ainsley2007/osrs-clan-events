@@ -40,7 +40,7 @@ func runPoints(t *testing.T, start time.Time, test func(p *pointsTest)) {
 			t.Fatalf("NewSQLiteStore: %v", err)
 		}
 		defer store.Close()
-		db, err := sql.Open("sqlite", path)
+		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)") // waits while the store writes
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -207,8 +207,8 @@ func TestPayWeekTellsWhoGotPoints(t *testing.T) {
 	pay(week, map[string][]int64{"a": {100, 0}, "b": {60, 60}, "c": {99}}, "2 members got points", paid)
 	pay(week, map[string][]int64{"a": {100}}, "1 member got points", paid)
 	pay(week, map[string][]int64{"a": {99}}, "no points, because nobody reached the minimum")
-	pay(week.AddDate(0, 0, 7), map[string][]int64{"a": {100}}, "no points, because the first week that pays starts on Sunday 14 February 2027")
-	pay(time.Time{}, map[string][]int64{"a": {100}}, "no points, because points have not started yet")
+	pay(week.AddDate(0, 0, 7), map[string][]int64{"a": {100}}, "no points, because points for the boss and the skill start on Sunday 14 February 2027")
+	pay(time.Time{}, map[string][]int64{"a": {100}}, "no points, because points for the boss and the skill have not started yet")
 }
 
 func TestTopThreeNeedsTheMinimum(t *testing.T) {
@@ -325,8 +325,8 @@ func TestQuarterStarts(t *testing.T) {
 			if next := QuarterOf(q.End()); next == q || next.Start() != q.End() {
 				t.Errorf("after %s comes %s", q, next)
 			}
-			if parsed, err := parseQuarter(q.String()); err != nil || parsed != q {
-				t.Errorf("parseQuarter(%q) = %v, %v", q, parsed, err)
+			if parsed, err := ParseQuarter(q.String()); err != nil || parsed != q {
+				t.Errorf("ParseQuarter(%q) = %v, %v", q, parsed, err)
 			}
 		}
 	}
@@ -334,8 +334,8 @@ func TestQuarterStarts(t *testing.T) {
 		t.Errorf("quarter lengths = %v, want %v", lengths, want)
 	}
 	for _, bad := range []string{"", "2027", "2027-Q0", "2027-Q5", "2027-Q1x"} {
-		if _, err := parseQuarter(bad); err == nil {
-			t.Errorf("parseQuarter(%q) succeeded", bad)
+		if _, err := ParseQuarter(bad); err == nil {
+			t.Errorf("ParseQuarter(%q) succeeded", bad)
 		}
 	}
 }
@@ -405,7 +405,7 @@ func TestQuarterBonus(t *testing.T) {
 			p.Errorf("QuarterStandings() = %v, %v, want an empty second quarter", standings, err)
 		}
 		winners, err := p.points.QuarterWinners(p.Context(), "g1", Quarter{2027, 1})
-		if want := []QuarterStanding{{"e", 30000, 1}, {"c", 20000, 2}, {"d", 20000, 2}}; err != nil || !cmp.Equal(winners, want) {
+		if want := []QuarterWinner{{"e", 3*7000 + 2000 + 3500, 30000, 1}, {"c", 3*7000 + 2000 + 500, 20000, 2}, {"d", 3*7000 + 2000 + 500, 20000, 2}}; err != nil || !cmp.Equal(winners, want) {
 			p.Errorf("QuarterWinners() = %v, %v, want %v", winners, err, want)
 		}
 		p.wantTotals(map[string]int{"e": 3*7000 + 2000 + 3500 + 30000})

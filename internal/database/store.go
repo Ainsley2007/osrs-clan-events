@@ -44,7 +44,7 @@ const (
 type PickedBy string
 
 // Ways to choose a boss or skill. Events from before the weekly vote, and
-// events started with /start, have PickedByUnknown.
+// those of a week that the bot started outside a week change, have PickedByUnknown.
 const (
 	PickedByUnknown   PickedBy = ""
 	PickedByAdmin     PickedBy = "admin"
@@ -95,13 +95,15 @@ const (
 
 // Guild holds a Discord server's bot configuration: the channels and categories
 // the bot manages, and the weekly rollover schedule. The BOTW and SOTW channels
-// and the three old categories are from before the Clan Events category; the bot
+// and the three old categories are from before the one category of the bot; it
 // removes them and empties their fields.
 type Guild struct {
 	GuildID                string
 	LogChannelID           string
 	EventsCategoryID       string
 	EventsChannelID        string
+	VoteChannelID          string
+	VoteOpen               bool // members can vote in the vote channel now
 	BOTWCategoryID         string
 	BOTWChannelID          string
 	BOTWOverallChannelID   string
@@ -374,11 +376,18 @@ type MemberRank struct {
 	ToldRank      int // the rank that the admins know of
 	RoleRank      int // the rank whose role the member has, 0 before the first check, or RoleRankUnknown
 	// The post about a change that may be on Discord already; PostKey is empty
-	// if there is none.
+	// if there is none. Members who are in one post have the same key.
 	PostKey       string
 	PostRank      int
 	PostChannelID string
 	PostAfter     string // the ID of the post is higher than this
+}
+
+// QuarterBonus is what a member of the top 3 of a quarter got.
+type QuarterBonus struct {
+	DiscordUserID string
+	Bonus         int
+	Points        int // of the quarter, without the bonus
 }
 
 // GuildQuarter is a quarter in a guild.

@@ -101,7 +101,7 @@ A separate PB Category for an alternate ruleset of the same activity (for exampl
 _Avoid_: Shared leaderboard lane, mode flag on one category
 
 **Proof Queue**:
-The moderation stream of Pending Submissions and Drop Splits shown in the `#submissions` channel. The post of an approved one stays there, green and with its picture.
+The moderation stream of Pending Submissions and Drop Splits shown in the `📸・pbs-and-splits` channel. The post of an approved one stays there, green and with its picture.
 _Avoid_: Leaderboard feed, audit log
 
 **PB Moderation Reaction**:
@@ -143,11 +143,11 @@ The boss or skill chosen for one Weekly Competition week (for example Fletching 
 _Avoid_: PB Category, activity slug
 
 **Metric Pool**:
-The configured set of bosses or skills eligible to be chosen as the Competition Metric for a new week.
+The configured set of bosses or skills eligible to be chosen as the Competition Metric for a new week, with their goals and pictures. It is in Firebase Remote Config.
 _Avoid_: Leaderboard group, command choices
 
 **Weekly Post**:
-The one message per week in the `#weekly-boss-and-skill` channel with the live standings of BOTW, SOTW and the Quarter, and the buttons My accounts and My rank. When the week ends it shrinks to the Finished Card without buttons, and the next week gets a new message.
+The one message per week in the `📊・leaderboards` channel with the live standings of BOTW, SOTW and the Quarter, and the buttons My accounts and My rank. When the week ends it shrinks to the Finished Card without buttons, and the next week gets a new message.
 _Avoid_: Dashboard, weekly board, leaderboard message
 
 **Finished Card**:
@@ -159,8 +159,12 @@ A week before the points for the boss and the skill start. It has a Weekly Post 
 _Avoid_: Test week, trial
 
 **Weekly Poll**:
-The Discord poll in which the clan votes for the next Competition Metric, one for BOTW and one for SOTW, open from Friday to Sunday 00:00 UTC. Its options are Crowd Favourite, Run It Back and Mystery Pick.
+The Discord poll in which the clan votes for the next Competition Metric, one for BOTW and one for SOTW, open from Friday to Sunday 00:00 UTC in the Vote Channel. There is none for a type that has a Forced Pick already. Its options are Crowd Favourite, Run It Back and Mystery Pick.
 _Avoid_: Survey, ballot
+
+**Vote Channel**:
+The `🗳️・weekly-vote` channel with the Weekly Polls. Members see it only while a poll in it is open.
+_Avoid_: Poll post, Weekly Post
 
 **Crowd Favourite**:
 The Weekly Poll option for the Competition Metric with the highest score: votes in past Weekly Polls plus members who reached the minimum in past weeks. Never the current Competition Metric; left out when nothing has a score.
@@ -206,6 +210,10 @@ _Avoid_: Active week, participation
 The points for the top 3 of a Quarter among members with at least 4 Joined Weeks, paid after the last week of that Quarter is paid.
 _Avoid_: Season prize
 
+**Winners Post**:
+The message in the `📊・leaderboards` channel about who got a Quarter Bonus, posted once when the Quarter has closed and never changed. It notifies the winners.
+_Avoid_: Finished Card, announcement
+
 **Participant**:
 Everybody in the server, except bots, with or without an account. The bot reads the full member list to know them. Whoever leaves the server is no longer a Participant, but their accounts, points and Rank are kept for when they come back.
 _Avoid_: Signed-up member, player with an account
@@ -219,8 +227,12 @@ The Discord role of a Rank, made by the bot. Everybody in the server has exactly
 _Avoid_: Clan rank, in-game rank
 
 **Rank-up Post**:
-The log-channel message that tells admins which Rank to give a member in the game, with a button to mark it as done. A lowered Rank gets one too.
+The log-channel message that tells admins which Rank to give in the game, with a button to mark it as done. Members who go up at the same moment share one. A lowered Rank always has one of its own.
 _Avoid_: Announcement, congratulation
+
+**First Start**:
+The start of a Weekly Competition outside a Rollover, by the bot itself: the first week in a server, or what a Rollover that broke off left. Drawn at random, until the next Sunday 00:00 UTC.
+_Avoid_: Rollover, pending start
 
 **Rollover**:
 The end-of-week transition that completes the current Weekly Competition, pays points, and starts the next week with the Forced Pick, else the Weekly Poll result, else a random draw.
@@ -256,7 +268,7 @@ _Avoid_: Removed account, deleted account
 
 ## Example Dialogue
 
-Dev: "A user posted a run in `#submissions`; is that already their PB?"  
+Dev: "A user posted a run in `📸・pbs-and-splits`; is that already their PB?"  
 Domain expert: "No, that is a **Pending Submission** in the **Proof Queue**. It becomes an **Accepted PB** only after moderator approval."  
 Dev: "So the public board updates from the accepted value, not from every submission?"  
 Domain expert: "Exactly. The **Group Bundle Message** reflects **Accepted PB** times per **PB Category** within its **Leaderboard Group**."

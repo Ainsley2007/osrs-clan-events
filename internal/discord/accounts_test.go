@@ -225,7 +225,7 @@ func TestMyAccountsOpensTheWindowOrTheCard(t *testing.T) {
 
 func TestAddingAccounts(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.hiscoresSay(map[string]error{"Ada Irom": errNotFound, "Slow": errNoAnswer})
 		b.discord.join("", nora)
 		b.command(nora, "accounts")
@@ -263,7 +263,7 @@ func TestAddingAccounts(t *testing.T) {
 
 func TestAddingASwitchedOffAccount(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.exec(t, `UPDATE accounts SET is_active = 0 WHERE rsn = 'Acc 11'`)
 		b.command(ada, "accounts")
 		b.wantShown(t, "Your accounts\n⚠️ `Acc 11` · not on the hiscores"+threeButtons)
@@ -299,7 +299,7 @@ func TestMostAccounts(t *testing.T) {
 
 func TestTheHiscoresDoNotAnswerForLong(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.hiscores.delay = time.Hour
 		start := time.Now()
 		var names []string
@@ -319,7 +319,7 @@ func TestTheHiscoresDoNotAnswerForLong(t *testing.T) {
 
 func TestANameThatSomebodyElseHas(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.gain(t, "Acc 11", 40)
 		b.add(t, nora, "acc-11")
 		b.wantShown(t, "Your accounts\nNone yet\n❌ `acc-11` belongs to <@11>\n[Add]")
@@ -350,7 +350,7 @@ func TestANameThatSomebodyElseHas(t *testing.T) {
 
 func TestTwoWindowsAtTheSameMoment(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.hiscores.delay = 2 * time.Second
 		b.command(nora, "accounts")
 		window := b.window(t).Data.CustomID
@@ -381,7 +381,7 @@ func TestTwoWindowsAtTheSameMoment(t *testing.T) {
 
 func TestRenamingAnAccount(t *testing.T) {
 	runProofs(t, func(t *testing.T, b *devBot) {
-		b.command("owner", "start")
+		b.startWeek(t)
 		b.add(t, ada, "Ada Alt")
 		b.gain(t, "Ada Alt", 40)
 		b.hiscoresSay(map[string]error{"Nobody": errNotFound, "Slow": errNoAnswer})

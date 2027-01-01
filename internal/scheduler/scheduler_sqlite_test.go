@@ -63,6 +63,9 @@ type recordingDiscord struct {
 	rolloverLogs []rolloverLog
 	dms          []string // RSNs, also of messages that failed
 	dmErr        error
+	started      []string        // guild
+	notStarted   []string        // "guild: error"
+	notIn        map[string]bool // guilds that the bot was removed from
 }
 
 type rolloverLog struct {
@@ -77,6 +80,16 @@ func (r *recordingDiscord) Publish(_ context.Context, guildID string, startOrWee
 	}
 	r.published = append(r.published, guildID)
 	return r.publishErr
+}
+
+func (r *recordingDiscord) IsIn(guildID string) bool { return !r.notIn[guildID] }
+
+func (r *recordingDiscord) WeekStarted(_ context.Context, guildID string, _ *competition.StartedWeek) {
+	r.started = append(r.started, guildID)
+}
+
+func (r *recordingDiscord) WeekNotStarted(_ context.Context, guildID string, err error) {
+	r.notStarted = append(r.notStarted, guildID+": "+err.Error())
 }
 
 func (r *recordingDiscord) Remind(context.Context, string) {}
@@ -257,6 +270,61 @@ func TestRolloverEndToEnd(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"g1+"}, e.discord.published); diff != "" {
 		t.Errorf("published mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// meetingStore begins something in the middle of a week change, when the old week
+// is closed and the new one is not saved yet, and gives it time to finish.
+type meetingStore struct {
+	Store
+	meanwhile func()
+	done      chan struct{}
+}
+
+func (s *meetingStore) DeactivateEvent(ctx context.Context, eventID int64) error {
+	err := s.Store.DeactivateEvent(ctx, eventID)
+	go func() {
+		defer close(s.done)
+		s.meanwhile()
+	}()
+	select {
+	case <-s.done:
+	case <-time.After(300 * time.Millisecond): // it waits for the week change, as it must
+	}
+	return err
+}
+
+func TestAStartWaitsForAWeekChange(t *testing.T) {
+	ctx := t.Context()
+	e, acc := newE2E(t, fakeHiscores{"Active": 170}, "Active")
+	end := time.Now().UTC().Add(-time.Hour)
+	old := e.createEvent(t, end.AddDate(0, 0, -7), end)
+	e.snapshot(t, old.ID, acc["Active"].ID, 100, 150)
+	skill := &database.Event{GuildID: "g1", Type: database.EventTypeSOTW, WeekNumber: 1, MetricJSONID: "Fishing", BossesToTrack: "[]", StartTime: end, EndTime: end.AddDate(0, 0, 7), IsActive: true}
+	if err := e.store.CreateEvent(ctx, skill); err != nil {
+		t.Fatalf("CreateEvent: %v", err)
+	}
+	meeting := &meetingStore{Store: e.s.store, done: make(chan struct{})}
+	meeting.meanwhile = func() {
+		if !e.s.startWeek(ctx, "g1") {
+			t.Error("the start failed, want it to see that the new week runs")
+		}
+	}
+	e.s.store = meeting
+
+	e.s.processEventCompletions(ctx)
+	<-meeting.done
+	e.s.publishChanges(ctx)
+
+	if len(e.discord.started) != 0 || len(e.discord.notStarted) != 0 {
+		t.Errorf("started = %q, failed = %q, want nothing to start by itself", e.discord.started, e.discord.notStarted)
+	}
+	if len(e.discord.problems) != 0 || len(e.discord.rolloverLogs) != 1 {
+		t.Errorf("problems = %q and %d Rollover Logs, want none and one", e.discord.problems, len(e.discord.rolloverLogs))
+	}
+	events, err := e.store.AllEventsByGuildAndType(ctx, "g1", database.EventTypeBOTW)
+	if err != nil || len(events) != 2 || !events[0].StartTime.Equal(end) || !events[0].IsActive {
+		t.Errorf("Boss events = %+v, %v, want the old week and the new one from %v", events, err, end)
 	}
 }
 

@@ -183,7 +183,17 @@ func (a api) guildChannels(ctx context.Context, guildID string) ([]*discordgo.Ch
 	return channels, err
 }
 
-func (a api) createChannel(ctx context.Context, guildID string, data discordgo.GuildChannelCreateData) (*discordgo.Channel, error) {
+// newChannel describes a channel or a category that is made. Without a position
+// it comes last; discordgo cannot send the first position.
+type newChannel struct {
+	Name                 string                           `json:"name"`
+	Type                 discordgo.ChannelType            `json:"type"`
+	Position             *int                             `json:"position,omitempty"`
+	ParentID             string                           `json:"parent_id,omitempty"`
+	PermissionOverwrites []*discordgo.PermissionOverwrite `json:"permission_overwrites,omitempty"`
+}
+
+func (a api) createChannel(ctx context.Context, guildID string, data newChannel) (*discordgo.Channel, error) {
 	var channel discordgo.Channel
 	endpoint := discordgo.EndpointGuildChannels(guildID)
 	return &channel, a.call(ctx, http.MethodPost, endpoint, endpoint, data, &channel)
@@ -230,10 +240,22 @@ func (a api) deleteChannel(ctx context.Context, channelID string) error {
 
 // send posts a message that pings nobody.
 func (a api) send(ctx context.Context, channelID string, message *discordgo.MessageSend) (*discordgo.Message, error) {
-	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+	return a.sendTo(ctx, channelID, message, nil)
+}
+
+// sendTo posts a message that pings only the given users, if it tags them.
+func (a api) sendTo(ctx context.Context, channelID string, message *discordgo.MessageSend, userIDs []string) (*discordgo.Message, error) {
+	message.AllowedMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}, Users: userIDs}
 	var sent discordgo.Message
 	endpoint := discordgo.EndpointChannelMessages(channelID)
-	return &sent, a.call(ctx, http.MethodPost, endpoint, endpoint, message, &sent)
+	// discordgo sends these two as null when they are empty, and Discord does not
+	// allow them in a message with components V2.
+	body := struct {
+		*discordgo.MessageSend
+		Embeds     []*discordgo.MessageEmbed `json:"embeds,omitempty"`
+		StickerIDs []string                  `json:"sticker_ids,omitempty"`
+	}{message, message.Embeds, message.StickerIDs}
+	return &sent, a.call(ctx, http.MethodPost, endpoint, endpoint, body, &sent)
 }
 
 func (a api) sendEmbed(ctx context.Context, channelID string, embed *discordgo.MessageEmbed) error {

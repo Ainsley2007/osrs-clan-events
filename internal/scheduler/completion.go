@@ -29,6 +29,7 @@ func (s *Scheduler) runCompletionCheck(ctx context.Context) {
 			s.settleQuarters(ctx)
 			s.processPendingEventStarts(ctx)
 			s.publishChanges(ctx)
+			s.startWeeksSoon()
 			s.processPolls(ctx)
 			s.settleRanks(ctx)
 			s.refreshAfterJump(ctx, ahead)
@@ -76,7 +77,9 @@ func (s *Scheduler) processPolls(ctx context.Context) {
 	defer cancel()
 	now := clock.Now()
 	s.votes.ClosePolls(work, now, 0)
-	s.votes.OpenPolls(work, now)
+	for _, guildID := range s.votes.OpenPolls(work, now) {
+		s.changeOf(guildID) // opens the channel for the vote
+	}
 	s.votes.RemoveUsedPolls(work, now)
 }
 
@@ -113,15 +116,15 @@ func (s *Scheduler) processPendingEventStarts(ctx context.Context) {
 
 		// If snapshots don't exist, create them now
 		if len(snapshots) == 0 {
-			log.Printf("Creating initial snapshots for event %d (%s) that just started", event.ID, event.Type)
-			metricName := event.MetricJSONID
-
-			if _, err := s.snapshots.CreateInitialSnapshots(ctx, event.ID, event.GuildID, metricName); err != nil {
+			created, err := s.snapshots.CreateInitialSnapshots(ctx, event.ID, event.GuildID, event.MetricJSONID)
+			if err != nil {
 				log.Printf("Failed to create initial snapshots for event %d: %v", event.ID, err)
 				continue
 			}
 
-			s.changeOf(event.GuildID)
+			if created > 0 {
+				s.changeOf(event.GuildID)
+			}
 		}
 	}
 }
@@ -313,6 +316,8 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 		return
 	}
 
+	s.changing.Lock()
+	defer s.changing.Unlock()
 	var completedEvents, newEvents []RolloverEvent
 	for i, event := range events {
 		payout, err := s.points.PayWeek(ctx, event)
