@@ -21,7 +21,6 @@ var durationOnly = []string{
 	"internal/competition/snapshot.go CreateInitialSnapshotsWithResult",
 	"internal/competition/snapshot.go UpdateSnapshotsForEventsWithResult",
 	"internal/competition/vote.go ClosePolls",
-	"internal/discord/guild_cleanup.go waitForGuildCache",
 	"internal/osrs/client.go parseRetryAfter",
 }
 
