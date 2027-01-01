@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -85,57 +84,6 @@ type pbCategoryGroup struct {
 	RulesOnly  bool
 }
 
-// RefreshGroupBundle redraws one leaderboard group's message.
-func (b *pbBoard) RefreshGroupBundle(ctx context.Context, guildID, groupName string) error {
-	guild, err := b.store.Guild(ctx, guildID)
-	if err != nil {
-		return fmt.Errorf("load guild settings: %w", err)
-	}
-	if guild.PBLeaderboardChannelID == "" {
-		return fmt.Errorf("PB leaderboard channel is not configured")
-	}
-
-	groups, err := b.allLeaderboardGroups(ctx)
-	if err != nil {
-		return err
-	}
-
-	var group *pbCategoryGroup
-	for _, candidate := range groups {
-		if candidate.Name == groupName {
-			group = candidate
-			break
-		}
-	}
-	if group == nil {
-		return fmt.Errorf("pb group %q not found", groupName)
-	}
-
-	embeds, err := b.buildEmbedsForGroup(ctx, guildID, group)
-	if err != nil {
-		return err
-	}
-
-	now := clock.Now()
-	state, err := b.store.PBGroupBundleMessage(ctx, guildID, groupName)
-	if errors.Is(err, database.ErrNotFound) {
-		return b.GlobalRebuildGroupBundles(ctx, guildID)
-	}
-	if err != nil {
-		return err
-	}
-	if err := b.editGroupBundle(state, embeds); isGoneErr(err) {
-		return b.GlobalRebuildGroupBundles(ctx, guildID)
-	} else if err != nil {
-		return err
-	}
-	state.UpdatedAt = now
-	if err := b.store.UpsertPBGroupBundleMessage(ctx, state); err != nil {
-		return err
-	}
-	return b.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
-}
-
 // RefreshAllGroupBundles redraws every leaderboard group's message. If an
 // earlier rebuild stopped halfway, it posts the groups that are still missing.
 func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) error {
@@ -191,7 +139,7 @@ func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) er
 		}
 	}
 
-	return b.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
+	return b.syncQuickLinks(ctx, guildID, guild.PBLeaderboardChannelID, groups, groupMessageIDsFromStates(states))
 }
 
 func (b *pbBoard) editGroupBundle(state *database.PBLeaderboardMessage, embeds []*discordgo.MessageEmbed) error {
@@ -205,18 +153,6 @@ func (b *pbBoard) editGroupBundle(state *database.PBLeaderboardMessage, embeds [
 		return fmt.Errorf("update the %s board: %w", groupTitle(state.GroupName), &apiError{err})
 	}
 	return nil
-}
-
-func (b *pbBoard) refreshQuickLinksForGuild(ctx context.Context, guildID, channelID string) error {
-	groups, err := b.allLeaderboardGroups(ctx)
-	if err != nil {
-		return err
-	}
-	states, err := b.store.ListPBGroupBundleMessagesByGuild(ctx, guildID)
-	if err != nil {
-		return err
-	}
-	return b.syncQuickLinks(ctx, guildID, channelID, groups, groupMessageIDsFromStates(states))
 }
 
 // GlobalRebuildGroupBundles deletes the guild's leaderboard group messages
