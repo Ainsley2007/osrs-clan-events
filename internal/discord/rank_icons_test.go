@@ -185,7 +185,10 @@ func TestAnotherPictureGivesANewIcon(t *testing.T) {
 		ranks.All[1].Name = "Green Gem"
 		b.start(t)
 		b.startIcons()
-		b.wantEmojis(t, len(ranks.All)+1)
+		b.wantEmojis(t, len(ranks.All)+2) // another picture, and another name
+		if icon := b.icon(t, "Green Gem"); !strings.HasPrefix(icon, "<:Green_Gem_") {
+			t.Errorf("the icon of Green Gem = %s", icon)
+		}
 		if newRuby := b.icon(t, "Ruby"); newRuby == oldRuby {
 			t.Error("the new picture has no emoji of its own")
 		}
@@ -296,7 +299,7 @@ func TestOneRefusedIcon(t *testing.T) {
 		b.member(t, "cleo", 0)
 		b.startOfMinute(t)
 		b.discord.setFail(func(_, path, name string) (int, string) {
-			if path == emojiPath && strings.HasPrefix(name, "rank2_") {
+			if path == emojiPath && strings.HasPrefix(name, "Emerald_") {
 				return http.StatusBadRequest, `{"message":"Invalid Form Body","code":50035}`
 			}
 			return 0, ""
@@ -348,11 +351,25 @@ func TestStopWhileTheIconsAreMade(t *testing.T) {
 	})
 }
 
+func TestEmojiName(t *testing.T) {
+	const pictureID = "0123456789abcdef"
+	for rankName, want := range map[string]string{
+		"Ruby":                          "Ruby_0123456789ab",
+		"Green Gem":                     "Green_Gem_0123456789ab",
+		"Zaros' Élite":                  "Zaros___lite_0123456789ab",
+		"Grandmaster of all the Realms": "Grandmaster_of_all__0123456789ab",
+	} {
+		if got := emojiName(rankName, pictureID); got != want || len(got) > 32 {
+			t.Errorf("emojiName(%q) = %q, want %q", rankName, got, want)
+		}
+	}
+}
+
 // The text of the icons counts for the limit of a message.
 func TestALongListWithIconsFits(t *testing.T) {
 	icons := newRankIcons(api{})
 	for i := range ranks.All {
-		icons.texts[i+1] = fmt.Sprintf("<:rank%d_0123456789ab:12345678901234567890> ", i+1)
+		icons.texts[i+1] = fmt.Sprintf("<:%019d_0123456789ab:12345678901234567890> ", i+1)
 	}
 	var up []rankChange
 	for i := range 400 {

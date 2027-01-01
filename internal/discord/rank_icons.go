@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -120,7 +121,7 @@ func (r *rankIcons) findOrMake(ctx context.Context, existing []*discordgo.Emoji,
 	if err != nil {
 		return nil, err
 	}
-	name := fmt.Sprintf("rank%d_%s", number, pictureID[:12])
+	name := emojiName(rank.Name, pictureID)
 	if i := slices.IndexFunc(existing, func(e *discordgo.Emoji) bool { return e.Name == name }); i >= 0 {
 		return existing[i], nil
 	}
@@ -138,6 +139,14 @@ func (r *rankIcons) findOrMake(ctx context.Context, existing []*discordgo.Emoji,
 	}
 	log.Printf("Made the icon of %s for in the messages: %s", rank.Name, made.ID)
 	return made, nil
+}
+
+// emojiName returns the name of a rank and a piece of the ID of its picture, in
+// the letters, digits and _ that Discord allows, and at most 32 of them.
+func emojiName(rankName, pictureID string) string {
+	suffix := "_" + pictureID[:12]
+	name := regexp.MustCompile(`[^A-Za-z0-9_]`).ReplaceAllString(rankName, "_")
+	return name[:min(len(name), 32-len(suffix))] + suffix
 }
 
 // pngURI writes a picture the way Discord wants it in a request.
