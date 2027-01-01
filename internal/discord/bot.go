@@ -307,7 +307,7 @@ func (b *Bot) initializeGuildAsync(guildID string) {
 		if _, err := b.session.State.Guild(guildID); err != nil {
 			return
 		}
-		ctx, cancel := guildInitContext()
+		ctx, cancel := context.WithTimeout(b.running, guildInitTimeout)
 		err := b.initializer.InitializeGuild(ctx, guildID)
 		cancel()
 		if err == nil {
