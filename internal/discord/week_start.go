@@ -53,7 +53,7 @@ func weekNotStartedText(err error) string {
 	text := "⚠️ **The week did not start:** " + reason + ". The bot tries again every 10 minutes"
 	var refused *competition.StartRefusedError
 	if errors.As(err, &refused) && len(refused.NotFound) > 0 {
-		text += "\n\n**Not found on the hiscores:** " + rsnPreview(refused.NotFound)
+		text += "\n\n**Not found on the hiscores:** " + accountList(refused.NotFound)
 	}
 	if errors.Is(err, competition.ErrTooFewFound) {
 		text += "\n\nIf a name is wrong, fix it with `/accounts`"
