@@ -180,7 +180,7 @@ func TestUpdateSnapshotsForEventsWithResult(t *testing.T) {
 	if got, want := result.TotalAccounts, 3; got != want {
 		t.Errorf("TotalAccounts = %d, want %d", got, want)
 	}
-	if got := result.FetchedStats[1]; got != hiscores.stats["alice"] {
+	if got := result.FetchedStats[1].Stats; got != hiscores.stats["alice"] {
 		t.Errorf("FetchedStats[1] = %v, want alice's stats for rollover reuse", got)
 	}
 }

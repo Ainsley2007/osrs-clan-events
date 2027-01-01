@@ -10,7 +10,6 @@ import (
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
-	"osrs-events/internal/osrs"
 )
 
 // AccountStore is the minimal persistence interface for account workflows.
@@ -83,6 +82,6 @@ type OSRSConfigProvider interface {
 // SnapshotManager abstracts snapshot operations used by EventService.
 type SnapshotManager interface {
 	FetchStatsForNewEvents(ctx context.Context, guildID string, events []*database.Event) (*UpdateSnapshotsForEventsResult, error)
-	InitialSnapshots(ctx context.Context, event *database.Event, statsByAccountID map[int64]*osrs.PlayerStats) ([]*database.Snapshot, error)
-	CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error
+	InitialSnapshots(ctx context.Context, event *database.Event, statsByAccountID map[int64]FetchedStats) ([]*database.Snapshot, error)
+	CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]FetchedStats) error
 }

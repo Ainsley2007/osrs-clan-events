@@ -14,7 +14,6 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
-	"osrs-events/internal/osrs"
 	"osrs-events/internal/usererr"
 )
 
@@ -274,7 +273,7 @@ func (s *EventService) prepareChoice(ctx context.Context, guildID string, eventT
 
 // CommitRolloverEvent persists a PreparedRolloverEvent and seeds its initial snapshots from
 // pre-fetched stats so no extra hiscores API calls are needed.
-func (s *EventService) CommitRolloverEvent(ctx context.Context, prepared *PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error {
+func (s *EventService) CommitRolloverEvent(ctx context.Context, prepared *PreparedRolloverEvent, statsByAccountID map[int64]FetchedStats) error {
 	if err := s.CreateEvent(ctx, prepared.Event); err != nil {
 		return fmt.Errorf("create event: %w", err)
 	}

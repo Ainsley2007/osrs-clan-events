@@ -12,7 +12,6 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/osrs"
 )
 
 func (s *Scheduler) runCompletionCheck(ctx context.Context) {
@@ -254,7 +253,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		}
 	}
 
-	fetchedStats := make(map[int64]*osrs.PlayerStats)
+	fetchedStats := make(map[int64]competition.FetchedStats)
 	if snapshotResult != nil && snapshotResult.FetchedStats != nil {
 		fetchedStats = snapshotResult.FetchedStats
 	}
@@ -289,7 +288,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 	}
 }
 
-func (s *Scheduler) rolloverGuild(shutdown context.Context, guildID string, events []*database.Event, fetchedStats map[int64]*osrs.PlayerStats) {
+func (s *Scheduler) rolloverGuild(shutdown context.Context, guildID string, events []*database.Event, fetchedStats map[int64]competition.FetchedStats) {
 	prepare, cancel := detached(shutdown, competition.CommitTimeout)
 	defer cancel()
 	eventTypes := make([]string, len(events))

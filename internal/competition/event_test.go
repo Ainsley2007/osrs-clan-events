@@ -125,8 +125,8 @@ func TestPrepareAndCommitRolloverEvent(t *testing.T) {
 	configProvider := &fakeOSRSConfigProvider{}
 
 	svc := NewEventService(eventStore, fakeSnapshot, configProvider)
-	statsByAccountID := map[int64]*osrs.PlayerStats{
-		1: {Skills: []osrs.Skill{{Name: "Vorkath", XP: 100}}},
+	statsByAccountID := map[int64]FetchedStats{
+		1: {"P1", &osrs.PlayerStats{Skills: []osrs.Skill{{Name: "Vorkath", XP: 100}}}},
 	}
 
 	prepared, err := svc.PrepareRolloverEvent(ctx, "guild1", "botw", startTime)

@@ -167,6 +167,13 @@ type snapData struct {
 	event    *database.Event
 }
 
+// FetchedStats is what the hiscores said about an account, and the name that it
+// had then.
+type FetchedStats struct {
+	RSN   string
+	Stats *osrs.PlayerStats
+}
+
 // UpdateSnapshotsForEventsResult contains the result of updating snapshots with timing information.
 // FetchedStats is populated so rollover can reuse the same stats for initial snapshots of new events (1 API call per account).
 type UpdateSnapshotsForEventsResult struct {
@@ -174,8 +181,8 @@ type UpdateSnapshotsForEventsResult struct {
 	SuccessfulPairs []SuccessfulAccountUpdate
 	TotalAccounts   int // accounts fetched, not counting parked ones
 	Duration        time.Duration
-	FetchedStats    map[int64]*osrs.PlayerStats // key = account ID
-	ParkedAccounts  []ParkedAccount             // left out, see parkAccounts
+	FetchedStats    map[int64]FetchedStats // key = account ID
+	ParkedAccounts  []ParkedAccount        // left out, see parkAccounts
 }
 
 // UpdateSnapshotsForEventsWithResult refreshes the snapshots of several
@@ -229,7 +236,7 @@ func (s *SnapshotService) FetchStatsForNewEvents(ctx context.Context, guildID st
 func (s *SnapshotService) fetchWork(ctx context.Context, work map[int64]*accountWork, result *UpdateSnapshotsForEventsResult, use func(context.Context, *accountWork, *osrs.PlayerStats) ([]FailedAccountUpdate, error)) error {
 	result.ParkedAccounts = s.parkAccounts(ctx, work, s.now().UTC())
 	result.TotalAccounts = len(work)
-	result.FetchedStats = make(map[int64]*osrs.PlayerStats, len(work))
+	result.FetchedStats = make(map[int64]FetchedStats, len(work))
 
 	for accountID, w := range work {
 		stats, err := s.hiscores.PlayerStats(ctx, w.account.RSN)
@@ -237,7 +244,7 @@ func (s *SnapshotService) fetchWork(ctx context.Context, work map[int64]*account
 			result.FailedUpdates = append(result.FailedUpdates, failuresPerGuild(w, err)...)
 			continue
 		}
-		result.FetchedStats[accountID] = stats
+		result.FetchedStats[accountID] = FetchedStats{w.account.RSN, stats}
 		result.SuccessfulPairs = append(result.SuccessfulPairs, successesPerGuild(w)...)
 
 		failed, err := use(ctx, w, stats)
@@ -395,7 +402,7 @@ func (s *SnapshotService) ValidateRolloverCommitReadiness(ctx context.Context, e
 // CreateInitialSnapshotsForEventsFromStats creates initial snapshot rows for the given events using
 // pre-fetched stats (e.g. from UpdateSnapshotsForEventsWithResult). No API calls are made.
 // Used at rollover so the same fetch that updated final snapshots also seeds the new events.
-func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error {
+func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]FetchedStats) error {
 	for _, event := range events {
 		snapshots, err := s.InitialSnapshots(ctx, event, statsByAccountID)
 		if err != nil {
@@ -411,21 +418,26 @@ func (s *SnapshotService) CreateInitialSnapshotsForEventsFromStats(ctx context.C
 }
 
 // InitialSnapshots returns the snapshots a new event starts with, one for every
-// account in its guild that has stats. It saves nothing.
-func (s *SnapshotService) InitialSnapshots(ctx context.Context, event *database.Event, statsByAccountID map[int64]*osrs.PlayerStats) ([]*database.Snapshot, error) {
+// account in its guild that has stats. An account that was renamed after the fetch
+// gets its start value from the next update. It saves nothing.
+func (s *SnapshotService) InitialSnapshots(ctx context.Context, event *database.Event, statsByAccountID map[int64]FetchedStats) ([]*database.Snapshot, error) {
 	accounts, err := s.store.AccountsByGuild(ctx, event.GuildID)
 	if err != nil {
 		return nil, fmt.Errorf("get accounts for guild %s: %w", event.GuildID, err)
 	}
 	var snapshots []*database.Snapshot
-	var noStats, noMetric []string
+	var noStats, renamed, noMetric []string
 	for _, account := range accounts {
-		stats, ok := statsByAccountID[account.ID]
+		fetched, ok := statsByAccountID[account.ID]
 		if !ok {
 			noStats = append(noStats, account.RSN)
 			continue
 		}
-		value, err := s.extractMetricValueFromStats(stats, event)
+		if database.AccountKey(fetched.RSN) != database.AccountKey(account.RSN) {
+			renamed = append(renamed, account.RSN)
+			continue
+		}
+		value, err := s.extractMetricValueFromStats(fetched.Stats, event)
 		if err != nil {
 			noMetric = append(noMetric, fmt.Sprintf("%s (%v)", account.RSN, err))
 			continue
@@ -435,6 +447,9 @@ func (s *SnapshotService) InitialSnapshots(ctx context.Context, event *database.
 	log.Printf("[Guild %s] Initial snapshots for %s event %d (%s): %d", event.GuildID, event.Type, event.ID, event.MetricJSONID, len(snapshots))
 	if len(noStats) > 0 {
 		log.Printf("[Guild %s] No initial snapshot for %d accounts without fetched stats: %s", event.GuildID, len(noStats), strings.Join(noStats, ", "))
+	}
+	if len(renamed) > 0 {
+		log.Printf("[Guild %s] No initial snapshot for %d accounts renamed after the fetch: %s", event.GuildID, len(renamed), strings.Join(renamed, ", "))
 	}
 	if len(noMetric) > 0 {
 		log.Printf("[Guild %s] No initial snapshot for %d accounts missing the metric: %s", event.GuildID, len(noMetric), strings.Join(noMetric, ", "))

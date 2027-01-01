@@ -10,7 +10,6 @@ import (
 
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/osrs"
 )
 
 // activeEventsStore reports a fixed set of active events, so Start's initial
@@ -126,7 +125,7 @@ func TestShutdownDuringRolloverFinishesGuildAndStartsNoOther(t *testing.T) {
 
 	store := &mockCompletionStore{}
 	es := &mockCompletionEvents{
-		commitFn: func(ctx context.Context, _ *competition.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
+		commitFn: func(ctx context.Context, _ *competition.PreparedRolloverEvent, _ map[int64]competition.FetchedStats) error {
 			cancel() // SIGTERM arrives during the first commit
 			if err := ctx.Err(); err != nil {
 				t.Errorf("rollover commit context was cancelled by shutdown: %v", err)
@@ -171,7 +170,7 @@ func (s slowSnapshots) UpdateSnapshotsForEventsWithResult(ctx context.Context, e
 func TestSavingHasItsOwnTimeAfterASlowFetch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		es := &mockCompletionEvents{
-			commitFn: func(ctx context.Context, _ *competition.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
+			commitFn: func(ctx context.Context, _ *competition.PreparedRolloverEvent, _ map[int64]competition.FetchedStats) error {
 				time.Sleep(20 * time.Second)
 				return ctx.Err()
 			},

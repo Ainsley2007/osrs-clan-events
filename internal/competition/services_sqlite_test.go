@@ -268,6 +268,102 @@ func TestAnotherStartDuringTheLookup(t *testing.T) {
 	}
 }
 
+// A new week must not start with the value of an account that was replaced while
+// the accounts were looked up.
+func TestRenameDuringTheLookupOfANewWeek(t *testing.T) {
+	player := func(kc int, xp int64) *osrs.PlayerStats {
+		return &osrs.PlayerStats{Activities: vorkathKC(kc).Activities, Skills: attackXP(xp).Skills}
+	}
+	for _, rename := range []struct {
+		to          string
+		first, want []int64 // start values of the boss and the skill: at the start, and after the next update
+	}{
+		{"New", nil, []int64{1500, 9000}},
+		{"old-NAME", []int64{3, 100}, []int64{3, 100}},
+	} {
+		for _, kind := range []string{"week change", "first week"} {
+			t.Run(kind+" "+rename.to, func(t *testing.T) {
+				ctx := t.Context()
+				store := newSQLiteStore(t, "g1")
+				if err := store.EnsureParticipant(ctx, "u1", "g1"); err != nil {
+					t.Fatal(err)
+				}
+				hiscores := &fakeHiscores{stats: map[string]*osrs.PlayerStats{
+					"Old Name": player(3, 100), "old-NAME": player(4, 200), "New": player(1500, 9000)}}
+				accounts := newAccounts(store, hiscores)
+				acc := mustAdd(t, accounts, "u1", "Old Name")
+				during := &hiscoresDuring{Hiscores: hiscores, do: func() {
+					if _, err := accounts.RenameAccount(ctx, "g1", "u1", acc.ID, "Old Name", rename.to); err != nil {
+						t.Errorf("RenameAccount: %v", err)
+					}
+				}}
+				snapshots := NewSnapshotService(store, during)
+				events := NewEventService(store, snapshots, &fakeOSRSConfigProvider{})
+
+				if kind == "first week" {
+					if _, err := events.StartWeek(ctx, "g1", new(sync.Mutex)); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					end := time.Now().UTC()
+					ending := []*database.Event{activeVorkathEvent(t, store, "g1", end.AddDate(0, 0, -7))}
+					skill := &database.Event{GuildID: "g1", Type: database.EventTypeSOTW, MetricJSONID: "Attack", StartTime: ending[0].StartTime, EndTime: end, IsActive: true}
+					if err := store.CreateEvent(ctx, skill); err != nil {
+						t.Fatal(err)
+					}
+					ending = append(ending, skill)
+					result, err := snapshots.UpdateSnapshotsForEventsWithResult(ctx, ending)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, event := range ending {
+						prepared, err := events.PrepareRolloverEvent(ctx, "g1", event.Type, end)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := store.DeactivateEvent(ctx, event.ID); err != nil {
+							t.Fatal(err)
+						}
+						if err := events.CommitRolloverEvent(ctx, prepared, result.FetchedStats); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+
+				var running []*database.Event
+				starts := func() (values []int64) {
+					t.Helper()
+					running = nil
+					for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+						event, err := store.ActiveEvent(ctx, "g1", eventType)
+						if err != nil {
+							t.Fatal(err)
+						}
+						running = append(running, event)
+						saved, err := store.SnapshotsByEvent(ctx, event.ID)
+						if err != nil {
+							t.Fatal(err)
+						}
+						for _, snapshot := range saved {
+							values = append(values, snapshot.StartValue)
+						}
+					}
+					return values
+				}
+				if diff := cmp.Diff(rename.first, starts()); diff != "" {
+					t.Errorf("start values (-want +got):\n%s", diff)
+				}
+				if _, err := snapshots.UpdateSnapshotsForEventsWithResult(ctx, running); err != nil {
+					t.Fatal(err)
+				}
+				if diff := cmp.Diff(rename.want, starts()); diff != "" {
+					t.Errorf("start values after the next update (-want +got):\n%s", diff)
+				}
+			})
+		}
+	}
+}
+
 // A server without accounts gets a week too, without asking the hiscores.
 func TestStartWeekWithoutAccounts(t *testing.T) {
 	ctx := t.Context()

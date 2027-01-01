@@ -7,7 +7,6 @@ import (
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
-	"osrs-events/internal/osrs"
 )
 
 type fakeEventStore struct {
@@ -53,13 +52,13 @@ func utcNowPlus(minutes int) time.Time {
 
 // fakeSnapshotManagerForRollover records calls to CreateInitialSnapshotsForEventsFromStats for testing.
 type fakeSnapshotManagerForRollover struct {
-	createInitialSnapshotsForEventsFromStatsFn func(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error
+	createInitialSnapshotsForEventsFromStatsFn func(ctx context.Context, events []*database.Event, statsByAccountID map[int64]FetchedStats) error
 	callCount                                  int
 	lastEvents                                 []*database.Event
-	lastStatsByAccountID                       map[int64]*osrs.PlayerStats
+	lastStatsByAccountID                       map[int64]FetchedStats
 }
 
-func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]*osrs.PlayerStats) error {
+func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsForEventsFromStats(ctx context.Context, events []*database.Event, statsByAccountID map[int64]FetchedStats) error {
 	f.callCount++
 	f.lastEvents = events
 	f.lastStatsByAccountID = statsByAccountID
@@ -72,7 +71,7 @@ func (f *fakeSnapshotManagerForRollover) CreateInitialSnapshotsForEventsFromStat
 func (f *fakeSnapshotManagerForRollover) FetchStatsForNewEvents(context.Context, string, []*database.Event) (*UpdateSnapshotsForEventsResult, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotManagerForRollover) InitialSnapshots(context.Context, *database.Event, map[int64]*osrs.PlayerStats) ([]*database.Snapshot, error) {
+func (f *fakeSnapshotManagerForRollover) InitialSnapshots(context.Context, *database.Event, map[int64]FetchedStats) ([]*database.Snapshot, error) {
 	return nil, nil
 }
 
