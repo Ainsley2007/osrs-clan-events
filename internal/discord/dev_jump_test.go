@@ -108,7 +108,7 @@ func runDevBot(t *testing.T, test func(t *testing.T, b *devBot)) {
 		time.Sleep(time.Until(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)))
 		dir := t.TempDir()
 		t.Cleanup(func() { _ = clock.NewJumper(filepath.Join(dir, "none")).Restore() })
-		store, err := database.NewSQLiteStore(filepath.Join(dir, "dev.db"))
+		store, err := database.NewSQLiteStore(filepath.Join(dir, "dev.db") + "?_pragma=synchronous(0)")
 		if err != nil {
 			t.Fatalf("NewSQLiteStore: %v", err)
 		}
