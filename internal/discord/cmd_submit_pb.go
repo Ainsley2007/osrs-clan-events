@@ -60,7 +60,7 @@ func (b *Bot) handleSubmitPB(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 
 	if err := respondDeferred(s, i.Interaction); err != nil {
-		log.Printf("Failed to defer submit-pb interaction: %v", withoutLink(withoutLink(err)))
+		log.Printf("Failed to defer submit-pb interaction: %v", withoutLink(err))
 		return
 	}
 
@@ -128,7 +128,7 @@ func (b *Bot) handlePBCategoryAutocomplete(s *discordgo.Session, i *discordgo.In
 			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 			Data: &discordgo.InteractionResponseData{Choices: []*discordgo.ApplicationCommandOptionChoice{}},
 		}); err != nil {
-			log.Printf("Failed to respond to interaction: %v", withoutLink(withoutLink(err)))
+			log.Printf("Failed to respond to interaction: %v", withoutLink(err))
 		}
 		return
 	}
@@ -140,7 +140,7 @@ func (b *Bot) handlePBCategoryAutocomplete(s *discordgo.Session, i *discordgo.In
 		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 		Data: &discordgo.InteractionResponseData{Choices: choices},
 	}); err != nil {
-		log.Printf("Failed to respond to interaction: %v", withoutLink(withoutLink(err)))
+		log.Printf("Failed to respond to interaction: %v", withoutLink(err))
 	}
 }
 

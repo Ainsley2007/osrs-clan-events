@@ -58,7 +58,7 @@ func (b *Bot) handleForceNext(s *discordgo.Session, i *discordgo.InteractionCrea
 		return
 	}
 	if err := respondDeferred(s, i.Interaction); err != nil {
-		log.Printf("Failed to defer force-next interaction: %v", withoutLink(withoutLink(err)))
+		log.Printf("Failed to defer force-next interaction: %v", withoutLink(err))
 		return
 	}
 
@@ -110,7 +110,7 @@ func (b *Bot) handleForceNextAutocomplete(s *discordgo.Session, i *discordgo.Int
 		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 		Data: &discordgo.InteractionResponseData{Choices: choices},
 	}); err != nil {
-		log.Printf("Failed to respond to interaction: %v", withoutLink(withoutLink(err)))
+		log.Printf("Failed to respond to interaction: %v", withoutLink(err))
 	}
 }
 

@@ -77,7 +77,7 @@ func respondEphemeral(s *discordgo.Session, i *discordgo.Interaction, message st
 			Flags:   discordgo.MessageFlagsEphemeral,
 		},
 	}); err != nil {
-		log.Printf("Failed to respond to interaction: %v", withoutLink(withoutLink(err)))
+		log.Printf("Failed to respond to interaction: %v", withoutLink(err))
 	}
 }
 
