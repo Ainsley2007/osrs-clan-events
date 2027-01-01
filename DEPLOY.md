@@ -20,6 +20,19 @@ Builds of one branch wait for each other, so the newest merge normally ends up a
 
 Open a pull request from `develop` to `main` and merge it with **Create a merge commit**, not with a squash. After a squash Git no longer knows that `main` has the changes of `develop`, and the next pull request shows them again, with conflicts.
 
+**First copy the database.** Watchtower starts the new version by itself, and that version changes the live database at its first start. On the NUC, before you merge:
+
+```bash
+cd ~/osrs-events
+docker stop osrs-events
+cp data/osrs_events.db osrs_events.before.db
+docker start osrs-events
+```
+
+The bot must be stopped while you copy; then this one file is everything. Also write down the short SHA (7 characters) of the newest commit on `main`: that is the tag of the image that runs now.
+
+Everybody starts at 0 points in the new version. Points from before the launch are not kept: nobody sees them any more, and the old totals of someone who is not in the server are deleted. Only the copy still has them.
+
 The boss and the skill of the week pay no points until `POINTS_START` is set. PBs and drop splits pay without it, from the first approval. Choose the first week that pays, add the date of its Sunday to `~/osrs-events/.env`, for example `POINTS_START=2027-02-07`, and [recreate the container](#2-create-app-directory-and-put-configsecrets-there). The boards then show the day.
 
 At its first start the new version makes the category `╔═══Clan Competition═══╗` in the place of the old BOTW category. `pb-leaderboard` and `pb-proofs` move into it and get their new names, `🏅・pb-leaderboard` and `📸・pbs-and-splits`, with their messages and rights. `📊・leaderboards` and `🗳️・weekly-vote` are new. Members see the channel for the vote only from Friday to Sunday, while they can vote. Polls that are open at that moment stay in their old channel and still count. If no boss or skill runs, the bot starts the week by itself.
@@ -31,6 +44,21 @@ The new version also tries to keep threads out of its four channels. Discord may
 The bot makes ten rank roles and gives everybody in the server one of them, also people without an account. For that, turn on **Server Members Intent** in the [developer portal](https://discord.com/developers/applications), on the page **Bot**. Do this once for each application: the clan bot and the dev bot. The bot tries again about every 10 minutes, so it needs no restart. While it is off, the bot can't see who is in the server: only people who use the bot, are tagged on a PB or get points have a role, someone who leaves stays on the lists, and the log channel says so. In the server settings under **Roles**, the bot needs Manage Roles, and its own role must be above the ten. If that is not so, the log channel says it. The first time it also says how many members got a rank; there is no post per member. In a big server that first time takes some minutes, and the rest of the bot goes on meanwhile.
 
 After an urgent fix that went straight to `main`, merge `main` back into `develop`. Otherwise the dev bot misses the fix.
+
+### Go back to the version before
+
+1. In `~/osrs-events/docker-compose.prod.yml`, replace `latest` in the line `image:` by the SHA that you wrote down. Watchtower then leaves the bot on that version.
+2. Put the copy back and recreate the container. Everything that the bot saved after the copy is gone then; the newer database stays next to it.
+
+   ```bash
+   cd ~/osrs-events
+   docker stop osrs-events
+   mv data/osrs_events.db osrs_events.after.db
+   cp osrs_events.before.db data/osrs_events.db
+   docker compose -f docker-compose.prod.yml up -d --force-recreate
+   ```
+
+This does not change Discord back: new channels, names and rank roles stay. When the problem is solved, put `latest` back and recreate the container again.
 
 ## How secrets and data are handled
 
