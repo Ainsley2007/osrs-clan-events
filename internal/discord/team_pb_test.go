@@ -71,3 +71,24 @@ func TestTeamPBWithoutTeammatesGivesAWarning(t *testing.T) {
 		}
 	})
 }
+
+func TestATeammateThatIsNotReallyTagged(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		submit := func(teammates string) string {
+			return b.command(ada, "submit-pb", textOption("category", "tfa_4man"), screenshotOption(), textOption("time", "01:00.00"), textOption("teammates", teammates))
+		}
+		for _, teammates := range []string{
+			"<@12> @Cleo", "Cleo <@12>", "<@12>, 77", "<@12> <@&99>", "<@12> @", "<@12>Élise", "<@12> and Andy", "Cleo",
+		} {
+			if got := submit(teammates); got != "❌ Not sent in: tag your teammates with @" {
+				t.Errorf("answer to %q = %q, want a refusal", teammates, got)
+			}
+		}
+		if posts := b.discord.messages(t, proofsName); len(posts) != 0 {
+			t.Errorf("%d posts, want none", len(posts))
+		}
+		for _, teammates := range []string{"<@12> and <@13>, <@14>", "With <@12>,<@!13> EN <@14>", "<@12>and<@13> & <@14>.", "<@12> + <@13> / <@14> 🎉"} {
+			wantContains(t, "answer to "+teammates, submit(teammates), "Your PB awaits admin approval", "Ada, Bram, Cleo, Dirk")
+		}
+	})
+}

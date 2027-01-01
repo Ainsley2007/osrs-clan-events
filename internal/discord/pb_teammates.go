@@ -3,7 +3,9 @@ package discord
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/usererr"
@@ -25,6 +27,17 @@ func parseDiscordMentionIDs(raw string) []string {
 		}
 	}
 	return ids
+}
+
+// hasLooseName reports whether raw has something next to the real tags that can be
+// a name, such as a tag that Discord did not recognise.
+func hasLooseName(raw string) bool {
+	words := strings.FieldsFunc(discordMentionPattern.ReplaceAllString(raw, " "), func(r rune) bool {
+		return r != '@' && !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	})
+	return slices.ContainsFunc(words, func(word string) bool {
+		return !slices.Contains([]string{"and", "with", "en"}, strings.ToLower(word))
+	})
 }
 
 func guildMemberDisplayName(member *discordgo.Member) string {
@@ -52,7 +65,7 @@ func (b *Bot) resolvePBTeammates(guildID, submitterID, raw string) ([]database.P
 	}
 
 	ids := parseDiscordMentionIDs(raw)
-	if len(ids) == 0 {
+	if len(ids) == 0 || hasLooseName(raw) {
 		return nil, usererr.Error("tag your teammates with @")
 	}
 	if len(ids) > MaxPBTeammates {
