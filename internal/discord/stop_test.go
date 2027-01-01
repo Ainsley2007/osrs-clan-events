@@ -111,7 +111,8 @@ func TestStopInTheMiddleOfEverything(t *testing.T) {
 			t.Errorf("the stop took %v", took)
 		}
 		synctest.Wait()
-		b.hiscores.delay = 0
+		// The hiscores stay slow: two writers at the same moment would wait for the
+		// lock of SQLite, and with a mutex in between virtual time can stop.
 		b.start(t)
 		letSchedulerRun()
 		b.wantWeek(t, 2, "2027-01-03 00:00:00", database.PickedByRandom)
