@@ -100,9 +100,9 @@ func (g *fakeGoogle) client(t *testing.T) *RemoteConfigClient {
 	if err != nil {
 		t.Fatalf("newClient: %v", err)
 	}
-	client, err := app.RemoteConfig(context.Background())
+	client, err := NewRemoteConfigClient(context.Background(), app.App)
 	if err != nil {
-		t.Fatalf("RemoteConfig: %v", err)
+		t.Fatalf("NewRemoteConfigClient: %v", err)
 	}
 	return client
 }

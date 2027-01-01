@@ -82,7 +82,7 @@ func TestGuildService(t *testing.T) {
 		t.Fatalf("UpdateLogChannel: %v", err)
 	}
 	want.LogChannelID = "logs"
-	got, err = svc.Guild(ctx, "g1")
+	got, err = store.Guild(ctx, "g1")
 	if err != nil {
 		t.Fatalf("Guild: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestGuildService(t *testing.T) {
 	if err := svc.DeleteGuild(ctx, "g2"); err != nil {
 		t.Fatalf("DeleteGuild: %v", err)
 	}
-	if _, err := svc.Guild(ctx, "g2"); !errors.Is(err, database.ErrNotFound) {
+	if _, err := store.Guild(ctx, "g2"); !errors.Is(err, database.ErrNotFound) {
 		t.Errorf("Guild(g2) after DeleteGuild error = %v, want ErrNotFound", err)
 	}
 	if n, err := svc.PurgeOrphanedEvents(ctx); err != nil || n != 0 {

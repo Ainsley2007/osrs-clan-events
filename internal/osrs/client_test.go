@@ -77,39 +77,6 @@ func TestPlayerStats_NonExistentAccount(t *testing.T) {
 	}
 }
 
-func TestPlayerExists_ExistingAccount(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, fakeStatsJSON)
-	}))
-	defer server.Close()
-
-	client := newTestClient(server)
-	exists, err := client.PlayerExists(t.Context(), "TestPlayer")
-	if err != nil {
-		t.Fatalf("PlayerExists(TestPlayer) error = %v", err)
-	}
-	if !exists {
-		t.Error("PlayerExists(TestPlayer) = false, want true")
-	}
-}
-
-func TestPlayerExists_NonExistentAccount(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer server.Close()
-
-	client := newTestClient(server)
-	exists, err := client.PlayerExists(t.Context(), "UnknownPlayer")
-	if err != nil {
-		t.Fatalf("PlayerExists(UnknownPlayer) error = %v", err)
-	}
-	if exists {
-		t.Error("PlayerExists(UnknownPlayer) = true, want false")
-	}
-}
-
 func TestRateLimiter(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

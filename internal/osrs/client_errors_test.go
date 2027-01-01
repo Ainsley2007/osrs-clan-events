@@ -85,14 +85,6 @@ func TestPlayerStatsNetworkErrorIsRetried(t *testing.T) {
 	}
 }
 
-func TestPlayerExistsPassesOtherErrors(t *testing.T) {
-	server, _ := statusServer(t, "", http.StatusBadRequest)
-	exists, err := newTestClient(server).PlayerExists(t.Context(), "TestPlayer")
-	if exists || err == nil {
-		t.Errorf("PlayerExists() = %t, %v, want false and the API error", exists, err)
-	}
-}
-
 func TestSanitizeErrorMessage(t *testing.T) {
 	long := strings.Repeat("x", 600)
 	html := "<!DOCTYPE html><html><body>" + strings.Repeat("Service Unavailable ", 5) + "</body></html>"

@@ -31,7 +31,7 @@ func TestFetchOSRSConfig(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	rcClient, err := fbClient.RemoteConfig(ctx)
+	rcClient, err := NewRemoteConfigClient(ctx, fbClient.App)
 	if err != nil {
 		t.Fatalf("NewRemoteConfigClient() error = %v", err)
 	}

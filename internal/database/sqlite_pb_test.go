@@ -97,20 +97,10 @@ func TestPBRecordByUserAndCategory(t *testing.T) {
 		t.Fatalf("PBRecordByUserAndCategory() before insert error = %v, want %v", err, ErrPBRecordNotFound)
 	}
 
-	inserted, err := store.UpsertPBRecordIfBetter(ctx, &PBRecord{
-		GuildID:           "g1",
-		CategorySlug:      "inferno",
-		DiscordUserID:     "user-1",
-		DisplayName:       "Alice",
-		TimeText:          "01:00.00",
-		TimeCentiseconds:  6000,
-		ProofSubmissionID: sub.ID,
-		ProofURL:          "https://proof.example/1.png",
-		UpdatedAt:         now,
-		CreatedAt:         now,
-	})
-	if err != nil || !inserted {
-		t.Fatalf("UpsertPBRecordIfBetter() = %v, %v; want true, nil", inserted, err)
+	record := recordFor(sub)
+	record.ProofURL = "https://proof.example/1.png"
+	if _, err := store.ApprovePBSubmissionWithRecord(ctx, sub.ID, "admin", now, record, noAward); err != nil {
+		t.Fatalf("ApprovePBSubmissionWithRecord: %v", err)
 	}
 
 	got, err := store.PBRecordByUserAndCategory(ctx, "g1", "inferno", "user-1")
@@ -122,101 +112,31 @@ func TestPBRecordByUserAndCategory(t *testing.T) {
 	}
 }
 
-func TestUpsertPBRecordIfBetter(t *testing.T) {
+func TestOnlyAFasterTimeReplacesAPB(t *testing.T) {
 	ctx := t.Context()
-	store, err := NewSQLiteStore(":memory:")
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
-
-	if err := store.SaveGuild(ctx, &Guild{GuildID: "g1"}); err != nil {
-		t.Fatalf("save guild: %v", err)
-	}
-
-	now := time.Now().UTC()
-	baseTimeText := "01:02.34"
-	baseTimeCS := int64(6234)
-	sub := &PBSubmission{
-		GuildID:                "g1",
-		CategorySlug:           "inferno",
-		DiscordUserID:          "u1",
-		DisplayName:            "PlayerOne",
-		LeaderboardDisplayName: "PlayerOne",
-		TimeText:               &baseTimeText,
-		TimeCentiseconds:       &baseTimeCS,
-		ProofURL:               "https://example.com/proof-base.png",
-		Status:                 PBSubmissionAccepted,
-		CreatedAt:              now,
-		UpdatedAt:              now,
-	}
-	if err := store.CreatePBSubmission(ctx, sub); err != nil {
-		t.Fatalf("create base submission: %v", err)
-	}
-
-	inserted, err := store.UpsertPBRecordIfBetter(ctx, &PBRecord{
-		GuildID:           "g1",
-		CategorySlug:      "inferno",
-		DiscordUserID:     "u1",
-		DisplayName:       "PlayerOne",
-		TimeText:          baseTimeText,
-		TimeCentiseconds:  baseTimeCS,
-		ProofSubmissionID: sub.ID,
-		ProofURL:          sub.ProofURL,
-		CreatedAt:         now,
-		UpdatedAt:         now,
-	})
-	if err != nil {
-		t.Fatalf("insert record: %v", err)
-	}
-	if !inserted {
-		t.Fatal("UpsertPBRecordIfBetter(first record) = false, want true")
-	}
-
-	slowerUpdated, err := store.UpsertPBRecordIfBetter(ctx, &PBRecord{
-		GuildID:           "g1",
-		CategorySlug:      "inferno",
-		DiscordUserID:     "u1",
-		DisplayName:       "PlayerOne",
-		TimeText:          "01:05.00",
-		TimeCentiseconds:  6500,
-		ProofSubmissionID: sub.ID,
-		ProofURL:          "https://example.com/proof-slower.png",
-		CreatedAt:         now,
-		UpdatedAt:         now.Add(time.Minute),
-	})
-	if err != nil {
-		t.Fatalf("upsert slower record: %v", err)
-	}
-	if slowerUpdated {
-		t.Error("UpsertPBRecordIfBetter(slower time) = true, want false")
-	}
-
-	fasterUpdated, err := store.UpsertPBRecordIfBetter(ctx, &PBRecord{
-		GuildID:           "g1",
-		CategorySlug:      "inferno",
-		DiscordUserID:     "u1",
-		DisplayName:       "PlayerOne",
-		TimeText:          "01:01.00",
-		TimeCentiseconds:  6100,
-		ProofSubmissionID: sub.ID,
-		ProofURL:          "https://example.com/proof-faster.png",
-		CreatedAt:         now,
-		UpdatedAt:         now.Add(2 * time.Minute),
-	})
-	if err != nil {
-		t.Fatalf("upsert faster record: %v", err)
-	}
-	if !fasterUpdated {
-		t.Error("UpsertPBRecordIfBetter(faster time) = false, want true")
-	}
-
-	records, err := store.PBRecordsByCategory(ctx, "g1", "inferno")
-	if err != nil {
-		t.Fatalf("get top records: %v", err)
-	}
-	if len(records) != 1 || records[0].TimeCentiseconds != 6100 {
-		t.Errorf("PBRecordsByCategory() = %v, want one record of 6100cs", records)
+	store := newTestStore(t, "g1")
+	for _, tt := range []struct {
+		msgID        string
+		centiseconds int64
+		want         error
+		best         int64
+	}{
+		{"first", 6234, nil, 6234},
+		{"slower", 6500, ErrPBRecordNotImproved, 6234},
+		{"equal", 6234, ErrPBRecordNotImproved, 6234},
+		{"faster", 6100, nil, 6100},
+	} {
+		sub := newPendingPBSubmission(t, store, tt.msgID, tt.centiseconds)
+		if _, err := store.ApprovePBSubmissionWithRecord(ctx, sub.ID, "admin", time.Now().UTC(), recordFor(sub), noAward); !errors.Is(err, tt.want) {
+			t.Errorf("approve the %s time: error = %v, want %v", tt.msgID, err, tt.want)
+		}
+		records, err := store.PBRecordsByCategory(ctx, "g1", "inferno")
+		if err != nil {
+			t.Fatalf("PBRecordsByCategory: %v", err)
+		}
+		if len(records) != 1 || records[0].TimeCentiseconds != tt.best {
+			t.Errorf("after the %s time: PBs = %v, want one of %d", tt.msgID, records, tt.best)
+		}
 	}
 }
 
@@ -350,19 +270,19 @@ func TestPBRecordsByCategorySorted(t *testing.T) {
 			GuildID: "g1", CategorySlug: "inferno", DiscordUserID: "u1",
 			DisplayName: "Alice", LeaderboardDisplayName: "Alice",
 			TimeText: strPtr("01:00.00"), TimeCentiseconds: int64Ptr(6000), ProofURL: "https://a",
-			Status: PBSubmissionAccepted, CreatedAt: now, UpdatedAt: now,
+			Status: PBSubmissionPending, CreatedAt: now, UpdatedAt: now,
 		},
 		{
 			GuildID: "g1", CategorySlug: "inferno", DiscordUserID: "u2",
 			DisplayName: "Bob", LeaderboardDisplayName: "Bob",
 			TimeText: strPtr("01:00.00"), TimeCentiseconds: int64Ptr(6000), ProofURL: "https://b",
-			Status: PBSubmissionAccepted, CreatedAt: now, UpdatedAt: now.Add(time.Minute),
+			Status: PBSubmissionPending, CreatedAt: now, UpdatedAt: now.Add(time.Minute),
 		},
 		{
 			GuildID: "g1", CategorySlug: "inferno", DiscordUserID: "u3",
 			DisplayName: "Charlie", LeaderboardDisplayName: "Charlie",
 			TimeText: strPtr("01:01.00"), TimeCentiseconds: int64Ptr(6100), ProofURL: "https://c",
-			Status: PBSubmissionAccepted, CreatedAt: now, UpdatedAt: now.Add(2 * time.Minute),
+			Status: PBSubmissionPending, CreatedAt: now, UpdatedAt: now.Add(2 * time.Minute),
 		},
 	}
 	for _, submission := range submissions {
@@ -389,8 +309,8 @@ func TestPBRecordsByCategorySorted(t *testing.T) {
 		},
 	}
 	for _, record := range records {
-		if _, err := store.UpsertPBRecordIfBetter(ctx, record); err != nil {
-			t.Fatalf("upsert record for %s: %v", record.DisplayName, err)
+		if _, err := store.ApprovePBSubmissionWithRecord(ctx, record.ProofSubmissionID, "admin", now, record, noAward); err != nil {
+			t.Fatalf("approve the PB of %s: %v", record.DisplayName, err)
 		}
 	}
 

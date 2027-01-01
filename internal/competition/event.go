@@ -323,11 +323,6 @@ type metricPickRoll struct {
 	PickedIdx  int     // index into the candidate slice; -1 when not set
 }
 
-func weightedPickBoss(bosses []firebase.BossConfig, recentNames []string) (*firebase.BossConfig, metricPickRoll) {
-	weights, totalWeight := metricPickWeights(bosses, recentNames, func(b firebase.BossConfig) string { return b.Name })
-	return weightedPickFromWeights(bosses, weights, totalWeight)
-}
-
 func metricPickWeights[T any](items []T, recentNames []string, nameOf func(T) string) ([]metricPickWeight, float64) {
 	counts := countOccurrences(recentNames)
 	weights := make([]metricPickWeight, len(items))

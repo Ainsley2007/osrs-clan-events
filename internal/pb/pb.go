@@ -30,12 +30,6 @@ func IsSubmissionNotImproving(err error) bool {
 	return errors.Is(err, ErrSubmissionNotImproving)
 }
 
-// IsUnavailableSubmissionProof reports whether err means the proof image
-// could not be fetched.
-func IsUnavailableSubmissionProof(err error) bool {
-	return errors.Is(err, proofstorage.ErrUnavailableProof)
-}
-
 const (
 	// ApproveEmoji is the reaction moderators add to approve a submission.
 	ApproveEmoji = "✅"
@@ -158,22 +152,6 @@ func ParseTimeStrict(raw string) (int64, string, error) {
 		return totalCentiseconds, fmt.Sprintf("%d:%02d:%02d.%02d", hours, minutes, seconds, hundredths), nil
 	}
 	return totalCentiseconds, fmt.Sprintf("%02d:%02d.%02d", minutes, seconds, hundredths), nil
-}
-
-// FormatTimeCentiseconds formats centiseconds as MM:SS.xx, or H:MM:SS.xx
-// for an hour or more.
-func FormatTimeCentiseconds(total int64) string {
-	hours := total / 360000
-	remainder := total % 360000
-	minutes := remainder / 6000
-	remainder = remainder % 6000
-	seconds := remainder / 100
-	hundredths := remainder % 100
-
-	if hours > 0 {
-		return fmt.Sprintf("%d:%02d:%02d.%02d", hours, minutes, seconds, hundredths)
-	}
-	return fmt.Sprintf("%02d:%02d.%02d", minutes, seconds, hundredths)
 }
 
 // SubmitPB stores the proof image, saves a pending submission and posts it

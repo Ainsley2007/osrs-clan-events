@@ -18,11 +18,6 @@ func NewGuildService(store GuildStore) *GuildService {
 	return &GuildService{store: store}
 }
 
-// Guild returns a guild's configuration.
-func (s *GuildService) Guild(ctx context.Context, guildID string) (*database.Guild, error) {
-	return s.store.Guild(ctx, guildID)
-}
-
 // ListGuildIDs returns the IDs of all configured guilds.
 func (s *GuildService) ListGuildIDs(ctx context.Context) ([]string, error) {
 	return s.store.ListGuildIDs(ctx)

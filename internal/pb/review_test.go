@@ -2,6 +2,7 @@ package pb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -145,7 +146,7 @@ func TestSubmitPB_AbandonsSubmissionWhenProofUploadFails(t *testing.T) {
 		ProofURL:      "https://cdn.discordapp.com/attachments/1/2/proof.png",
 		TimeText:      &timeText,
 	})
-	if !IsUnavailableSubmissionProof(err) {
+	if !errors.Is(err, proofstorage.ErrUnavailableProof) {
 		t.Fatalf("err = %v, want an unavailable-proof error", err)
 	}
 	if store.rejectedBy != database.SystemReviewerID {

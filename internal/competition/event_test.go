@@ -182,7 +182,12 @@ func TestWeightedPickFromWeights_EmptyItems(t *testing.T) {
 	}
 }
 
-func TestWeightedPickBoss(t *testing.T) {
+func TestWeightedPick(t *testing.T) {
+	pick := func(bosses []firebase.BossConfig, recentNames []string) *firebase.BossConfig {
+		weights, total := metricPickWeights(bosses, recentNames, func(b firebase.BossConfig) string { return b.Name })
+		picked, _ := weightedPickFromWeights(bosses, weights, total)
+		return picked
+	}
 	bosses := []firebase.BossConfig{
 		{Name: "Vorkath"},
 		{Name: "Zulrah"},
@@ -190,12 +195,12 @@ func TestWeightedPickBoss(t *testing.T) {
 	}
 
 	t.Run("no_recent_history_gives_uniform_chance", func(t *testing.T) {
-		got, _ := weightedPickBoss(bosses, nil)
+		got := pick(bosses, nil)
 		if got == nil {
-			t.Fatal("weightedPickBoss() = nil, want a boss")
+			t.Fatal("pick() = nil, want a boss")
 		}
 		if got.Name != "Vorkath" && got.Name != "Zulrah" && got.Name != "Nightmare" {
-			t.Errorf("weightedPickBoss() = %q, want one of the configured bosses", got.Name)
+			t.Errorf("pick() = %q, want one of the configured bosses", got.Name)
 		}
 	})
 
@@ -203,22 +208,22 @@ func TestWeightedPickBoss(t *testing.T) {
 		recent := []string{"Vorkath", "Vorkath", "Zulrah"}
 		seen := make(map[string]int)
 		for i := 0; i < 200; i++ {
-			b, _ := weightedPickBoss(bosses, recent)
+			b := pick(bosses, recent)
 			seen[b.Name]++
 		}
 		if seen["Nightmare"] < 50 {
-			t.Errorf("weightedPickBoss() picked Nightmare (not recent) %d/200 times, want at least 50", seen["Nightmare"])
+			t.Errorf("pick() picked Nightmare (not recent) %d/200 times, want at least 50", seen["Nightmare"])
 		}
 		if seen["Vorkath"]+seen["Zulrah"]+seen["Nightmare"] != 200 {
-			t.Errorf("weightedPickBoss() picks = %v, want 200 picks of configured bosses", seen)
+			t.Errorf("pick() picks = %v, want 200 picks of configured bosses", seen)
 		}
 	})
 
 	t.Run("single_item_returns_it", func(t *testing.T) {
 		one := []firebase.BossConfig{{Name: "Only"}}
-		got, _ := weightedPickBoss(one, []string{"Only", "Only"})
+		got := pick(one, []string{"Only", "Only"})
 		if got == nil || got.Name != "Only" {
-			t.Errorf("weightedPickBoss(one boss) = %v, want Only", got)
+			t.Errorf("pick(one boss) = %v, want Only", got)
 		}
 	})
 }
