@@ -849,6 +849,21 @@ func TestNoPollForWhatAnAdminPicked(t *testing.T) {
 		t.Errorf("posted %+v in %q, want nothing", both.board.posted, posted)
 	}
 
+	// The old /start made weeks of 7 days from that moment.
+	late := newVoteEnv(t)
+	running, err := late.store.ActiveEvent(t.Context(), "g1", database.EventTypeBOTW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := late.store.DeactivateEvent(t.Context(), running.ID); err != nil {
+		t.Fatal(err)
+	}
+	late.addEvent(t, database.EventTypeBOTW, "Vorkath", running.StartTime.Add(1500*time.Millisecond), true)
+	late.force(t, database.EventTypeBOTW, "Kraken")
+	if late.votes.OpenPolls(t.Context(), friday); len(late.board.posted) != 1 || late.board.posted[0].question != "Which skill for week 1?" {
+		t.Errorf("posted %+v, want only the poll for the skill", late.board.posted)
+	}
+
 	// A pick for the week before does not count any more.
 	old := newVoteEnv(t)
 	if err := old.store.SaveForcedMetric(t.Context(), &database.ForcedMetric{GuildID: "g1", Type: database.EventTypeBOTW, WeekStart: sunday.AddDate(0, 0, -7), MetricJSONID: "Kraken"}); err != nil {

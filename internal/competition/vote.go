@@ -661,7 +661,7 @@ type forcedMetrics interface {
 }
 
 // forcedFor returns what an admin picked for the week that starts at weekStart,
-// or nil.
+// or nil. A week of the old /start can begin some seconds after 00:00.
 func forcedFor(ctx context.Context, store forcedMetrics, guildID string, eventType database.EventType, weekStart time.Time) (*database.ForcedMetric, error) {
 	forced, err := store.ForcedMetric(ctx, guildID, eventType)
 	if errors.Is(err, database.ErrNotFound) {
@@ -670,7 +670,7 @@ func forcedFor(ctx context.Context, store forcedMetrics, guildID string, eventTy
 	if err != nil {
 		return nil, fmt.Errorf("load forced pick: %w", err)
 	}
-	if !forced.WeekStart.Equal(weekStart) {
+	if !weekStartOf(forced.WeekStart).Equal(weekStartOf(weekStart)) {
 		return nil, nil
 	}
 	return forced, nil
