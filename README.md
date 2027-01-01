@@ -45,7 +45,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - An account belongs to one member, and a member can have 25. Capitals do not matter in a name, and a space, `-` and `_` are the same, as in the game.
 - **Add** takes several names at once and looks each of them up on the hiscores. A name that is not there, or that somebody else in the server has, is refused. If the hiscores do not answer, the account is added and the hourly check looks at it later.
 - An account of someone who left the server goes to the next member who adds it, and starts fresh for that week.
-- **Rename** keeps what the account did this week. **Remove** asks first; the points and the rank of the member stay.
+- **Rename** keeps what the account did this week. If the old name is still on the hiscores, the new one is another account, so it starts at zero and the log channel says so. If the hiscores do not answer, nothing is renamed. **Remove** asks first; the points and the rank of the member stay.
 - The log channel gets a card about every change, with the member on top and the admin who did it, if it was not the member.
 
 ### Ranks
@@ -71,7 +71,7 @@ Discord bot for OSRS clan competitions: weekly Boss of the Week (BOTW) and Skill
 - Admins approve with ✅ or reject with ❌ on the proof post, also their own. The post of an approved proof turns green and keeps its picture, with the names and the points; a rejected one is removed. The log channel gets a message about every decision, and about a ✅ or ❌ that did not count. If a post still shows ✅ and ❌ after a click, take your reaction off and put it on again, or click the other one. The bot then finishes the decision that was made, whichever of the two you click, and never pays twice.
 - After a ✅ or ❌ everyone on the team who is in the server gets a **private message** with the place and their points, or that it is not approved. For a drop split that is the sender. It comes once, right after the decision. Someone who takes no private messages gets none, and nobody else notices. The bot does not send it later if it stops at that moment.
 - Approved proofs are stored in **Cloudflare R2** with a durable public URL on the leaderboard. The screenshot of an older PB stays when the player gets a faster one, because its post still shows it. Only the screenshot of a rejected proof is deleted.
-- Optional **teammates** (up to 4, no bots) can be tagged on group PBs. The bot warns the sender and the admins about a PB for a team without teammates, because then only the sender gets points.
+- Optional **teammates** (up to 4, no bots) can be tagged on group PBs. A name that is typed without a real tag is refused. The bot warns the sender and the admins about a PB for a team without teammates, because then only the sender gets points.
 - Leaderboards are grouped by activity (e.g. minigames, raids) with quick-link navigation at the bottom of the channel.
 
 ### Drop splits

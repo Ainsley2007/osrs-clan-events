@@ -93,9 +93,6 @@ func (m *mockPBStore) ApprovePBSubmission(context.Context, int64, string, time.T
 func (m *mockPBStore) RejectPBSubmission(context.Context, int64, string, time.Time) error {
 	return fmt.Errorf("not implemented")
 }
-func (m *mockPBStore) UpsertPBRecordIfBetter(context.Context, *database.PBRecord) (bool, error) {
-	return false, fmt.Errorf("not implemented")
-}
 func (m *mockPBStore) ApprovePBSubmissionWithRecord(context.Context, int64, string, time.Time, *database.PBRecord, func([]*database.PBRecord) *database.Award) (*database.AwardResult, error) {
 	return nil, fmt.Errorf("not implemented")
 }
@@ -309,12 +306,6 @@ func (m *approvalMockStore) ApprovePBSubmission(context.Context, int64, string, 
 	return nil
 }
 
-func (m *approvalMockStore) UpsertPBRecordIfBetter(_ context.Context, record *database.PBRecord) (bool, error) {
-	m.upsertCalled = true
-	m.upsertRecord = record
-	return true, nil
-}
-
 func (m *approvalMockStore) PBCategoryBySlug(context.Context, string) (*database.PBCategory, error) {
 	return &database.PBCategory{Slug: "inferno", DisplayName: "Inferno"}, nil
 }
@@ -377,7 +368,7 @@ func TestHandleApproval_BlocksUnavailableProof(t *testing.T) {
 	service := &Service{store: store, proofStore: proofStore}
 
 	_, err := service.HandleApproval(t.Context(), "g1", "msg-1", "mod-1")
-	if !IsUnavailableSubmissionProof(err) {
+	if !errors.Is(err, proofstorage.ErrUnavailableProof) {
 		t.Errorf("HandleApproval() error = %v, want an unavailable-proof error", err)
 	}
 	if store.approved {

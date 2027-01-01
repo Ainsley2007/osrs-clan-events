@@ -196,13 +196,17 @@ func (b *Bot) renameAccount(ctx context.Context, i *discordgo.InteractionCreate,
 		return accountsMessage{}, err
 	}
 	if result.Problem == 0 {
-		b.accountsChanged(i, owner, renamedLine(from, result.Name), colorRenamed)
+		b.accountsChanged(i, owner, renamedLine(from, result), colorRenamed)
 	}
 	return b.accountsCardWith(newsAboutRenamed(from, result, owner.self))(ctx, owner)
 }
 
-func renamedLine(from, to string) string {
-	return fmt.Sprintf("✏️ %s is now %s", codeName(from), codeName(to))
+func renamedLine(from string, result competition.NameResult) string {
+	line := fmt.Sprintf("✏️ %s is now %s", codeName(from), codeName(result.Name))
+	if result.OtherAccount {
+		line += "\nThis is another account, so its week starts at 0"
+	}
+	return line
 }
 
 // rename gives the account that a custom ID is about another name.
@@ -292,7 +296,7 @@ func (b *Bot) mayChangeAccounts(s *discordgo.Session, i *discordgo.InteractionCr
 
 func openWindow(s *discordgo.Session, i *discordgo.InteractionCreate, window *discordgo.InteractionResponse) {
 	if err := s.InteractionRespond(i.Interaction, window); err != nil {
-		log.Printf("Failed to open the window (%s): %v", interactionLabel(i.Interaction), err)
+		log.Printf("Failed to open the window (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 	}
 }
 
@@ -331,7 +335,7 @@ func (b *Bot) answerWithCard(s *discordgo.Session, i *discordgo.InteractionCreat
 		}
 	}
 	if err := s.InteractionRespond(i.Interaction, first); err != nil {
-		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), err)
+		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 		return
 	}
 	b.wg.Go(func() {
@@ -348,7 +352,7 @@ func (b *Bot) answerWithCard(s *discordgo.Session, i *discordgo.InteractionCreat
 			content, cards, buttons = errorText("", err), []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{}
 		}
 		if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &content, Embeds: &cards, Components: &buttons}); err != nil {
-			log.Printf("Failed to show the accounts (%s): %v", interactionLabel(i.Interaction), err)
+			log.Printf("Failed to show the accounts (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 		}
 	})
 }

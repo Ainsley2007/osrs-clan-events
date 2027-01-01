@@ -41,7 +41,7 @@ func (b *Bot) setupLoggingChannelCommand() Command {
 				return
 			}
 			if err := respondDeferred(s, i.Interaction); err != nil {
-				log.Printf("Failed to defer setup-logging-channel interaction: %v", err)
+				log.Printf("Failed to defer setup-logging-channel interaction: %v", withoutLink(err))
 				return
 			}
 

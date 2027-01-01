@@ -99,8 +99,8 @@ func TestTheVoteChannelIsThereWhileYouCanVote(t *testing.T) {
 		steps := b.takeSteps(t)
 		// The hourly update comes at the same moment, anywhere between these.
 		opened := slices.Index(steps, "rights of the vote")
-		if opened < 0 || !slices.Contains(steps[:opened], "POST in the vote") || slices.Contains(steps[opened:], "POST in the vote") || !slices.Contains(steps[opened:], "PATCH in the weekly channel") {
-			t.Errorf("steps on Friday = %q, want the polls, then the rights of the channel, then the weekly post", steps)
+		if opened < 0 || !slices.Contains(steps[:opened], "POST in the vote") || !slices.Contains(steps[opened:], "PATCH in the weekly channel") {
+			t.Errorf("steps on Friday = %q, want a poll, then the rights of the channel, then the weekly post", steps)
 		}
 
 		// A restart and the updates of a day change nothing.

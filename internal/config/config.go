@@ -35,8 +35,14 @@ type Config struct {
 // unreadable or malformed one is. Load does not check that required values
 // are set; call Validate for that. An invalid POINTS_START is an error.
 func Load() (*Config, error) {
-	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("load .env: %w", err)
+	var notOpened *fs.PathError
+	if err := godotenv.Load(); errors.As(err, &notOpened) {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("load .env: %w", err)
+		}
+	} else if err != nil {
+		// The error quotes the file, with the token and the keys.
+		return nil, errors.New("load .env: a line is not like NAME=value, or a quote is not closed")
 	}
 
 	pointsStart, err := parsePointsStart(os.Getenv("POINTS_START"))

@@ -12,7 +12,6 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/osrs"
 )
 
 func (s *Scheduler) runCompletionCheck(ctx context.Context) {
@@ -229,21 +228,18 @@ func (s *Scheduler) cleanupStaleActiveEvents(shutdown context.Context) {
 // Once shutdown begins, no further guild rollover is started.
 func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, events []*database.Event) {
 	if len(events) > 0 {
-		// Before the rollover's own time limit starts, so waiting for Discord
+		// Before the time limit of the fetch starts, so waiting for Discord
 		// can't use it up.
 		s.votes.ClosePolls(shutdown, clock.Now(), s.pollResultWait)
 	}
 
-	ctx, cancel := detached(shutdown, competition.WeekChangeTimeout)
+	fetch, cancel := context.WithTimeout(shutdown, competition.FetchTimeout)
 	defer cancel()
 
 	var snapshotResult *competition.UpdateSnapshotsForEventsResult
 	if len(events) > 0 {
-		deadline, _ := ctx.Deadline()
-		refreshCtx, cancelRefresh := context.WithDeadline(shutdown, deadline)
 		var err error
-		snapshotResult, err = s.snapshots.UpdateSnapshotsForEventsWithResult(refreshCtx, events)
-		cancelRefresh()
+		snapshotResult, err = s.snapshots.UpdateSnapshotsForEventsWithResult(fetch, events)
 		if shutdown.Err() != nil {
 			log.Printf("Shutting down: final snapshot refresh interrupted - deferring rollover to next start")
 			return
@@ -251,19 +247,21 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		if err != nil {
 			log.Printf("Failed to batch update final snapshots before completion: %v - skipping rollover", err)
 			for guildID := range groupEventsByGuild(events) {
-				s.changeOf(guildID).problem = competition.FetchProblem(ctx, guildID, nil, err).Error()
+				s.changeOf(guildID).problem = competition.FetchProblem(fetch, guildID, nil, err).Error()
 			}
 			return
 		}
 	}
 
-	fetchedStats := make(map[int64]*osrs.PlayerStats)
+	fetchedStats := make(map[int64]competition.FetchedStats)
 	if snapshotResult != nil && snapshotResult.FetchedStats != nil {
 		fetchedStats = snapshotResult.FetchedStats
 	}
 
 	if snapshotResult != nil {
-		s.recordMissingAccounts(ctx, clock.Now(), snapshotResult)
+		save, cancel := detached(shutdown, competition.CommitTimeout)
+		s.recordMissingAccounts(save, clock.Now(), snapshotResult)
+		cancel()
 	}
 
 	decisions := competition.ClassifyFailuresByGuild(snapshotResult)
@@ -272,7 +270,7 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		switch decisions[guildID] {
 		case competition.FetchFailed:
 			log.Printf("[Guild %s] Deferring rollover: transient snapshot failures (429/5xx)", guildID)
-			s.changeOf(guildID).problem = competition.FetchProblem(ctx, guildID, snapshotResult, nil).Error()
+			s.changeOf(guildID).problem = competition.FetchProblem(fetch, guildID, snapshotResult, nil).Error()
 			continue
 		case competition.FetchTooFewFound:
 			log.Printf("[Guild %s] Deferring rollover: too few successful hiscores fetches (likely API issue)", guildID)
@@ -286,11 +284,13 @@ func (s *Scheduler) processEventCompletionsForEvents(shutdown context.Context, e
 		sort.Slice(guildEvents, func(i, j int) bool {
 			return guildEvents[i].Type < guildEvents[j].Type
 		})
-		s.rolloverGuild(ctx, guildID, guildEvents, fetchedStats)
+		s.rolloverGuild(shutdown, guildID, guildEvents, fetchedStats)
 	}
 }
 
-func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []*database.Event, fetchedStats map[int64]*osrs.PlayerStats) {
+func (s *Scheduler) rolloverGuild(shutdown context.Context, guildID string, events []*database.Event, fetchedStats map[int64]competition.FetchedStats) {
+	prepare, cancel := detached(shutdown, competition.CommitTimeout)
+	defer cancel()
 	eventTypes := make([]string, len(events))
 	for i, e := range events {
 		eventTypes[i] = string(e.Type)
@@ -301,7 +301,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 	change.weekChanged = true
 	prepared := make([]*competition.PreparedRolloverEvent, len(events))
 	for i, event := range events {
-		p, err := s.events.PrepareRolloverEvent(ctx, event.GuildID, event.Type, event.EndTime)
+		p, err := s.events.PrepareRolloverEvent(prepare, event.GuildID, event.Type, event.EndTime)
 		if err != nil {
 			log.Printf("[Guild %s] CRITICAL: rollover preparation failed for %s: %v — deferring entire guild", guildID, event.Type, err)
 			change.problem = fmt.Sprintf("the next %s could not be picked: %v", eventName(event.Type), err)
@@ -310,7 +310,7 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 		prepared[i] = p
 	}
 
-	if err := s.snapshots.ValidateRolloverCommitReadiness(ctx, events, guildID); err != nil {
+	if err := s.snapshots.ValidateRolloverCommitReadiness(prepare, events, guildID); err != nil {
 		log.Printf("[Guild %s] CRITICAL: rollover commit readiness check failed: %v — deferring entire guild", guildID, err)
 		change.problem = err.Error()
 		return
@@ -318,6 +318,8 @@ func (s *Scheduler) rolloverGuild(ctx context.Context, guildID string, events []
 
 	s.changing.Lock()
 	defer s.changing.Unlock()
+	ctx, cancel := detached(shutdown, competition.CommitTimeout)
+	defer cancel()
 	var completedEvents, newEvents []RolloverEvent
 	for i, event := range events {
 		payout, err := s.points.PayWeek(ctx, event)

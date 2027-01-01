@@ -53,15 +53,15 @@ func windowData(customID, field, text string) string {
 		map[string]any{"type": 4, "custom_id": field, "value": text}}}}})
 }
 
-// join sends the window from before the card with accounts, which can still be open.
+// join sends the window for the accounts of someone who has none.
 func (b *devBot) join(t *testing.T, user, account string) string {
 	t.Helper()
-	return b.use(t, user, discordgo.InteractionModalSubmit, windowData("weekly-join-window", "account", account))
+	return b.use(t, user, discordgo.InteractionModalSubmit, windowData("accounts:add-new:"+user, "names", account))
 }
 
 func (b *devBot) beginJoin(t *testing.T, user, account string) {
 	t.Helper()
-	b.beginUse(t, user, discordgo.InteractionModalSubmit, windowData("weekly-join-window", "account", account))
+	b.beginUse(t, user, discordgo.InteractionModalSubmit, windowData("accounts:add-new:"+user, "names", account))
 }
 
 func TestMyRankButton(t *testing.T) {

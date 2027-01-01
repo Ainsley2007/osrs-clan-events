@@ -148,35 +148,6 @@ func (s *SQLiteStore) UnresolvedMissingAccountNotificationsByGuild(ctx context.C
 	return result, rows.Err()
 }
 
-// ShouldSendMissingAccountWeeklySummary reports whether the guild's weekly
-// summary has not been sent for weekKey yet.
-func (s *SQLiteStore) ShouldSendMissingAccountWeeklySummary(ctx context.Context, guildID, weekKey string) (bool, error) {
-	var lastSentWeek string
-	query := `SELECT last_sent_week FROM missing_account_weekly_summaries WHERE guild_id = ?`
-	err := s.db.QueryRowContext(ctx, query, guildID).Scan(&lastSentWeek)
-	if err == sql.ErrNoRows {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("read weekly summary state: %w", err)
-	}
-	return lastSentWeek != weekKey, nil
-}
-
-// MarkMissingAccountWeeklySummarySent records that the summary for weekKey was sent.
-func (s *SQLiteStore) MarkMissingAccountWeeklySummarySent(ctx context.Context, guildID, weekKey string, sentAt time.Time) error {
-	query := `
-		INSERT INTO missing_account_weekly_summaries(guild_id, last_sent_week, last_sent_at)
-		VALUES (?, ?, ?)
-		ON CONFLICT(guild_id) DO UPDATE SET
-			last_sent_week = excluded.last_sent_week,
-			last_sent_at = excluded.last_sent_at`
-	if _, err := s.db.ExecContext(ctx, query, guildID, weekKey, sentAt); err != nil {
-		return fmt.Errorf("mark weekly summary sent: %w", err)
-	}
-	return nil
-}
-
 func scanMissingAccountNotification(scanner interface {
 	Scan(dest ...any) error
 }) (*MissingAccountNotification, error) {

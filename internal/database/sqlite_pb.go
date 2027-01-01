@@ -225,26 +225,6 @@ func (s *SQLiteStore) updatePBSubmissionStatus(ctx context.Context, submissionID
 	return nil
 }
 
-// UpsertPBRecordIfBetter saves record if the user has no record for the
-// category yet, or if record is strictly faster than the stored one. It
-// reports whether the stored record changed.
-func (s *SQLiteStore) UpsertPBRecordIfBetter(ctx context.Context, record *PBRecord) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("begin pb record transaction: %w", err)
-	}
-	defer tx.Rollback()
-
-	improved, err := upsertPBRecordIfBetterTx(ctx, tx, record)
-	if err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("commit pb record: %w", err)
-	}
-	return improved, nil
-}
-
 // ApprovePBSubmissionWithRecord marks a pending submission as accepted and
 // saves record as the user's new PB in a single transaction, so the two can
 // never disagree. awardFor gets the PBs of the category after that, and what it
@@ -302,8 +282,9 @@ func (s *SQLiteStore) ApprovePBSubmissionWithRecord(ctx context.Context, submiss
 	return result, nil
 }
 
-// upsertPBRecordIfBetterTx is UpsertPBRecordIfBetter inside a caller-owned
-// transaction. It never commits or rolls back tx.
+// upsertPBRecordIfBetterTx saves record if the user has no record for the
+// category yet, or if record is strictly faster than the stored one. It
+// reports whether the stored record changed. It never commits or rolls back tx.
 func upsertPBRecordIfBetterTx(ctx context.Context, tx *sql.Tx, record *PBRecord) (bool, error) {
 	var existingID int64
 	var existingTimeCS int64

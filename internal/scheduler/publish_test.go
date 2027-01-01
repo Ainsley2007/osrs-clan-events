@@ -37,7 +37,7 @@ func TestFailedWeekChangeIsReported(t *testing.T) {
 		{"no config", snapshotsWithNoFailures(), &mockCompletionEvents{prepareRolloverFn: func(context.Context, string, database.EventType, time.Time) (*competition.PreparedRolloverEvent, error) {
 			return nil, errors.New("no config")
 		}}, "week-change: ⚠️ The new week could not start: the next Boss of the Week could not be picked: no config"},
-		{"broken off", snapshotsWithNoFailures(), &mockCompletionEvents{commitFn: func(context.Context, *competition.PreparedRolloverEvent, map[int64]*osrs.PlayerStats) error {
+		{"broken off", snapshotsWithNoFailures(), &mockCompletionEvents{commitFn: func(context.Context, *competition.PreparedRolloverEvent, map[int64]competition.FetchedStats) error {
 			return errors.New("disk full")
 		}}, "not-started/botw: ⚠️ The Boss of the Week ended, but the next one could not start: disk full. The bot tries again by itself"},
 	} {

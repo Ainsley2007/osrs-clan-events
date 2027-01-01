@@ -16,10 +16,6 @@ func cmdContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), cmdTimeout)
 }
 
-func guildInitContext() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), guildInitTimeout)
-}
-
 func interactionActor(i *discordgo.InteractionCreate) (*discordgo.User, bool) {
 	if i == nil {
 		return nil, false

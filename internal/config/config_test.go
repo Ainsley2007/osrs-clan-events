@@ -74,6 +74,21 @@ func TestLoad_MalformedDotEnvIsAnError(t *testing.T) {
 	}
 }
 
+func TestLoad_MalformedDotEnvKeepsSecretsOutOfTheError(t *testing.T) {
+	for _, dotenv := range []string{
+		"A-B\nDISCORD_TOKEN=made-up-token\nR2_SECRET_ACCESS_KEY=made-up-key\n",
+		"DISCORD_TOKEN=\"made-up-token\nR2_SECRET_ACCESS_KEY=made-up-key\n",
+	} {
+		dir := isolate(t)
+		if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(dotenv), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(); err == nil || strings.Contains(err.Error(), "made-up") || !strings.Contains(err.Error(), ".env") {
+			t.Errorf("Load() with %q = %v, want an error about .env without the secrets", dotenv, err)
+		}
+	}
+}
+
 func TestDevModeNeedsNoR2AndIgnoresIt(t *testing.T) {
 	isolate(t)
 	t.Setenv("DISCORD_TOKEN", "tok")

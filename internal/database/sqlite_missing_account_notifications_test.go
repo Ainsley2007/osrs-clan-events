@@ -143,37 +143,3 @@ func TestUnresolvedMissingAccountNotificationsOrder(t *testing.T) {
 		t.Errorf("PendingMissingAccountNotifications() RSNs (first failure first) mismatch (-want +got):\n%s", diff)
 	}
 }
-
-func TestMissingAccountWeeklySummary(t *testing.T) {
-	ctx := t.Context()
-	store := newTestStore(t, "g1")
-	should := func(week string) bool {
-		t.Helper()
-		got, err := store.ShouldSendMissingAccountWeeklySummary(ctx, "g1", week)
-		if err != nil {
-			t.Fatalf("ShouldSendMissingAccountWeeklySummary(%q): %v", week, err)
-		}
-		return got
-	}
-	mark := func(week string) {
-		t.Helper()
-		if err := store.MarkMissingAccountWeeklySummarySent(ctx, "g1", week, time.Now().UTC()); err != nil {
-			t.Fatalf("MarkMissingAccountWeeklySummarySent(%q): %v", week, err)
-		}
-	}
-
-	if !should("2026-W50") {
-		t.Error("ShouldSend() before any summary = false, want true")
-	}
-	mark("2026-W50")
-	if should("2026-W50") {
-		t.Error("ShouldSend() for the week already sent = true, want false")
-	}
-	if !should("2026-W51") {
-		t.Error("ShouldSend() for the next week = false, want true")
-	}
-	mark("2026-W51") // second mark updates the guild's row
-	if should("2026-W51") {
-		t.Error("ShouldSend() after marking the next week = true, want false")
-	}
-}

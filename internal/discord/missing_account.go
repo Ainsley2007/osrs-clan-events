@@ -67,14 +67,14 @@ func (b *Bot) handleChangeName(s *discordgo.Session, i *discordgo.InteractionCre
 		Type: discordgo.InteractionResponseUpdateMessage,
 		Data: &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{card}, Components: []discordgo.MessageComponent{}},
 	}); err != nil {
-		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), err)
+		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 	}
 }
 
 // handleNewName renames the account and tells the result in the message itself.
 func (b *Bot) handleNewName(s *discordgo.Session, i *discordgo.InteractionCreate, click missingAccountClick) {
 	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}); err != nil {
-		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), err)
+		log.Printf("Failed to answer (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 		return
 	}
 	b.wg.Go(func() {
@@ -82,7 +82,7 @@ func (b *Bot) handleNewName(s *discordgo.Session, i *discordgo.InteractionCreate
 		defer cancel()
 		card, buttons := b.newNameResult(ctx, i, click)
 		if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Embeds: &[]*discordgo.MessageEmbed{card}, Components: &buttons}); err != nil {
-			log.Printf("Failed to show the new name (%s): %v", interactionLabel(i.Interaction), err)
+			log.Printf("Failed to show the new name (%s): %v", interactionLabel(i.Interaction), withoutLink(err))
 		}
 	})
 }
@@ -102,7 +102,7 @@ func (b *Bot) newNameResult(ctx context.Context, i *discordgo.InteractionCreate,
 		card.Description += "\n" + refusedName(result, true)
 		return card, buttons
 	}
-	b.renamedPrivately(ctx, i, click.guildID, renamedLine(from, result.Name))
+	b.renamedPrivately(ctx, i, click.guildID, renamedLine(from, result))
 	text := "Its kills and XP count again."
 	if result.Unchecked {
 		text = checkedLater + "."

@@ -55,11 +55,8 @@ type Bot struct {
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
-	wg             sync.WaitGroup // handler work started with b.wg.Go
-
-	// One-time removal of the old donation channels; see legacy_donation_cleanup.go.
-	legacyStore           legacyDonationStore
-	legacyDonationCleanup sync.Once
+	stopping       bool           // Stop takes no new interactions
+	wg             sync.WaitGroup // interactions, and handler work started with b.wg.Go
 }
 
 // New creates a Bot and its services. Call Start to connect. devClock adds
@@ -112,7 +109,6 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		notifier:           NewSessionNotifier(api),
 		devClock:           devClock,
 		initInProgress:     make(map[string]bool),
-		legacyStore:        store,
 	}
 
 	bot.proofReminder = &proofReminder{bot: bot, store: store, problems: problems}
@@ -165,10 +161,14 @@ func (b *Bot) Start() error {
 
 // Stop closes the Discord gateway connection, so no new events arrive, then
 // waits for in-flight handler work and PB follow-ups to finish. Each
-// handler is bounded by its own context timeout.
+// handler is bounded by its own context timeout. A command that discordgo hands
+// over only after that does nothing.
 func (b *Bot) Stop() error {
 	b.stopRunning()
 	err := b.session.Close()
+	b.mu.Lock()
+	b.stopping = true
+	b.mu.Unlock()
 	b.wg.Wait()
 	b.pbBoard.stop()
 	b.leaderboardService.stop()
@@ -178,13 +178,28 @@ func (b *Bot) Stop() error {
 
 func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	log.Printf("Logged in as: %v#%v", s.State.User.Username, s.State.User.Discriminator)
-	b.wg.Go(func() { b.runLegacyDonationCleanup(event) })
-	b.wg.Go(func() { b.cleanupRemovedGuilds(event) })
+	in := b.guildsIn(event)
+	b.wg.Go(func() { b.cleanupRemovedGuilds(in) })
 	b.wg.Go(b.initializeAllGuilds)
 	b.ranks.icons.start()
 }
 
+// beginInteraction makes Stop wait for b.wg.Done, or reports that the bot stops.
+func (b *Bot) beginInteraction() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopping {
+		return false
+	}
+	b.wg.Add(1)
+	return true
+}
+
 func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if !b.beginInteraction() {
+		return
+	}
+	defer b.wg.Done()
 	if i.Type != discordgo.InteractionApplicationCommandAutocomplete {
 		b.noteActor(i)
 	}
@@ -242,8 +257,6 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 			b.handleAccountsWindow(s, i, click)
 		} else if click, ok := parseMissingAccountID(window); ok {
 			b.handleNewName(s, i, click)
-		} else if window == oldJoinWindow {
-			b.handleOldJoinWindow(s, i)
 		}
 	}
 }
@@ -294,7 +307,7 @@ func (b *Bot) initializeGuildAsync(guildID string) {
 		if _, err := b.session.State.Guild(guildID); err != nil {
 			return
 		}
-		ctx, cancel := guildInitContext()
+		ctx, cancel := context.WithTimeout(b.running, guildInitTimeout)
 		err := b.initializer.InitializeGuild(ctx, guildID)
 		cancel()
 		if err == nil {

@@ -25,6 +25,9 @@ type AccountClaim struct {
 	StartValues   map[int64]int64 // what the hiscores say now, by event ID
 	// OwnersGone are the owners of this name who left the server. They lose it.
 	OwnersGone []string
+	// StartAgain is for a rename to another account: what the old one did in the
+	// running events does not count for it.
+	StartAgain bool
 }
 
 // ClaimResult tells what happened to an AccountClaim.
@@ -78,8 +81,8 @@ func (s *SQLiteStore) AddAccount(ctx context.Context, claim AccountClaim, most i
 }
 
 // RenameAccount changes the name of the account with an ID, if it still has the
-// name from. It keeps what the account did this week, and forgets that the old
-// name was missing on the hiscores.
+// name from. It keeps what the account did this week, unless the claim says to
+// start again, and forgets that the old name was missing on the hiscores.
 func (s *SQLiteStore) RenameAccount(ctx context.Context, id int64, from string, claim AccountClaim, now time.Time) (ClaimResult, error) {
 	return s.claim(ctx, claim, func(tx *sql.Tx, own *Account) (ClaimResult, error) {
 		if own != nil && own.ID != id {
@@ -94,6 +97,11 @@ func (s *SQLiteStore) RenameAccount(ctx context.Context, id int64, from string, 
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE missing_account_notifications SET resolved_at = ? WHERE account_id = ? AND resolved_at IS NULL`, now, id); err != nil {
 			return ClaimResult{}, err
+		}
+		if claim.StartAgain {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM snapshots WHERE account_id = ? AND event_id IN (SELECT id FROM events WHERE is_active = 1)`, id); err != nil {
+				return ClaimResult{}, fmt.Errorf("delete snapshots: %w", err)
+			}
 		}
 		account := &Account{ID: id, RSN: claim.RSN, DiscordUserID: claim.DiscordUserID, IsActive: true}
 		return ClaimResult{Account: account}, saveValues(ctx, tx, id, claim.StartValues)

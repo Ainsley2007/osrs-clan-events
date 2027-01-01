@@ -49,12 +49,12 @@ func TestAccountList(t *testing.T) {
 		t.Errorf("accountList() = %q, want %q", got, want)
 	}
 	var many []string
-	for i := range 200 {
+	for i := range 300 {
 		many = append(many, fmt.Sprintf("Name %03d", i))
 	}
 	got := accountList(many)
-	if !strings.HasPrefix(got, "`Name 000`, `Name 001`, ") || !strings.HasSuffix(got, "`...") || len(got) > 903 {
-		t.Errorf("accountList(200 names) = %q, want whole names in at most 903 bytes", got)
+	if !strings.HasPrefix(got, "`Name 000`, `Name 001`, ") || !strings.HasSuffix(got, "`...") || len(got) < 2900 || len(got) > 3003 {
+		t.Errorf("accountList(300 names) = %q, want whole names in almost 3003 bytes", got)
 	}
 }
 

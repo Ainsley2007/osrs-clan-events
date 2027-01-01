@@ -14,7 +14,6 @@ import (
 	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/firebase"
-	"osrs-events/internal/osrs"
 	"osrs-events/internal/usererr"
 )
 
@@ -274,7 +273,7 @@ func (s *EventService) prepareChoice(ctx context.Context, guildID string, eventT
 
 // CommitRolloverEvent persists a PreparedRolloverEvent and seeds its initial snapshots from
 // pre-fetched stats so no extra hiscores API calls are needed.
-func (s *EventService) CommitRolloverEvent(ctx context.Context, prepared *PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error {
+func (s *EventService) CommitRolloverEvent(ctx context.Context, prepared *PreparedRolloverEvent, statsByAccountID map[int64]FetchedStats) error {
 	if err := s.CreateEvent(ctx, prepared.Event); err != nil {
 		return fmt.Errorf("create event: %w", err)
 	}
@@ -321,11 +320,6 @@ type metricPickRoll struct {
 	Value      float64 // random value in [0, totalWeight); -1 when uniform fallback was used
 	UniformIdx int     // index from rand.Intn when uniform fallback was used; -1 otherwise
 	PickedIdx  int     // index into the candidate slice; -1 when not set
-}
-
-func weightedPickBoss(bosses []firebase.BossConfig, recentNames []string) (*firebase.BossConfig, metricPickRoll) {
-	weights, totalWeight := metricPickWeights(bosses, recentNames, func(b firebase.BossConfig) string { return b.Name })
-	return weightedPickFromWeights(bosses, weights, totalWeight)
 }
 
 func metricPickWeights[T any](items []T, recentNames []string, nameOf func(T) string) ([]metricPickWeight, float64) {

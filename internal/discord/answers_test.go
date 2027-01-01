@@ -164,6 +164,38 @@ func TestTechnicalErrorsStayInTheLog(t *testing.T) {
 	})
 }
 
+// The web address of an answer has a token that works for 15 minutes.
+func TestABrokenConnectionKeepsTheTokenOutOfTheLog(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.startWeek(t)
+		var output bytes.Buffer
+		log.SetOutput(&output)
+		defer log.SetOutput(os.Stderr)
+		for _, broken := range []string{"/callback", "/webhooks/"} { // the first answer, and changing it, which /rank and /accounts do not do
+			b.setIntercept(func(r *http.Request) (*http.Response, error) {
+				if strings.Contains(r.URL.Path, broken) && strings.Contains(r.URL.Path, "/tok") {
+					return nil, errors.New("connection reset")
+				}
+				return nil, nil
+			})
+			for name, options := range map[string][]*discordgo.ApplicationCommandInteractionDataOption{
+				"accounts": nil, "rank": nil,
+				"submit-pb":             {textOption("category", "vorkath"), screenshotOption(), textOption("time", "wrong")},
+				"submit-split":          {textOption("value", "wrong"), screenshotOption()},
+				"addpoints":             {userOption(ada), {Name: "amount", Type: discordgo.ApplicationCommandOptionInteger, Value: 5.0}},
+				"force-next":            {textOption("boss", "Zulrah")},
+				"setup-logging-channel": {{Name: "channel", Type: discordgo.ApplicationCommandOptionChannel, Value: "logs"}},
+			} {
+				output.Reset()
+				b.command("owner", name, options...)
+				if got := output.String(); strings.Contains(got, "tok/") || !strings.Contains(got, "connection reset") && (broken == "/callback" || name != "rank" && name != "accounts") {
+					t.Errorf("log of /%s without %s = %q, want the cause without the web address", name, broken, got)
+				}
+			}
+		}
+	})
+}
+
 func TestErrorText(t *testing.T) {
 	if got := errorText("Not added", errors.New("disk full")); got != somethingWrong {
 		t.Errorf("technical error = %q", got)

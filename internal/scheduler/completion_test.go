@@ -98,7 +98,7 @@ func (m *mockCompletionSnapshots) DeactivateLongMissingAccounts(context.Context,
 // mockCompletionEvents supports configurable PrepareRolloverEvent and records CommitRolloverEvent calls.
 type mockCompletionEvents struct {
 	prepareRolloverFn func(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
-	commitFn          func(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error
+	commitFn          func(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]competition.FetchedStats) error
 	commitCount       int
 }
 
@@ -115,7 +115,7 @@ func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID
 		MetricName: "Test",
 	}, nil
 }
-func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error {
+func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]competition.FetchedStats) error {
 	m.commitCount++
 	if m.commitFn != nil {
 		return m.commitFn(ctx, prepared, stats)
@@ -488,7 +488,7 @@ func TestRolloverGuild_CommitFailureAbortsBeforeSecondEvent(t *testing.T) {
 	store := &mockCompletionStore{}
 	snapshot := snapshotsWithNoFailures()
 	es := &mockCompletionEvents{
-		commitFn: func(_ context.Context, prepared *competition.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
+		commitFn: func(_ context.Context, prepared *competition.PreparedRolloverEvent, _ map[int64]competition.FetchedStats) error {
 			if prepared.Event.Type == "botw" {
 				return fmt.Errorf("db write failed")
 			}

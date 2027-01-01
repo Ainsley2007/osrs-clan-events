@@ -3,9 +3,6 @@ FROM golang:1.25-alpine AS builder
 
 WORKDIR /app
 
-# Install git and other build dependencies if needed (not needed for pure go sqlite, but good practice)
-# RUN apk add --no-cache git
-
 COPY go.mod go.sum ./
 RUN go mod download
 
@@ -31,8 +28,5 @@ RUN mkdir -p /app/data
 
 # Set environment variable for database path to point to the data volume
 ENV DATABASE_PATH=/app/data/osrs_events.db
-
-# Expose port if you add a web server later (optional)
-# EXPOSE 8080
 
 CMD ["./osrs-events"]

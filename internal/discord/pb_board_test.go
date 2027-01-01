@@ -47,8 +47,8 @@ func TestRankBoard_AllTiedFirstShowsOnlyGold(t *testing.T) {
 }
 
 func TestBuildLeaderboardEmbed(t *testing.T) {
-	record := func(name string, centis int64) *database.PBRecord {
-		return &database.PBRecord{DisplayName: name, TimeText: pb.FormatTimeCentiseconds(centis), TimeCentiseconds: centis, ProofURL: "https://proof/" + strings.ToLower(name[:1])}
+	record := func(name, timeText string, centis int64) *database.PBRecord {
+		return &database.PBRecord{DisplayName: name, TimeText: timeText, TimeCentiseconds: centis, ProofURL: "https://proof/" + strings.ToLower(name[:1])}
 	}
 	for _, tt := range []struct {
 		name    string
@@ -56,9 +56,9 @@ func TestBuildLeaderboardEmbed(t *testing.T) {
 		want    string
 	}{
 		{"nobody", nil, "Nobody yet. Send in yours with `/submit-pb`"},
-		{"one", []*database.PBRecord{record("Ada, Bram", 11000)}, "🥇 **01:50.00** · Ada, Bram · [proof](https://proof/a)\n🥈 nobody yet\n🥉 nobody yet"},
-		{"a name with formatting", []*database.PBRecord{record("a_b*c`", 6000)}, "🥇 **01:00.00** · a\\_b\\*c\\` · [proof](https://proof/a)\n🥈 nobody yet\n🥉 nobody yet"},
-		{"a shared place, and a fourth", []*database.PBRecord{record("Cleo", 6100), record("Ada", 6000), record("Emma", 6300), record("Bram", 6000), record("Dirk", 6200)},
+		{"one", []*database.PBRecord{record("Ada, Bram", "01:50.00", 11000)}, "🥇 **01:50.00** · Ada, Bram · [proof](https://proof/a)\n🥈 nobody yet\n🥉 nobody yet"},
+		{"a name with formatting", []*database.PBRecord{record("a_b*c`", "01:00.00", 6000)}, "🥇 **01:00.00** · a\\_b\\*c\\` · [proof](https://proof/a)\n🥈 nobody yet\n🥉 nobody yet"},
+		{"a shared place, and a fourth", []*database.PBRecord{record("Cleo", "01:01.00", 6100), record("Ada", "01:00.00", 6000), record("Emma", "01:03.00", 6300), record("Bram", "01:00.00", 6000), record("Dirk", "01:02.00", 6200)},
 			"🥇 **01:00.00** · Ada · [proof](https://proof/a)\n🥇 **01:00.00** · Bram · [proof](https://proof/b)\n" +
 				"🥈 **01:01.00** · Cleo · [proof](https://proof/c)\n🥉 **01:02.00** · Dirk · [proof](https://proof/d)"},
 	} {

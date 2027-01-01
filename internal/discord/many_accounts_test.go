@@ -40,40 +40,42 @@ type trouble struct {
 	begin func(b *devBot)
 	why   string // what the admins read; empty if the week starts
 	found int    // accounts
+	slow  bool   // the lookup takes more than the usual minute
 }
 
 var troubles = []trouble{
-	{"none", func(*devBot) {}, "", manyAccounts},
+	{"none", func(*devBot) {}, "", manyAccounts, false},
 	{"one not found", func(b *devBot) {
 		b.hiscores.errs = map[string]error{"Player 7": &osrs.PlayerNotFoundError{RSN: "Player 7"}}
-	}, "", manyAccounts - 1},
+	}, "", manyAccounts - 1, false},
 	{"one fails", func(b *devBot) {
 		b.hiscores.errs = map[string]error{"Player 7": &osrs.APIError{StatusCode: 503}}
-	}, "the hiscores gave no usable answer for `Player 7` (hiscores HTTP 503)", 0},
+	}, "the hiscores gave no usable answer for `Player 7` (hiscores HTTP 503)", 0, false},
 	{"one gives no answer", func(b *devBot) {
 		b.hiscores.errs = map[string]error{"Player 7": fmt.Errorf("execute request: %w",
 			&url.Error{Op: "Get", URL: "https://hiscores.example/?player=Player+7", Err: context.DeadlineExceeded})}
-	}, "the hiscores gave no usable answer for `Player 7` (no answer)", 0},
+	}, "the hiscores gave no usable answer for `Player 7` (no answer)", 0, false},
 	{"half not found", func(b *devBot) {
 		b.hiscores.errs = map[string]error{}
 		for i := range manyAccounts / 2 {
 			b.hiscores.errs[fmt.Sprintf("Player %d", i+1)] = &osrs.PlayerNotFoundError{}
 		}
-	}, "too few accounts were found on the hiscores", 0},
+	}, "too few accounts were found on the hiscores", 0, false},
 	{"three not found and one fails", func(b *devBot) {
 		b.hiscores.errs = map[string]error{"Player 7": &osrs.APIError{StatusCode: 503}}
 		for _, rsn := range []string{"Player 3", "Player 21", "Zezima"} {
 			b.hiscores.errs[rsn] = &osrs.PlayerNotFoundError{RSN: rsn}
 		}
-	}, "the hiscores gave no usable answer for `Player 7` (hiscores HTTP 503)", 0},
-	{"slow hiscores", func(b *devBot) { b.hiscores.delay = 9 * time.Second }, "it took too long to get every account from the hiscores", 0},
+	}, "the hiscores gave no usable answer for `Player 7` (hiscores HTTP 503)", 0, false},
+	{"6 minutes for the accounts", func(b *devBot) { b.hiscores.delay = 9 * time.Second }, "", manyAccounts, true},
+	{"slow hiscores", func(b *devBot) { b.hiscores.delay = 31 * time.Second }, "it took too long to get every account from the hiscores", 0, true},
 	{"no turn before the time limit", func(b *devBot) {
-		for range 285 {
+		for range 1185 {
 			go func() { _ = b.hiscores.limiter.Wait(context.Background()) }()
 		}
 		time.Sleep(500 * time.Millisecond) // so the last requests are refused with time left
 		synctest.Wait()
-	}, "it took too long to get every account from the hiscores", 0},
+	}, "it took too long to get every account from the hiscores", 0, true},
 }
 
 // wantOneCallPerAccount also resets the count.

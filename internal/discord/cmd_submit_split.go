@@ -47,7 +47,7 @@ func (b *Bot) handleSubmitSplit(s *discordgo.Session, i *discordgo.InteractionCr
 		return
 	}
 	if err := respondDeferred(s, i.Interaction); err != nil {
-		log.Printf("Failed to defer submit-split interaction: %v", err)
+		log.Printf("Failed to defer submit-split interaction: %v", withoutLink(err))
 		return
 	}
 	b.wg.Go(func() {

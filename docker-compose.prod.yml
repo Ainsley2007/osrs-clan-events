@@ -1,11 +1,12 @@
 # Production-style compose: uses the image from the registry so Watchtower
-# can pull updates. Replace OWNER/REPO with your GitHub org/repo (lowercase).
+# can pull updates.
 #
 # Secrets/data (all live on the host, never in the image):
 #   - .env              → loaded via env_file (DISCORD_TOKEN, GOOGLE_APPLICATION_CREDENTIALS, etc.)
 #   - firebase-credentials.json → mounted read-only; path set in .env as GOOGLE_APPLICATION_CREDENTIALS
 #   - ./data            → DB file persists here as ./data/osrs_events.db
-#   - ./logs            → app logs (~24h rotation), survives container replacement
+#   - ./logs            → app logs, survive container replacement (a new file at 50 MB;
+#                         at most two old ones stay, for 24 days)
 #
 services:
   osrs-events:

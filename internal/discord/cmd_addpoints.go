@@ -45,7 +45,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	for _, opt := range data.Options {
 		switch opt.Name {
 		case "user":
-			targetUserID = opt.UserValue(s).ID
+			targetUserID = opt.UserValue(nil).ID
 		case "amount":
 			amount = int(opt.IntValue())
 		}
@@ -56,7 +56,7 @@ func (b *Bot) handleAddPoints(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 
 	if err := respondDeferred(s, i.Interaction); err != nil {
-		log.Printf("Failed to defer addpoints interaction: %v", err)
+		log.Printf("Failed to defer addpoints interaction: %v", withoutLink(err))
 		return
 	}
 	ctx, cancel := cmdContext()

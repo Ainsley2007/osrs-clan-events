@@ -97,7 +97,7 @@ func accountList(rsns []string) string {
 
 // rsnPreview joins as many names as fit in a message.
 func rsnPreview(names []string) string {
-	const maxLength = 900
+	const maxLength = 3000 // a description holds 4096
 	length := 0
 	for i, name := range names {
 		if length += len(name) + 2; length > maxLength {

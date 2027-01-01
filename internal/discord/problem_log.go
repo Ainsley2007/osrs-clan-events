@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -62,8 +63,13 @@ func newProblemLog(store problemStore, api api) *problemLog {
 	}
 }
 
-// Report tells the admins about a problem, unless they already know.
+// Report tells the admins about a problem, unless they already know or the bot
+// stops: then work breaks off, and the next start does it again.
 func (l *problemLog) Report(ctx context.Context, guildID, problem, message string) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		log.Printf("[Guild %s] The bot stops: %s", guildID, message)
+		return
+	}
 	if l.changed(guildID, problem, message) {
 		log.Printf("[Guild %s] %s", guildID, message)
 	}

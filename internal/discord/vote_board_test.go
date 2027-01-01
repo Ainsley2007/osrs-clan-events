@@ -137,10 +137,7 @@ func TestVoteBoardReadsAndEndsPoll(t *testing.T) {
 
 func TestForceNextIsAdminOnly(t *testing.T) {
 	store := newBoardStore(t)
-	s, fake := newFakeSession(t, map[string]fakeResponse{
-		"GET /guilds/g1":              {200, `{"id":"g1","owner_id":"owner"}`},
-		"GET /guilds/g1/members/user": {200, `{"user":{"id":"user"},"roles":[]}`},
-	})
+	s, fake := newFakeSession(t, nil)
 	b := &Bot{session: s, voteService: competition.NewVoteService(store, nil, &voteBoard{api: api{s}}, nil)}
 	if perms := b.forceNextCommand().Definition.DefaultMemberPermissions; perms == nil || *perms != discordgo.PermissionAdministrator {
 		t.Error("/force-next is not limited to administrators")

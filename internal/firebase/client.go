@@ -85,8 +85,3 @@ func readServiceAccount(credentialsFile string) (*serviceAccount, error) {
 
 	return &key, nil
 }
-
-// RemoteConfig returns a client for the app's Remote Config.
-func (c *Client) RemoteConfig(ctx context.Context) (*RemoteConfigClient, error) {
-	return NewRemoteConfigClient(ctx, c.App)
-}

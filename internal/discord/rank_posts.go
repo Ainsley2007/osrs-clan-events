@@ -347,13 +347,13 @@ func withoutRefusedPicture(card *discordgo.MessageEmbed, rank ranks.Rank, send f
 // handleRankDone answers the button on a rank-up post. It needs nothing that is
 // stored, so it also works for old posts.
 func (b *Bot) handleRankDone(s *discordgo.Session, i *discordgo.InteractionCreate, postKey string) {
-	if i.Member == nil || i.Member.User == nil || i.Member.Permissions&discordgo.PermissionAdministrator == 0 {
-		respondError(s, i.Interaction, errAdminsOnly)
+	admin, ok := requireAdmin(s, i)
+	if !ok {
 		return
 	}
 	ctx, cancel := cmdContext()
 	defer cancel()
-	if err := b.api.updateClicked(ctx, i.Interaction, fmt.Sprintf("✅ Updated in game by <@%s>", i.Member.User.ID)); err != nil {
+	if err := b.api.updateClicked(ctx, i.Interaction, fmt.Sprintf("✅ Updated in game by <@%s>", admin.ID)); err != nil {
 		log.Printf("Failed to answer a click (%s): %v", interactionLabel(i.Interaction), err)
 	}
 	// The bot may not know that this post arrived, and could not find it without its button.

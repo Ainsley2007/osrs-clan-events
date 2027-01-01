@@ -7,7 +7,6 @@ import (
 
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
-	"osrs-events/internal/osrs"
 )
 
 // Store is the storage the scheduler needs.
@@ -30,7 +29,7 @@ type Store interface {
 // Events is the part of competition.EventService the scheduler uses.
 type Events interface {
 	PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
-	CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, statsByAccountID map[int64]*osrs.PlayerStats) error
+	CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, statsByAccountID map[int64]competition.FetchedStats) error
 	StartWeek(ctx context.Context, guildID string, changing sync.Locker) (*competition.StartedWeek, error)
 }
 
