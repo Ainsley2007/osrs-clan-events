@@ -145,28 +145,17 @@ The **DB file** will appear automatically at `./data/osrs_events.db` the first t
 
 ### 3. Use the production compose file
 
-Edit `docker-compose.prod.yml` and replace `OWNER/REPO` with your GitHub org/repo in **lowercase**, e.g.:
-
-`ghcr.io/myuser/osrs-events:latest` → `image: ghcr.io/myuser/osrs-events:latest`
-
-Then:
+Copy `docker-compose.prod.yml` from this repo into `~/osrs-events`. Then, in that folder:
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-This runs the **published** image (no local build). Watchtower will only update this container if you use that same image name and tag (e.g. `latest`).
+This runs the **published** image (no local build). Watchtower only updates this container while it uses the tag `latest`.
 
 ### 4. Watchtower
 
-Ensure Watchtower is running and can reach the registry. If you use labels, add to the osrs-events service:
-
-```yaml
-labels:
-  - "com.centurylinklabs.watchtower.enable=true"
-```
-
-Otherwise Watchtower usually monitors all running containers. It will pull `ghcr.io/<owner>/<repo>:latest` and restart the osrs-events container when the digest changes.
+Ensure Watchtower is running and can reach the registry. The compose file already has the label that turns updates on, `com.centurylinklabs.watchtower.enable=true`. Watchtower pulls a new `:latest` and restarts the bot with it.
 
 **Give the bot time to shut down.** On SIGTERM the bot finishes any rollover already in progress before exiting (see `stop_grace_period: 2m` in the compose file). Watchtower stops containers with its own timeout, which defaults to 10s, after which the container is killed. Raise it to match, e.g. `--stop-timeout 2m` or `WATCHTOWER_TIMEOUT=2m` on the Watchtower container. An idle bot still exits immediately, so this does not slow down normal deploys.
 
