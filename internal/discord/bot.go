@@ -56,10 +56,6 @@ type Bot struct {
 	mu             sync.Mutex
 	initInProgress map[string]bool
 	wg             sync.WaitGroup // handler work started with b.wg.Go
-
-	// One-time removal of the old donation channels; see legacy_donation_cleanup.go.
-	legacyStore           legacyDonationStore
-	legacyDonationCleanup sync.Once
 }
 
 // New creates a Bot and its services. Call Start to connect. devClock adds
@@ -112,7 +108,6 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 		notifier:           NewSessionNotifier(api),
 		devClock:           devClock,
 		initInProgress:     make(map[string]bool),
-		legacyStore:        store,
 	}
 
 	bot.proofReminder = &proofReminder{bot: bot, store: store, problems: problems}
@@ -178,7 +173,6 @@ func (b *Bot) Stop() error {
 
 func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	log.Printf("Logged in as: %v#%v", s.State.User.Username, s.State.User.Discriminator)
-	b.wg.Go(func() { b.runLegacyDonationCleanup(event) })
 	b.wg.Go(func() { b.cleanupRemovedGuilds(event) })
 	b.wg.Go(b.initializeAllGuilds)
 	b.ranks.icons.start()
