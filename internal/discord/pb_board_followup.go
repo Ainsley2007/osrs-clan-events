@@ -2,11 +2,8 @@ package discord
 
 import (
 	"context"
-	"log"
 	"sync"
 	"time"
-
-	"osrs-events/internal/pb"
 )
 
 const (
@@ -76,29 +73,12 @@ func (d *guildWorkDebouncer) stop() {
 	d.wg.Wait()
 }
 
-// RunApprovalFollowUp updates the proof-queue message and leaderboards for
-// an approved submission in the background.
-func (b *pbBoard) RunApprovalFollowUp(channelID string, result *pb.ModerationResult, reviewerDiscordID string, reviewedAt time.Time) {
-	if result == nil || result.Submission == nil {
-		return
-	}
-	guildID := result.Submission.GuildID
+// refreshSoon updates the leaderboards of a guild after a burst of approvals.
+func (b *pbBoard) refreshSoon(guildID string) { b.leaderboardRefreshDebouncer.schedule(guildID) }
 
-	b.wg.Go(func() {
-		if err := b.MarkProofSubmissionAccepted(channelID, result, reviewerDiscordID, reviewedAt); err != nil {
-			log.Printf("failed to mark accepted pb proof message for submission %d: %v", result.Submission.ID, err)
-		}
-		b.leaderboardRefreshDebouncer.schedule(guildID)
-	})
-}
-
-// stop waits for running follow-ups and cancels pending leaderboard
-// refreshes. A cancelled refresh is redone when the bot next initializes the
-// guild.
-func (b *pbBoard) stop() {
-	b.wg.Wait()
-	b.leaderboardRefreshDebouncer.stop()
-}
+// stop cancels pending leaderboard refreshes. A cancelled refresh is redone when
+// the bot next initializes the guild.
+func (b *pbBoard) stop() { b.leaderboardRefreshDebouncer.stop() }
 
 func (b *pbBoard) guildLeaderboardRefreshLock(guildID string) *sync.Mutex {
 	b.moderationMu.Lock()
@@ -121,7 +101,5 @@ func (b *pbBoard) runDebouncedGuildLeaderboardRefresh(guildID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), pbModerationFollowUpTimeout)
 	defer cancel()
 
-	if err := b.RefreshAllGroupBundles(ctx, guildID); err != nil {
-		log.Printf("debounced pb leaderboard refresh failed for guild %s: %v", guildID, err)
-	}
+	b.problems.reportPBBoards(ctx, guildID, b.RefreshAllGroupBundles(ctx, guildID))
 }

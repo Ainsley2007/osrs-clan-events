@@ -29,6 +29,9 @@ func newPendingPBSubmission(t *testing.T, store *SQLiteStore, msgID string, time
 	return sub
 }
 
+// noAward pays nothing for an approval.
+func noAward([]*PBRecord) *Award { return nil }
+
 func recordFor(sub *PBSubmission) *PBRecord {
 	now := time.Now().UTC()
 	return &PBRecord{
@@ -52,7 +55,7 @@ func TestApprovePBSubmissionWithRecord(t *testing.T) {
 
 	// 1. A first PB is approved and recorded together.
 	first := newPendingPBSubmission(t, store, "msg-1", 6000)
-	if err := store.ApprovePBSubmissionWithRecord(ctx, first.ID, "admin", now, recordFor(first)); err != nil {
+	if _, err := store.ApprovePBSubmissionWithRecord(ctx, first.ID, "admin", now, recordFor(first), noAward); err != nil {
 		t.Fatalf("approve first: %v", err)
 	}
 	if _, err := store.PendingPBSubmissionByProofMessageID(ctx, "g1", "msg-1"); err == nil {
@@ -66,7 +69,7 @@ func TestApprovePBSubmissionWithRecord(t *testing.T) {
 	// 2. A slower time is refused as a whole: the record is unchanged AND the
 	// submission is still pending, so an admin can still reject it.
 	slower := newPendingPBSubmission(t, store, "msg-2", 6100)
-	err = store.ApprovePBSubmissionWithRecord(ctx, slower.ID, "admin", now, recordFor(slower))
+	_, err = store.ApprovePBSubmissionWithRecord(ctx, slower.ID, "admin", now, recordFor(slower), noAward)
 	if !errors.Is(err, ErrPBRecordNotImproved) {
 		t.Fatalf("approve slower: err = %v, want ErrPBRecordNotImproved", err)
 	}
@@ -85,7 +88,7 @@ func TestApprovePBSubmissionWithRecord(t *testing.T) {
 	if err := store.RejectPBSubmission(ctx, faster.ID, "admin", now); err != nil {
 		t.Fatalf("reject faster: %v", err)
 	}
-	err = store.ApprovePBSubmissionWithRecord(ctx, faster.ID, "admin", now, recordFor(faster))
+	_, err = store.ApprovePBSubmissionWithRecord(ctx, faster.ID, "admin", now, recordFor(faster), noAward)
 	if !errors.Is(err, ErrPBSubmissionNotPending) {
 		t.Fatalf("approve rejected submission: err = %v, want ErrPBSubmissionNotPending", err)
 	}

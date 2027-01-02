@@ -89,15 +89,14 @@ const (
 )
 
 // PersistFromURL downloads the image at sourceURL, uploads it to the bucket
-// under the submission's ID and returns its public URL.
-func (s *R2Store) PersistFromURL(ctx context.Context, submissionID int64, sourceURL string) (string, error) {
+// under name and returns its public URL.
+func (s *R2Store) PersistFromURL(ctx context.Context, name, sourceURL string) (string, error) {
 	data, contentType, err := s.download(ctx, sourceURL)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrUnavailableProof, err)
+		return "", fmt.Errorf("%w: %w", ErrUnavailableProof, err)
 	}
 
-	ext := extensionFromResponse(sourceURL, contentType)
-	key := objectKey(submissionID, ext)
+	key := name + extensionFromResponse(sourceURL, contentType)
 
 	if _, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:        aws.String(s.bucket),
@@ -160,12 +159,11 @@ func (s *R2Store) Owns(proofURL string) bool {
 	return base != "" && strings.HasPrefix(proofURL, base+"/")
 }
 
-// DeleteBySubmissionID deletes a submission's stored proof.
-func (s *R2Store) DeleteBySubmissionID(ctx context.Context, submissionID int64) error {
-	prefix := fmt.Sprintf("%d.", submissionID)
+// Delete deletes a stored proof.
+func (s *R2Store) Delete(ctx context.Context, name string) error {
 	paginator := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{
 		Bucket: aws.String(s.bucket),
-		Prefix: aws.String(prefix),
+		Prefix: aws.String(name + "."),
 	})
 
 	var deleteErr error
@@ -210,7 +208,7 @@ func (s *R2Store) download(ctx context.Context, sourceURL string) ([]byte, strin
 		return nil, "", fmt.Errorf("read proof body: %w", err)
 	}
 	if len(data) > maxProofBytes {
-		return nil, "", fmt.Errorf("download proof: file too large")
+		return nil, "", ErrTooBig
 	}
 
 	contentType := resp.Header.Get("Content-Type")

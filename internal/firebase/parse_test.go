@@ -26,6 +26,24 @@ func TestParseOSRSConfig(t *testing.T) {
 	}
 }
 
+// A picture is optional, and a mistake in it does not cost the pool.
+func TestParsePictures(t *testing.T) {
+	got, err := parseOSRSConfig(
+		`[{"name":"Nex","image_url":"https://pictures.example/nex.png"},{"name":"Zulrah","image_url":5},{"name":"Vorkath","image_url":null}]`,
+		`[{"name":"Attack","image_url":{"a":1}},{"name":"Fishing","image_url":"fishing.png"}]`,
+	)
+	if err != nil {
+		t.Fatalf("parseOSRSConfig: %v", err)
+	}
+	want := &OSRSConfig{
+		Bosses: []BossConfig{{Name: "Nex", ImageURL: "https://pictures.example/nex.png"}, {Name: "Zulrah"}, {Name: "Vorkath"}},
+		Skills: []SkillConfig{{Name: "Attack"}, {Name: "Fishing", ImageURL: "fishing.png"}},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("parseOSRSConfig() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestParseOSRSConfigErrors(t *testing.T) {
 	tests := []struct {
 		name                   string
@@ -69,7 +87,7 @@ func TestConfigErrorMessages(t *testing.T) {
 	}
 }
 
-func TestExtractProjectIDFromFile(t *testing.T) {
+func TestReadServiceAccount(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {
 		t.Helper()
@@ -80,9 +98,9 @@ func TestExtractProjectIDFromFile(t *testing.T) {
 		return path
 	}
 
-	got, err := extractProjectIDFromFile(write("ok.json", `{"project_id":"clan-bot"}`))
-	if err != nil || got != "clan-bot" {
-		t.Errorf("extractProjectIDFromFile(valid) = %q, %v, want clan-bot", got, err)
+	got, err := readServiceAccount(write("ok.json", `{"project_id":"clan-bot"}`))
+	if err != nil || got.ProjectID != "clan-bot" {
+		t.Errorf("readServiceAccount(valid) = %+v, %v, want clan-bot", got, err)
 	}
 
 	for name, path := range map[string]string{
@@ -91,8 +109,8 @@ func TestExtractProjectIDFromFile(t *testing.T) {
 		"bad JSON":      write("bad.json", "{"),
 		"no project_id": write("none.json", `{"type":"service_account"}`),
 	} {
-		if _, err := extractProjectIDFromFile(path); err == nil {
-			t.Errorf("extractProjectIDFromFile(%s) error = nil, want an error", name)
+		if _, err := readServiceAccount(path); err == nil {
+			t.Errorf("readServiceAccount(%s) error = nil, want an error", name)
 		}
 	}
 

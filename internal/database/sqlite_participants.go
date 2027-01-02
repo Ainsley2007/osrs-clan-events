@@ -23,14 +23,115 @@ func (s *SQLiteStore) SaveParticipant(ctx context.Context, p *Participant) error
 // guild if one does not already exist. An existing row, including its points,
 // is left untouched.
 func (s *SQLiteStore) EnsureParticipant(ctx context.Context, discordUserID, guildID string) error {
-	query := `INSERT INTO participants (discord_user_id, guild_id, total_points_botw, total_points_sotw)
-		VALUES (?, ?, 0, 0)
-		ON CONFLICT(discord_user_id, guild_id) DO NOTHING;`
+	_, err := insertParticipant(ctx, s.db, discordUserID, guildID)
+	return err
+}
 
-	if _, err := s.db.ExecContext(ctx, query, discordUserID, guildID); err != nil {
-		return fmt.Errorf("ensure participant: %w", err)
+// EnsureMember makes someone who is in the server a participant, and stores the
+// first rank of someone new. From then on every other rank is a rank-up. It
+// reports whether there was no row.
+func (s *SQLiteStore) EnsureMember(ctx context.Context, guildID, discordUserID string, rankOf func(points int) int) (added bool, err error) {
+	// Nearly always there is nothing to do, so this does not wait for the write lock.
+	var known bool
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM participants WHERE guild_id = ?1 AND discord_user_id = ?2)
+			AND EXISTS (SELECT 1 FROM member_ranks WHERE guild_id = ?1 AND discord_user_id = ?2)`,
+		guildID, discordUserID).Scan(&known); err != nil || known {
+		return false, err
 	}
-	return nil
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if added, err = insertParticipant(ctx, tx, discordUserID, guildID); err != nil {
+		return false, err
+	}
+	if err := settleRanks(ctx, tx, rankOf, `r.rank IS NULL AND p.guild_id = ? AND p.discord_user_id = ?`, guildID, discordUserID); err != nil {
+		return false, err
+	}
+	return added, tx.Commit()
+}
+
+func insertParticipant(ctx context.Context, db execer, discordUserID, guildID string) (added bool, err error) {
+	res, err := db.ExecContext(ctx, `INSERT INTO participants (discord_user_id, guild_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, discordUserID, guildID)
+	if err != nil {
+		return false, fmt.Errorf("save participant %s: %w", discordUserID, err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// MemberChanges is how many people SyncMembers added and removed.
+type MemberChanges struct {
+	New      int
+	Returned int // with an account or a rank from before
+	Left     int
+}
+
+// SyncMembers makes exactly the people in listed the participants of a guild,
+// and stores the first rank of those who are new. Participants for whom keep
+// returns true stay. Everything else that is stored about someone who left stays too.
+func (s *SQLiteStore) SyncMembers(ctx context.Context, guildID string, listed []string, keep func(discordUserID string) bool, rankOf func(points int) int) (MemberChanges, error) {
+	var changes MemberChanges
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return changes, err
+	}
+	defer tx.Rollback()
+	left, err := idSet(ctx, tx, `SELECT discord_user_id FROM participants WHERE guild_id = ?`, guildID)
+	if err != nil {
+		return changes, fmt.Errorf("load participants: %w", err)
+	}
+	earlier, err := idSet(ctx, tx, `SELECT discord_user_id FROM member_ranks WHERE guild_id = ? UNION SELECT discord_user_id FROM accounts`, guildID)
+	if err != nil {
+		return changes, fmt.Errorf("load earlier members: %w", err)
+	}
+	for _, id := range listed {
+		if left[id] {
+			delete(left, id)
+			continue
+		}
+		added, err := insertParticipant(ctx, tx, id, guildID)
+		switch {
+		case err != nil:
+			return changes, err
+		case added && earlier[id]:
+			changes.Returned++
+		case added:
+			changes.New++
+		}
+	}
+	for id := range left {
+		if keep(id) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM participants WHERE guild_id = ? AND discord_user_id = ?`, guildID, id); err != nil {
+			return changes, fmt.Errorf("remove participant %s: %w", id, err)
+		}
+		changes.Left++
+	}
+	if err := settleRanks(ctx, tx, rankOf, `r.rank IS NULL AND p.guild_id = ?`, guildID); err != nil {
+		return changes, err
+	}
+	return changes, tx.Commit()
+}
+
+func idSet(ctx context.Context, q rowsQuerier, query string, args ...any) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
 }
 
 // Participant returns the participant row for the user in the guild.
@@ -77,31 +178,4 @@ func (s *SQLiteStore) DeleteParticipant(ctx context.Context, discordUserID, guil
 	query := `DELETE FROM participants WHERE discord_user_id = ? AND guild_id = ?`
 	_, err := s.db.ExecContext(ctx, query, discordUserID, guildID)
 	return err
-}
-
-// TotalGainedByParticipant returns each participant's summed gains over the
-// guild's finished events of the given type, keyed by Discord user ID.
-func (s *SQLiteStore) TotalGainedByParticipant(ctx context.Context, guildID string, eventType EventType) (map[string]int64, error) {
-	query := `SELECT p.discord_user_id, SUM(s.current_value - s.start_value) AS total_gained
-		FROM participants p
-		INNER JOIN accounts a ON a.discord_user_id = p.discord_user_id
-		INNER JOIN snapshots s ON s.account_id = a.id
-		INNER JOIN events e ON s.event_id = e.id AND e.guild_id = p.guild_id AND e.type = ? AND e.is_active = 0
-		WHERE p.guild_id = ?
-		GROUP BY p.discord_user_id`
-	rows, err := s.db.QueryContext(ctx, query, eventType, guildID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := make(map[string]int64)
-	for rows.Next() {
-		var discordUserID string
-		var totalGained int64
-		if err := rows.Scan(&discordUserID, &totalGained); err != nil {
-			return nil, err
-		}
-		result[discordUserID] = totalGained
-	}
-	return result, rows.Err()
 }

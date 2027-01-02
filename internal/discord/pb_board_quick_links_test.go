@@ -37,7 +37,7 @@ func TestBuildQuickLinksEmbed_ClickableGroupTitlesAndBullets(t *testing.T) {
 	if rules.Name != quickLinksHiddenFieldName {
 		t.Errorf("buildQuickLinksEmbed().Fields[0].Name = %q, want %q", rules.Name, quickLinksHiddenFieldName)
 	}
-	rulesLink := "[Submission Rules](https://discord.com/channels/g1/ch1/msg-rules)"
+	rulesLink := "[PB rules](https://discord.com/channels/g1/ch1/msg-rules)"
 	if rules.Value != rulesLink {
 		t.Errorf("buildQuickLinksEmbed().Fields[0].Value = %q, want %q", rules.Value, rulesLink)
 	}

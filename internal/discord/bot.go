@@ -3,16 +3,22 @@
 package discord
 
 import (
+	"context"
 	"log"
+	"strings"
 	"sync"
+	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 	"osrs-events/internal/firebase"
 	"osrs-events/internal/osrs"
 	"osrs-events/internal/pb"
 	"osrs-events/internal/proofstorage"
 	"osrs-events/internal/scheduler"
+	"osrs-events/internal/splits"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -23,57 +29,92 @@ type Bot struct {
 	session            *discordgo.Session
 	guildService       *competition.GuildService
 	accountService     *competition.AccountService
-	initializerService *guildInitializer
+	initializer        *guildInitializer
 	eventService       *competition.EventService
+	voteService        *competition.VoteService
 	snapshotService    *competition.SnapshotService
 	leaderboardService *eventBoard
-	participantService *competition.ParticipantService
+	pointsService      *competition.PointsService
 	pbService          *pb.Service
+	splitService       *splits.Service
 	pbBoard            *pbBoard
+	reviewLocks        *guildLocks // by message in the proof queue instead of by guild
+	turns              *guildLocks // by what insist sends
 	handlers           map[string]Command
+	api                api
+	problems           *problemLog
+	proofReminder      *proofReminder
+	members            *memberKeeper
+	ranks              *rankKeeper
 	notifier           scheduler.Notifier
+	devClock           *clock.Jumper       // nil unless in dev mode
+	devPlayers         *devplayers.Service // nil unless in dev mode
+
+	running     context.Context // cancelled by Stop
+	stopRunning context.CancelFunc
 
 	mu             sync.Mutex
 	initInProgress map[string]bool
-	wg             sync.WaitGroup // handler work started with b.wg.Go
-
-	// One-time removal of the old donation channels; see legacy_donation_cleanup.go.
-	legacyStore           legacyDonationStore
-	legacyDonationCleanup sync.Once
+	stopping       bool           // Stop takes no new interactions
+	wg             sync.WaitGroup // interactions, and handler work started with b.wg.Go
 }
 
-// New creates a Bot and its services. Call Start to connect.
-func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store) (*Bot, error) {
+// New creates a Bot and its services. Call Start to connect. devClock adds
+// /dev-jump and /dev-players; it must be nil outside dev mode. The boss and the
+// skill pay points from the week that starts at pointsStart; with zero never.
+func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, firebaseClient *firebase.RemoteConfigClient, proofStore proofstorage.Store, devClock *clock.Jumper, pointsStart time.Time) (*Bot, error) {
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		return nil, err
 	}
 
-	snapshotService := competition.NewSnapshotService(store, osrsClient)
+	devMode := devClock != nil
+	snapshotService := competition.NewSnapshotService(store, hiscoresFor(devMode, osrsClient, firebaseClient))
+	pointsService := competition.NewPointsService(store, pointsStart)
 	eventService := competition.NewEventService(store, snapshotService, firebaseClient)
-	leaderboardService := newEventBoard(store, dg)
+	api := api{session: dg}
+	problems := newProblemLog(store, api)
+	leaderboardService := newEventBoard(store, pointsService, api, problems, firebaseClient)
+	members := newMemberKeeper(store, api, leaderboardService.refreshSoon)
+	voteService := competition.NewVoteService(store, firebaseClient, &voteBoard{api: api}, problems)
 
 	guildService := competition.NewGuildService(store)
-	accountService := competition.NewAccountService(store, snapshotService, leaderboardService)
-	participantService := competition.NewParticipantService(store)
-	pbBoard := newPBBoard(store, dg)
+	accountService := competition.NewAccountService(store, snapshotService, members.hasLeft)
+	pbBoard := newPBBoard(store, api, problems)
 	pbService := pb.NewService(store, proofStore, pbBoard)
-	initializerService := newGuildInitializer(dg, store, leaderboardService, pbBoard)
+	initializer := newGuildInitializer(api, store, leaderboardService, pbBoard, voteService, problems)
 
+	running, stopRunning := context.WithCancel(context.Background())
 	bot := &Bot{
+		running:            running,
+		stopRunning:        stopRunning,
 		session:            dg,
 		guildService:       guildService,
 		accountService:     accountService,
-		initializerService: initializerService,
+		initializer:        initializer,
+		api:                api,
+		problems:           problems,
+		members:            members,
+		ranks:              newRankKeeper(store, api, problems, members),
 		eventService:       eventService,
+		voteService:        voteService,
 		snapshotService:    snapshotService,
 		leaderboardService: leaderboardService,
-		participantService: participantService,
+		pointsService:      pointsService,
 		pbService:          pbService,
+		splitService:       splits.NewService(store, proofStore, pbBoard),
 		pbBoard:            pbBoard,
-		notifier:           NewSessionNotifier(dg),
+		reviewLocks:        newGuildLocks(),
+		turns:              newGuildLocks(),
+		notifier:           NewSessionNotifier(api),
+		devClock:           devClock,
 		initInProgress:     make(map[string]bool),
-		legacyStore:        store,
+	}
+
+	bot.proofReminder = &proofReminder{bot: bot, store: store, problems: problems}
+
+	if devMode {
+		bot.devPlayers = devplayers.NewService(accountService, store)
 	}
 
 	bot.setupCommands()
@@ -87,9 +128,18 @@ func New(token string, store *database.SQLiteStore, osrsClient *osrs.Client, fir
 	return bot, nil
 }
 
+// hiscoresFor returns the real hiscores, with a stand-in for the test players
+// in front of them in dev mode.
+func hiscoresFor(devMode bool, real competition.Hiscores, pools competition.OSRSConfigProvider) competition.Hiscores {
+	if !devMode {
+		return real
+	}
+	return devplayers.NewHiscores(real, pools)
+}
+
 // Scheduler wires background jobs to the bot's services and Discord notifier.
 func (b *Bot) Scheduler(store scheduler.Store) *scheduler.Scheduler {
-	return scheduler.New(store, b.eventService, b.snapshotService, b.leaderboardService, b.initializerService, b.notifier)
+	return scheduler.New(store, b.eventService, b.snapshotService, b.pointsService, b.voteService, b.initializer, b.proofReminder, b.ranks, b.problems, b.notifier)
 }
 
 // RegisterCommands replaces the bot's slash commands in a guild. An empty
@@ -111,22 +161,48 @@ func (b *Bot) Start() error {
 
 // Stop closes the Discord gateway connection, so no new events arrive, then
 // waits for in-flight handler work and PB follow-ups to finish. Each
-// handler is bounded by its own context timeout.
+// handler is bounded by its own context timeout. A command that discordgo hands
+// over only after that does nothing.
 func (b *Bot) Stop() error {
+	b.stopRunning()
 	err := b.session.Close()
+	b.mu.Lock()
+	b.stopping = true
+	b.mu.Unlock()
 	b.wg.Wait()
 	b.pbBoard.stop()
+	b.leaderboardService.stop()
+	b.ranks.icons.stop()
 	return err
 }
 
 func (b *Bot) ready(s *discordgo.Session, event *discordgo.Ready) {
 	log.Printf("Logged in as: %v#%v", s.State.User.Username, s.State.User.Discriminator)
-	b.wg.Go(func() { b.runLegacyDonationCleanup(event) })
-	b.wg.Go(func() { b.cleanupRemovedGuilds(event) })
+	in := b.guildsIn(event)
+	b.wg.Go(func() { b.cleanupRemovedGuilds(in) })
 	b.wg.Go(b.initializeAllGuilds)
+	b.ranks.icons.start()
+}
+
+// beginInteraction makes Stop wait for b.wg.Done, or reports that the bot stops.
+func (b *Bot) beginInteraction() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopping {
+		return false
+	}
+	b.wg.Add(1)
+	return true
 }
 
 func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if !b.beginInteraction() {
+		return
+	}
+	defer b.wg.Done()
+	if i.Type != discordgo.InteractionApplicationCommandAutocomplete {
+		b.noteActor(i)
+	}
 	switch i.Type {
 	case discordgo.InteractionApplicationCommand:
 		cmdName := i.ApplicationCommandData().Name
@@ -155,6 +231,33 @@ func (b *Bot) interactionCreate(s *discordgo.Session, i *discordgo.InteractionCr
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		b.handleAutocomplete(s, i)
+	case discordgo.InteractionMessageComponent:
+		button := i.MessageComponentData().CustomID
+		if click, ok := parseAccountsID(button); ok {
+			b.handleAccountsClick(s, i, click)
+			return
+		}
+		if click, ok := parseMissingAccountID(button); ok {
+			b.handleChangeName(s, i, click)
+			return
+		}
+		if postKey, ok := strings.CutPrefix(button, rankDoneButton); ok {
+			b.handleRankDone(s, i, postKey)
+			return
+		}
+		switch button {
+		case myAccountsButton:
+			b.showAccounts(s, i, "")
+		case myRankButton:
+			b.showRank(s, i)
+		}
+	case discordgo.InteractionModalSubmit:
+		window := i.ModalSubmitData().CustomID
+		if click, ok := parseAccountsID(window); ok {
+			b.handleAccountsWindow(s, i, click)
+		} else if click, ok := parseMissingAccountID(window); ok {
+			b.handleNewName(s, i, click)
+		}
 	}
 }
 
@@ -162,69 +265,28 @@ func (b *Bot) handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionC
 	data := i.ApplicationCommandData()
 
 	switch data.Name {
-	case "remove", "rename":
-		b.handleRSNAutocomplete(s, i)
 	case "submit-pb":
 		b.handlePBCategoryAutocomplete(s, i)
-	}
-}
-
-func (b *Bot) handleRSNAutocomplete(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	ctx, cancel := cmdContext()
-	defer cancel()
-
-	userID, ok := interactionActorID(i)
-	if !ok {
-		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-			Data: &discordgo.InteractionResponseData{
-				Choices: []*discordgo.ApplicationCommandOptionChoice{},
-			},
-		}); err != nil {
-			log.Printf("Failed to respond to interaction: %v", err)
-		}
-		return
-	}
-
-	accounts, err := b.accountService.TrackedAccounts(ctx, userID)
-	if err != nil {
-		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-			Data: &discordgo.InteractionResponseData{
-				Choices: []*discordgo.ApplicationCommandOptionChoice{},
-			},
-		}); err != nil {
-			log.Printf("Failed to respond to interaction: %v", err)
-		}
-		return
-	}
-
-	choices := make([]*discordgo.ApplicationCommandOptionChoice, 0, len(accounts))
-	for _, acc := range accounts {
-		if len(choices) >= 25 {
-			break
-		}
-		choices = append(choices, &discordgo.ApplicationCommandOptionChoice{
-			Name:  acc.RSN,
-			Value: acc.RSN,
-		})
-	}
-
-	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
-		Data: &discordgo.InteractionResponseData{
-			Choices: choices,
-		},
-	}); err != nil {
-		log.Printf("Failed to respond to interaction: %v", err)
+	case "force-next":
+		b.handleForceNextAutocomplete(s, i)
 	}
 }
 
 func (b *Bot) guildCreate(s *discordgo.Session, event *discordgo.GuildCreate) {
 	log.Printf("Guild event received: %s (%s)", event.Guild.Name, event.Guild.ID)
+	b.ranks.CheckAll(event.Guild.ID)
 	b.wg.Go(func() { b.initializeGuildAsync(event.Guild.ID) })
 }
 
+// firstSetupRetry is the wait before the setup of a guild is tried again. It
+// doubles up to maxSetupRetry.
+const (
+	firstSetupRetry = time.Minute
+	maxSetupRetry   = time.Hour
+)
+
+// initializeGuildAsync sets up a guild and keeps trying until that works, the
+// bot stops or it is no longer in the guild.
 func (b *Bot) initializeGuildAsync(guildID string) {
 	b.mu.Lock()
 	if b.initInProgress[guildID] {
@@ -241,10 +303,20 @@ func (b *Bot) initializeGuildAsync(guildID string) {
 		b.mu.Unlock()
 	}()
 
-	ctx, cancel := guildInitContext()
-	defer cancel()
-	if err := b.initializerService.InitializeGuild(ctx, guildID); err != nil {
-		log.Printf("Failed to initialize guild %s: %v", guildID, err)
+	for wait := firstSetupRetry; ; wait = min(2*wait, maxSetupRetry) {
+		if _, err := b.session.State.Guild(guildID); err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(b.running, guildInitTimeout)
+		err := b.initializer.InitializeGuild(ctx, guildID)
+		cancel()
+		if err == nil {
+			return
+		}
+		log.Printf("Failed to initialize guild %s, trying again in %s: %v", guildID, wait, err)
+		if sleep(b.running, wait) != nil {
+			return
+		}
 	}
 }
 

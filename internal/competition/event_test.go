@@ -68,74 +68,37 @@ func TestIsEventRunning(t *testing.T) {
 	}
 }
 
-func TestCreateEvent(t *testing.T) {
-	// This test verifies that CreateEvent sets the end time to exactly 7 days after start time
-	// and marks the event as active, ensuring each week is exactly 7 days.
-	startTime := time.Date(2026, 1, 23, 10, 0, 0, 0, time.UTC)
-	wantEndTime := startTime.Add(7 * 24 * time.Hour)
-
-	var createdEvent *database.Event
-	store := &fakeEventStore{
-		createEventFn: func(ctx context.Context, event *database.Event) error {
-			createdEvent = event
-			return nil
-		},
+func TestCreateEventEndsNextSunday(t *testing.T) {
+	sunday := time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name       string
+		start, end time.Time
+	}{
+		{"launch on a Thursday", time.Date(2026, 12, 31, 18, 30, 0, 0, time.UTC), sunday},
+		{"late on Saturday", time.Date(2027, 1, 2, 23, 59, 50, 0, time.UTC), sunday},
+		{"exactly Sunday 00:00 runs 7 days", sunday, sunday.AddDate(0, 0, 7)},
+		{"after an old week that ended Sunday 22:00", sunday.Add(22 * time.Hour), sunday.AddDate(0, 0, 7)},
+		{"other time zone", time.Date(2027, 1, 3, 1, 0, 0, 0, time.FixedZone("CET", 2*3600)), sunday},
 	}
-
-	service := NewEventService(store, nil, nil)
-	event := &database.Event{
-		GuildID:      "test-guild",
-		Type:         "botw",
-		WeekNumber:   1,
-		MetricJSONID: "Vorkath",
-		StartTime:    startTime,
-	}
-
-	if err := service.CreateEvent(t.Context(), event); err != nil {
-		t.Fatalf("CreateEvent() error = %v", err)
-	}
-
-	if createdEvent == nil {
-		t.Fatal("CreateEvent() did not store the event")
-	}
-
-	if !createdEvent.IsActive {
-		t.Error("CreateEvent() stored IsActive = false, want true")
-	}
-
-	if !createdEvent.EndTime.Equal(wantEndTime) {
-		t.Errorf("CreateEvent() stored EndTime = %v, want %v", createdEvent.EndTime, wantEndTime)
-	}
-
-	// Verify the duration is exactly 7 days (within 1 second tolerance for processing)
-	duration := createdEvent.EndTime.Sub(createdEvent.StartTime)
-	wantDuration := 7 * 24 * time.Hour
-	if duration < wantDuration-time.Second || duration > wantDuration+time.Second {
-		t.Errorf("CreateEvent() stored a duration of %v, want %v", duration, wantDuration)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var created *database.Event
+			store := &fakeEventStore{createEventFn: func(_ context.Context, event *database.Event) error {
+				created = event
+				return nil
+			}}
+			if err := NewEventService(store, nil, nil).CreateEvent(t.Context(), &database.Event{StartTime: tt.start}); err != nil {
+				t.Fatalf("CreateEvent() error = %v", err)
+			}
+			if !created.IsActive || !created.EndTime.Equal(tt.end) {
+				t.Errorf("CreateEvent() stored IsActive %v, EndTime %v, want true, %v", created.IsActive, created.EndTime, tt.end)
+			}
+		})
 	}
 }
 
 func errNoActiveEvent() error {
 	return database.ErrNoActiveEvent
-}
-
-func TestAbortStartedEvent_DeactivatesEvent(t *testing.T) {
-	var deactivatedID int64
-	store := &fakeEventStore{
-		deactivateEventFn: func(_ context.Context, eventID int64) error {
-			deactivatedID = eventID
-			return nil
-		},
-	}
-	svc := NewEventService(store, nil, nil)
-
-	err := svc.AbortStartedEvent(t.Context(), &database.Event{ID: 42})
-	if err != nil {
-		t.Fatalf("AbortStartedEvent() error = %v", err)
-	}
-	if deactivatedID != 42 {
-		t.Errorf("AbortStartedEvent(event 42) deactivated event %d, want 42", deactivatedID)
-	}
 }
 
 func TestPrepareAndCommitRolloverEvent(t *testing.T) {
@@ -162,8 +125,8 @@ func TestPrepareAndCommitRolloverEvent(t *testing.T) {
 	configProvider := &fakeOSRSConfigProvider{}
 
 	svc := NewEventService(eventStore, fakeSnapshot, configProvider)
-	statsByAccountID := map[int64]*osrs.PlayerStats{
-		1: {Skills: []osrs.Skill{{Name: "Vorkath", XP: 100}}},
+	statsByAccountID := map[int64]FetchedStats{
+		1: {"P1", &osrs.PlayerStats{Skills: []osrs.Skill{{Name: "Vorkath", XP: 100}}}},
 	}
 
 	prepared, err := svc.PrepareRolloverEvent(ctx, "guild1", "botw", startTime)
@@ -219,7 +182,12 @@ func TestWeightedPickFromWeights_EmptyItems(t *testing.T) {
 	}
 }
 
-func TestWeightedPickBoss(t *testing.T) {
+func TestWeightedPick(t *testing.T) {
+	pick := func(bosses []firebase.BossConfig, recentNames []string) *firebase.BossConfig {
+		weights, total := metricPickWeights(bosses, recentNames, func(b firebase.BossConfig) string { return b.Name })
+		picked, _ := weightedPickFromWeights(bosses, weights, total)
+		return picked
+	}
 	bosses := []firebase.BossConfig{
 		{Name: "Vorkath"},
 		{Name: "Zulrah"},
@@ -227,12 +195,12 @@ func TestWeightedPickBoss(t *testing.T) {
 	}
 
 	t.Run("no_recent_history_gives_uniform_chance", func(t *testing.T) {
-		got, _ := weightedPickBoss(bosses, nil)
+		got := pick(bosses, nil)
 		if got == nil {
-			t.Fatal("weightedPickBoss() = nil, want a boss")
+			t.Fatal("pick() = nil, want a boss")
 		}
 		if got.Name != "Vorkath" && got.Name != "Zulrah" && got.Name != "Nightmare" {
-			t.Errorf("weightedPickBoss() = %q, want one of the configured bosses", got.Name)
+			t.Errorf("pick() = %q, want one of the configured bosses", got.Name)
 		}
 	})
 
@@ -240,22 +208,22 @@ func TestWeightedPickBoss(t *testing.T) {
 		recent := []string{"Vorkath", "Vorkath", "Zulrah"}
 		seen := make(map[string]int)
 		for i := 0; i < 200; i++ {
-			b, _ := weightedPickBoss(bosses, recent)
+			b := pick(bosses, recent)
 			seen[b.Name]++
 		}
 		if seen["Nightmare"] < 50 {
-			t.Errorf("weightedPickBoss() picked Nightmare (not recent) %d/200 times, want at least 50", seen["Nightmare"])
+			t.Errorf("pick() picked Nightmare (not recent) %d/200 times, want at least 50", seen["Nightmare"])
 		}
 		if seen["Vorkath"]+seen["Zulrah"]+seen["Nightmare"] != 200 {
-			t.Errorf("weightedPickBoss() picks = %v, want 200 picks of configured bosses", seen)
+			t.Errorf("pick() picks = %v, want 200 picks of configured bosses", seen)
 		}
 	})
 
 	t.Run("single_item_returns_it", func(t *testing.T) {
 		one := []firebase.BossConfig{{Name: "Only"}}
-		got, _ := weightedPickBoss(one, []string{"Only", "Only"})
+		got := pick(one, []string{"Only", "Only"})
 		if got == nil || got.Name != "Only" {
-			t.Errorf("weightedPickBoss(one boss) = %v, want Only", got)
+			t.Errorf("pick(one boss) = %v, want Only", got)
 		}
 	})
 }

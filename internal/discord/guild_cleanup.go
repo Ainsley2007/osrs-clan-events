@@ -8,17 +8,28 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func (b *Bot) cleanupRemovedGuilds(ready *discordgo.Ready) {
-	log.Printf("Startup guild cleanup: waiting for guild cache (%d guild(s) in ready payload)", len(ready.Guilds))
-	waitForGuildCache(b.session, ready)
+// guildsIn returns the IDs of all servers that the bot is in, also of those that
+// have an outage.
+func (b *Bot) guildsIn(ready *discordgo.Ready) map[string]bool {
+	b.session.State.RLock() // the state shares and changes this list
+	defer b.session.State.RUnlock()
+	in := make(map[string]bool, len(ready.Guilds))
+	for _, g := range ready.Guilds {
+		in[g.ID] = true
+	}
+	return in
+}
 
+// cleanupRemovedGuilds deletes the data of the servers that the bot left while it
+// was off. in comes from the Ready event and not from the state, which leaves out
+// a server with an outage.
+func (b *Bot) cleanupRemovedGuilds(in map[string]bool) {
+	if len(in) == 0 {
+		log.Printf("Startup guild cleanup: the ready event lists no guilds, so nothing is deleted")
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	sessionGuilds := make(map[string]struct{}, len(b.session.State.Guilds))
-	for _, g := range b.session.State.Guilds {
-		sessionGuilds[g.ID] = struct{}{}
-	}
 
 	dbGuildIDs, err := b.guildService.ListGuildIDs(ctx)
 	if err != nil {
@@ -26,11 +37,11 @@ func (b *Bot) cleanupRemovedGuilds(ready *discordgo.Ready) {
 		return
 	}
 
-	log.Printf("Startup guild cleanup: comparing %d DB guild(s) against %d session guild(s)", len(dbGuildIDs), len(sessionGuilds))
+	log.Printf("Startup guild cleanup: comparing %d DB guild(s) against %d guild(s) in the ready event", len(dbGuildIDs), len(in))
 
 	purgedRemoved := 0
 	for _, guildID := range dbGuildIDs {
-		if _, ok := sessionGuilds[guildID]; ok {
+		if in[guildID] {
 			continue
 		}
 		log.Printf("Startup guild cleanup: purging guild %s (bot no longer in server)", guildID)
@@ -53,32 +64,4 @@ func (b *Bot) cleanupRemovedGuilds(ready *discordgo.Ready) {
 	} else {
 		log.Printf("Startup guild cleanup: complete — purged %d removed guild(s), %d orphan guild(s)", purgedRemoved, purgedOrphans)
 	}
-}
-
-func waitForGuildCache(session *discordgo.Session, ready *discordgo.Ready) {
-	expected := len(ready.Guilds)
-	if expected == 0 {
-		return
-	}
-
-	deadline := time.Now().Add(30 * time.Second)
-	lastCount := -1
-	stableSince := time.Now()
-
-	for time.Now().Before(deadline) {
-		count := len(session.State.Guilds)
-		if count >= expected {
-			if count == lastCount && time.Since(stableSince) >= 2*time.Second {
-				log.Printf("Startup guild cleanup: guild cache ready (%d guild(s))", count)
-				return
-			}
-			if count != lastCount {
-				stableSince = time.Now()
-			}
-		}
-		lastCount = count
-		time.Sleep(250 * time.Millisecond)
-	}
-
-	log.Printf("Startup guild cleanup: guild cache wait timed out (have %d guild(s), ready listed %d)", len(session.State.Guilds), expected)
 }

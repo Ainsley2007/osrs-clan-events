@@ -68,7 +68,7 @@ func submitInput() *SubmissionInput {
 		CategorySlug:  "inferno",
 		DiscordUserID: "user-1",
 		DisplayName:   "Zezima",
-		TeammateNames: []string{"Lynx Titan"},
+		Teammates:     []database.ProofMember{{DiscordUserID: "user-2", DisplayName: "Lynx Titan"}},
 		TimeText:      &timeText,
 		ProofURL:      "https://cdn.discordapp.com/attachments/1/2/proof.png",
 	}
@@ -112,7 +112,7 @@ func TestSubmitPB_PostFailureAbandonsSubmission(t *testing.T) {
 	if _, _, err := service.SubmitPB(t.Context(), submitInput()); err == nil {
 		t.Fatal("SubmitPB succeeded although posting the review failed")
 	}
-	if store.rejectedBy != systemReviewerID {
+	if store.rejectedBy != database.SystemReviewerID {
 		t.Errorf("submission not closed after a failed post (rejectedBy=%q)", store.rejectedBy)
 	}
 }
@@ -126,7 +126,7 @@ func TestSubmitPB_MessageIDSaveFailureRemovesReview(t *testing.T) {
 	if _, _, err := service.SubmitPB(t.Context(), submitInput()); err == nil {
 		t.Fatal("SubmitPB succeeded although saving the message ID failed")
 	}
-	if store.rejectedBy != systemReviewerID {
+	if store.rejectedBy != database.SystemReviewerID {
 		t.Errorf("submission not closed (rejectedBy=%q)", store.rejectedBy)
 	}
 	if len(queue.removedIDs) != 1 || queue.removedIDs[0] != "review-msg" {

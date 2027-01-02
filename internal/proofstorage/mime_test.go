@@ -2,12 +2,6 @@ package proofstorage
 
 import "testing"
 
-func TestObjectKey(t *testing.T) {
-	if got := objectKey(4821, ".png"); got != "4821.png" {
-		t.Fatalf("objectKey() = %q, want 4821.png", got)
-	}
-}
-
 func TestPublicURL(t *testing.T) {
 	tests := []struct {
 		base string

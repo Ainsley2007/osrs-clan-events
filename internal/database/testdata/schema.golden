@@ -1,3 +1,6 @@
+-- index idx_drop_splits_message
+CREATE INDEX idx_drop_splits_message ON drop_splits(guild_id, proof_message_id)
+
 -- index idx_missing_account_notifications_guild_resolved
 CREATE INDEX idx_missing_account_notifications_guild_resolved
 ON missing_account_notifications(guild_id, resolved_at)
@@ -24,6 +27,10 @@ CREATE UNIQUE INDEX idx_pb_submissions_proof_message
 ON pb_submissions(guild_id, proof_message_id)
 WHERE proof_message_id IS NOT NULL
 
+-- index idx_point_payouts_quarter
+CREATE INDEX idx_point_payouts_quarter
+ON point_payouts(guild_id, quarter)
+
 -- index idx_unique_active_event
 CREATE UNIQUE INDEX idx_unique_active_event ON events(guild_id, type, is_active) WHERE is_active = 1
 
@@ -34,6 +41,29 @@ rsn TEXT NOT NULL,
 discord_user_id TEXT NOT NULL,
 error_count INTEGER DEFAULT 0,
 is_active BOOLEAN DEFAULT 1
+)
+
+-- table admin_problems
+CREATE TABLE admin_problems (
+guild_id TEXT NOT NULL,
+problem TEXT NOT NULL,
+reported_at DATETIME NOT NULL,
+PRIMARY KEY (guild_id, problem)
+)
+
+-- table drop_splits
+CREATE TABLE drop_splits (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+drop_name TEXT NOT NULL,
+value INTEGER NOT NULL,
+proof_url TEXT NOT NULL,
+proof_message_id TEXT,
+status TEXT NOT NULL,
+reviewed_by_discord_id TEXT,
+reviewed_at DATETIME,
+created_at DATETIME NOT NULL,
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
 )
 
 -- table events
@@ -51,7 +81,17 @@ points_per_kc REAL,
 points_per_xp REAL,
 threshold_kc INTEGER,
 xp_threshold INTEGER,
+picked_by TEXT NOT NULL DEFAULT '',
 FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table forced_metrics
+CREATE TABLE forced_metrics (
+guild_id TEXT NOT NULL,
+type TEXT NOT NULL,
+week_start DATETIME NOT NULL,
+metric_json_id TEXT NOT NULL,
+PRIMARY KEY (guild_id, type)
 )
 
 -- table guilds
@@ -72,7 +112,55 @@ pb_category_id TEXT,
 pb_leaderboard_channel_id TEXT,
 pb_proofs_channel_id TEXT,
 interval_day TEXT DEFAULT 'Sunday',
-interval_time TEXT DEFAULT '22:00'
+interval_time TEXT DEFAULT '22:00',
+events_category_id TEXT NOT NULL DEFAULT '',
+events_channel_id TEXT NOT NULL DEFAULT '',
+vote_channel_id TEXT NOT NULL DEFAULT '',
+vote_open BOOLEAN NOT NULL DEFAULT 0
+)
+
+-- table member_ranks
+CREATE TABLE member_ranks (
+guild_id TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+rank INTEGER NOT NULL,
+told_rank INTEGER NOT NULL,
+role_rank INTEGER NOT NULL DEFAULT 0,
+post_key TEXT NOT NULL DEFAULT '',
+post_rank INTEGER NOT NULL DEFAULT 0,
+post_channel_id TEXT NOT NULL DEFAULT '',
+post_after TEXT NOT NULL DEFAULT '',
+PRIMARY KEY (guild_id, discord_user_id),
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table metric_polls
+CREATE TABLE metric_polls (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+type TEXT NOT NULL,
+closes_at DATETIME NOT NULL,
+channel_id TEXT NOT NULL,
+message_id TEXT NOT NULL DEFAULT '',
+status TEXT NOT NULL,
+favourite_metric TEXT NOT NULL DEFAULT '',
+repeat_metric TEXT NOT NULL,
+mystery_metric TEXT NOT NULL,
+favourite_votes INTEGER NOT NULL DEFAULT 0,
+repeat_votes INTEGER NOT NULL DEFAULT 0,
+mystery_votes INTEGER NOT NULL DEFAULT 0,
+message_removed BOOLEAN NOT NULL DEFAULT 0,
+UNIQUE (guild_id, type, closes_at)
+)
+
+-- table metric_weeks
+CREATE TABLE metric_weeks (
+guild_id TEXT NOT NULL,
+type TEXT NOT NULL,
+metric_json_id TEXT NOT NULL,
+start_time DATETIME NOT NULL,
+members_reached INTEGER NOT NULL,
+PRIMARY KEY (guild_id, type, start_time)
 )
 
 -- table missing_account_notifications
@@ -170,6 +258,51 @@ FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE,
 FOREIGN KEY (category_slug) REFERENCES pb_categories(slug) ON DELETE RESTRICT
 )
 
+-- table pb_teammates
+CREATE TABLE pb_teammates (
+submission_id INTEGER NOT NULL,
+position INTEGER NOT NULL,
+discord_user_id TEXT NOT NULL,
+display_name TEXT NOT NULL,
+PRIMARY KEY (submission_id, discord_user_id),
+FOREIGN KEY (submission_id) REFERENCES pb_submissions(id) ON DELETE CASCADE
+)
+
+-- table point_payouts
+CREATE TABLE point_payouts (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+guild_id TEXT NOT NULL,
+discord_user_id TEXT NOT NULL,
+source TEXT NOT NULL,
+amount INTEGER NOT NULL,
+quarter TEXT NOT NULL,
+once_key TEXT,
+reason TEXT NOT NULL,
+paid_at DATETIME NOT NULL,
+UNIQUE (guild_id, discord_user_id, source, once_key)
+)
+
+-- table rank_roles
+CREATE TABLE rank_roles (
+guild_id TEXT NOT NULL,
+rank INTEGER NOT NULL,
+role_id TEXT NOT NULL,
+name TEXT NOT NULL,
+picture_id TEXT NOT NULL,
+color INTEGER NOT NULL DEFAULT 0,
+PRIMARY KEY (guild_id, rank),
+FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+)
+
+-- table settled_quarters
+CREATE TABLE settled_quarters (
+guild_id TEXT NOT NULL,
+quarter TEXT NOT NULL,
+settled_at DATETIME NOT NULL,
+winners_post TEXT NOT NULL DEFAULT '',
+PRIMARY KEY (guild_id, quarter)
+)
+
 -- table snapshots
 CREATE TABLE snapshots (
 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -181,14 +314,52 @@ FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
 FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
 )
 
+-- table split_members
+CREATE TABLE split_members (
+submission_id INTEGER NOT NULL,
+position INTEGER NOT NULL,
+discord_user_id TEXT NOT NULL,
+display_name TEXT NOT NULL,
+PRIMARY KEY (submission_id, discord_user_id),
+FOREIGN KEY (submission_id) REFERENCES drop_splits(id) ON DELETE CASCADE
+)
+
+-- table weekly_posts
+CREATE TABLE weekly_posts (
+guild_id TEXT NOT NULL,
+week_start DATETIME NOT NULL,
+channel_id TEXT NOT NULL,
+message_id TEXT NOT NULL,
+finished BOOLEAN NOT NULL DEFAULT 0,
+PRIMARY KEY (guild_id, week_start)
+)
+
 -- rows accounts
 id | rsn | discord_user_id | error_count | is_active
 
+-- rows admin_problems
+guild_id | problem | reported_at
+
+-- rows drop_splits
+id | guild_id | drop_name | value | proof_url | proof_message_id | status | reviewed_by_discord_id | reviewed_at | created_at
+
 -- rows events
-id | guild_id | type | week_number | metric_json_id | bosses_to_track | start_time | end_time | is_active | points_per_kc | points_per_xp | threshold_kc | xp_threshold
+id | guild_id | type | week_number | metric_json_id | bosses_to_track | start_time | end_time | is_active | points_per_kc | points_per_xp | threshold_kc | xp_threshold | picked_by
+
+-- rows forced_metrics
+guild_id | type | week_start | metric_json_id
 
 -- rows guilds
-guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | interval_day | interval_time
+guild_id | log_channel_id | botw_category_id | botw_channel_id | botw_overall_channel_id | botw_msg_id | botw_overall_msg_id | sotw_category_id | sotw_channel_id | sotw_overall_channel_id | sotw_msg_id | sotw_overall_msg_id | pb_category_id | pb_leaderboard_channel_id | pb_proofs_channel_id | interval_day | interval_time | events_category_id | events_channel_id | vote_channel_id | vote_open
+
+-- rows member_ranks
+guild_id | discord_user_id | rank | told_rank | role_rank | post_key | post_rank | post_channel_id | post_after
+
+-- rows metric_polls
+id | guild_id | type | closes_at | channel_id | message_id | status | favourite_metric | repeat_metric | mystery_metric | favourite_votes | repeat_votes | mystery_votes | message_removed
+
+-- rows metric_weeks
+guild_id | type | metric_json_id | start_time | members_reached
 
 -- rows missing_account_notifications
 id | account_id | discord_user_id | guild_id | rsn | first_failed_at | last_failed_at | dm_sent_at | resolved_at
@@ -246,6 +417,24 @@ id | guild_id | category_slug | discord_user_id | display_name | time_text | tim
 -- rows pb_submissions
 id | guild_id | category_slug | discord_user_id | display_name | leaderboard_display_name | time_text | time_centiseconds | proof_url | proof_message_id | status | reviewed_by_discord_id | reviewed_at | created_at | updated_at
 
+-- rows pb_teammates
+submission_id | position | discord_user_id | display_name
+
+-- rows point_payouts
+id | guild_id | discord_user_id | source | amount | quarter | once_key | reason | paid_at
+
+-- rows rank_roles
+guild_id | rank | role_id | name | picture_id | color
+
+-- rows settled_quarters
+guild_id | quarter | settled_at | winners_post
+
 -- rows snapshots
 id | event_id | account_id | start_value | current_value
+
+-- rows split_members
+submission_id | position | discord_user_id | display_name
+
+-- rows weekly_posts
+guild_id | week_start | channel_id | message_id | finished
 

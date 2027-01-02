@@ -1,10 +1,14 @@
 package discord
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
+	"sync"
 
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
@@ -12,13 +16,36 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// guildInitializer creates the categories, channels and messages the bot
-// needs in a guild.
+const (
+	categoryName      = "╔═══Clan Competition═══╗"
+	eventsName        = "📊・leaderboards"
+	voteName          = "🗳️・weekly-vote"
+	proofsName        = "📸・pbs-and-splits"
+	pbLeaderboardName = "🏅・pb-leaderboard"
+)
+
+// oldChannelNames are the names that earlier versions gave to a channel or to
+// the category.
+var oldChannelNames = map[string][]string{
+	categoryName:      {"Clan Events"},
+	eventsName:        {"events", "weekly-boss-and-skill"},
+	proofsName:        {"submissions", "pb-and-split-proofs", "pb-proofs", "📸・pb-proofs"},
+	pbLeaderboardName: {"pb-leaderboard"},
+}
+
+// guildInitializer keeps the category, the channels and the messages of the
+// bot in a guild.
 type guildInitializer struct {
-	session            *discordgo.Session
-	store              guildInitializerStore
-	leaderboardService *eventBoard
-	pbService          pbBundleRefresher
+	api        api
+	store      guildInitializerStore
+	eventBoard *eventBoard
+	pbService  pbBundleRefresher
+	votes      pollChannels
+	problems   *problemLog
+	locks      *guildLocks
+
+	mu        sync.Mutex
+	removeOld map[string]bool // guilds whose old channels must be looked at
 }
 
 type pbBundleRefresher interface {
@@ -26,353 +53,349 @@ type pbBundleRefresher interface {
 	RefreshAllGroupBundles(ctx context.Context, guildID string) error
 }
 
-// newGuildInitializer returns an guildInitializer.
-func newGuildInitializer(session *discordgo.Session, store guildInitializerStore, leaderboardService *eventBoard, pbService pbBundleRefresher) *guildInitializer {
+// pollChannels tells which channels have a poll.
+type pollChannels interface {
+	// OpenPollChannels returns those with a poll that takes votes now.
+	OpenPollChannels(ctx context.Context, guildID string) ([]string, error)
+	// UnusedPollChannels returns those with a poll whose result is not used yet.
+	UnusedPollChannels(ctx context.Context, guildID string) ([]string, error)
+}
+
+func newGuildInitializer(api api, store guildInitializerStore, eventBoard *eventBoard, pbService pbBundleRefresher, votes pollChannels, problems *problemLog) *guildInitializer {
 	return &guildInitializer{
-		session:            session,
-		store:              store,
-		leaderboardService: leaderboardService,
-		pbService:          pbService,
+		api:        api,
+		store:      store,
+		eventBoard: eventBoard,
+		pbService:  pbService,
+		votes:      votes,
+		problems:   problems,
+		locks:      newGuildLocks(),
+		removeOld:  make(map[string]bool),
 	}
 }
 
-// InitializeGuild creates any missing categories, channels and messages for
-// the guild. It is safe to run again.
+// InitializeGuild makes everything the bot needs in the guild at its start.
+// Each channel and message is saved as soon as it exists, so a run that fails
+// halfway can be repeated without making anything twice.
 func (gi *guildInitializer) InitializeGuild(ctx context.Context, guildID string) error {
+	if err := gi.store.CreateGuild(ctx, guildID); err != nil {
+		return fmt.Errorf("create guild entry: %w", err)
+	}
+	eventsErr := gi.Publish(ctx, guildID, true)
+	pbErr := gi.keepPBBoards(ctx, guildID)
+	return errors.Join(eventsErr, pbErr)
+}
+
+// IsIn reports whether the bot is in a guild, as far as the gateway told it.
+func (gi *guildInitializer) IsIn(guildID string) bool {
+	_, err := gi.api.session.State.Guild(guildID)
+	return err == nil
+}
+
+// Publish makes the channels that are missing and brings the weekly post up to
+// date. It opens the channel for the vote while members can vote, and hides it
+// otherwise. After a start of the bot and after a week change it also removes the
+// old channels, once everything new is there. Admins hear about problems.
+func (gi *guildInitializer) Publish(ctx context.Context, guildID string, startOrWeekChange bool) error {
+	unlock, err := gi.locks.lock(ctx, guildID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if startOrWeekChange {
+		gi.setRemoveOld(guildID, true)
+	}
+
 	guild, err := gi.store.Guild(ctx, guildID)
-	newGuild := false
 	if err != nil {
-		guild = &database.Guild{
-			GuildID:      guildID,
-			IntervalDay:  "Sunday",
-			IntervalTime: "22:00",
-		}
-		log.Printf("[Guild %s] Creating new guild entry", guildID)
-		if err := gi.store.SaveGuild(ctx, guild); err != nil {
-			return fmt.Errorf("create guild entry: %w", err)
-		}
-		newGuild = true
+		return fmt.Errorf("load guild entry: %w", err)
 	}
-
-	modCategories, err := gi.ensureCategories(ctx, guild)
-	if err != nil {
-		return fmt.Errorf("ensure categories: %w", err)
-	}
-	modChannels, err := gi.ensureChannels(ctx, guild)
-	if err != nil {
-		return fmt.Errorf("ensure channels: %w", err)
-	}
-	modMessages, err := gi.ensureMessages(ctx, guild)
-	if err != nil {
-		return fmt.Errorf("ensure messages: %w", err)
-	}
-	modPBMessages, err := gi.ensurePBLeaderboardMessages(ctx, guild)
-	if err != nil {
-		return fmt.Errorf("ensure pb messages: %w", err)
-	}
-
-	// Only persist guild when we created something (new guild or recreated category/channel/message)
-	if newGuild || modCategories || modChannels || modMessages || modPBMessages {
-		if err := gi.store.SaveGuild(ctx, guild); err != nil {
-			return fmt.Errorf("save guild: %w", err)
-		}
-	}
-
-	gi.refreshLeaderboards(ctx, guildID)
-
-	return nil
-}
-
-// categoryDisplayName returns the display name for a BOTW/SOTW category.
-// When metricName is empty, returns base name (e.g. "╔═══BOTW═══╗").
-// When metricName is set, returns event-specific name (e.g. "╔═══BOTW - Vorkath═══╗").
-func categoryDisplayName(eventType database.EventType, metricName string) string {
-	upper := strings.ToUpper(string(eventType))
-	if metricName == "" {
-		return fmt.Sprintf("╔═══%s═══╗", upper)
-	}
-	return fmt.Sprintf("╔═══%s - %s═══╗", upper, metricName)
-}
-
-func (gi *guildInitializer) ensureCategories(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	botwMetric := ""
-	if e, eerr := gi.store.ActiveEvent(ctx, guild.GuildID, database.EventTypeBOTW); eerr == nil && e != nil {
-		botwMetric = e.MetricJSONID
-	}
-	mod, err := gi.ensureCategory(ctx, guild.GuildID, database.EventTypeBOTW, botwMetric, &guild.BOTWCategoryID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-
-	sotwMetric := ""
-	if e, eerr := gi.store.ActiveEvent(ctx, guild.GuildID, database.EventTypeSOTW); eerr == nil && e != nil {
-		sotwMetric = e.MetricJSONID
-	}
-	mod, err = gi.ensureCategory(ctx, guild.GuildID, database.EventTypeSOTW, sotwMetric, &guild.SOTWCategoryID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-
-	mod, err = gi.ensureNamedCategory(guild.GuildID, "pb Leaderboards", &guild.PBCategoryID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-
-	return modified, nil
-}
-
-func (gi *guildInitializer) ensureCategory(_ context.Context, guildID string, eventType database.EventType, metricName string, categoryID *string) (modified bool, err error) {
-	name := categoryDisplayName(eventType, metricName)
-	if *categoryID != "" {
-		channel, err := gi.session.Channel(*categoryID)
-		if err == nil && channel != nil {
-			return false, nil
-		}
-		log.Printf("[Guild %s] Category %s (ID: %s) not found in Discord, recreating", guildID, name, *categoryID)
-	}
-
-	channel, err := gi.session.GuildChannelCreateComplex(guildID, discordgo.GuildChannelCreateData{
-		Name: name,
-		Type: discordgo.ChannelTypeGuildCategory,
-	})
-	if err != nil {
-		return false, fmt.Errorf("create category %s: %w", name, err)
-	}
-
-	*categoryID = channel.ID
-	log.Printf("[Guild %s] Created category %s: %s", guildID, name, channel.ID)
-	return true, nil
-}
-
-// RenameCategory renames a Discord category channel
-func (gi *guildInitializer) RenameCategory(ctx context.Context, guildID, categoryID, newName string) error {
-	if categoryID == "" {
-		return fmt.Errorf("category ID is empty")
-	}
-
-	_, err := gi.session.ChannelEdit(categoryID, &discordgo.ChannelEdit{
-		Name: newName,
-	})
-	if err != nil {
-		return fmt.Errorf("rename category %s to %s: %w", categoryID, newName, err)
-	}
-
-	log.Printf("[Guild %s] Renamed category %s to %s", guildID, categoryID, newName)
-	return nil
-}
-
-// RenameCategoryForEvent renames the category based on the event type and metric name
-func (gi *guildInitializer) RenameCategoryForEvent(ctx context.Context, guild *database.Guild, eventType database.EventType, event *database.Event) error {
-	var categoryID string
-	if eventType == database.EventTypeBOTW {
-		categoryID = guild.BOTWCategoryID
+	before := []string{guild.EventsChannelID, guild.VoteChannelID, guild.PBProofsChannelID, guild.PBLeaderboardChannelID}
+	channels, channelsErr := gi.keepChannels(ctx, guild)
+	if channelsErr != nil {
+		gi.problems.Report(ctx, guildID, problemSetup, fmt.Sprintf("⚠️ The channels of the bot could not be set up: %v. The bot tries again later.", channelsErr))
 	} else {
-		categoryID = guild.SOTWCategoryID
+		gi.problems.Solve(ctx, guildID, problemSetup, "✅ The channels of the bot are set up now.")
 	}
-	if categoryID == "" {
+	voteErr := gi.keepVoteChannel(ctx, guild, channels)
+	posted, postErr := gi.eventBoard.Refresh(ctx, guildID)
+	if !startOrWeekChange {
+		channels = slices.DeleteFunc(channels, func(c *discordgo.Channel) bool { return slices.Contains(before, c.ID) })
+	}
+	gi.keepOutThreads(ctx, guildID, channels)
+	if err := errors.Join(channelsErr, voteErr, postErr); err != nil {
+		return err
+	}
+	if !posted || !gi.mustRemoveOld(guildID) {
 		return nil
 	}
-	// Use MetricJSONID (boss/skill name), not tracked bosses
-	newName := categoryDisplayName(eventType, event.MetricJSONID)
-	return gi.RenameCategory(ctx, guild.GuildID, categoryID, newName)
+	if err := gi.removeOldChannels(ctx, guild); err != nil {
+		return fmt.Errorf("remove old channels: %w", err)
+	}
+	gi.setRemoveOld(guildID, false)
+	return nil
 }
 
-func (gi *guildInitializer) ensureChannels(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	mod, err := gi.ensureChannel(ctx, guild.GuildID, "botw-weekly", guild.BOTWCategoryID, &guild.BOTWChannelID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	mod, err = gi.ensureChannel(ctx, guild.GuildID, "botw-overall", guild.BOTWCategoryID, &guild.BOTWOverallChannelID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	mod, err = gi.ensureChannel(ctx, guild.GuildID, "sotw-weekly", guild.SOTWCategoryID, &guild.SOTWChannelID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	mod, err = gi.ensureChannel(ctx, guild.GuildID, "sotw-overall", guild.SOTWCategoryID, &guild.SOTWOverallChannelID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	mod, err = gi.ensureChannel(ctx, guild.GuildID, "pb-leaderboard", guild.PBCategoryID, &guild.PBLeaderboardChannelID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	mod, err = gi.ensureChannel(ctx, guild.GuildID, "pb-proofs", guild.PBCategoryID, &guild.PBProofsChannelID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	return modified, nil
+func (gi *guildInitializer) setRemoveOld(guildID string, remove bool) {
+	gi.mu.Lock()
+	defer gi.mu.Unlock()
+	gi.removeOld[guildID] = remove
 }
 
-func (gi *guildInitializer) ensureNamedCategory(guildID, name string, categoryID *string) (modified bool, err error) {
-	if *categoryID != "" {
-		channel, err := gi.session.Channel(*categoryID)
-		if err == nil && channel != nil {
-			return false, nil
+func (gi *guildInitializer) mustRemoveOld(guildID string) bool {
+	gi.mu.Lock()
+	defer gi.mu.Unlock()
+	return gi.removeOld[guildID]
+}
+
+// saveGuild also saves when ctx has timed out: what was made on Discord
+// exists and must not be forgotten.
+func (gi *guildInitializer) saveGuild(ctx context.Context, guild *database.Guild) error {
+	if err := gi.store.SaveGuild(context.WithoutCancel(ctx), guild); err != nil {
+		return fmt.Errorf("save guild: %w", err)
+	}
+	return nil
+}
+
+// keepChannels makes sure that the category of the bot has its channels.
+// Existing PB channels move into it. A channel is only made again if Discord
+// says that it does not exist. It returns the channels that are there, also with
+// an error, but without the one that the admins chose for their messages.
+func (gi *guildInitializer) keepChannels(ctx context.Context, guild *database.Guild) (channels []*discordgo.Channel, err error) {
+	existing, err := gi.api.guildChannels(ctx, guild.GuildID)
+	if err != nil {
+		return nil, fmt.Errorf("list the channels: %w", err)
+	}
+	category, err := gi.findChannel(ctx, existing, guild.EventsCategoryID)
+	if err != nil {
+		return nil, fmt.Errorf("look up the category %s: %w", categoryName, err)
+	}
+	if category == nil {
+		category, err = gi.createChannel(ctx, guild, existing, &guild.EventsCategoryID, newChannel{
+			Name:     categoryName,
+			Type:     discordgo.ChannelTypeGuildCategory,
+			Position: placeOf(existing, guild.BOTWCategoryID),
+		})
+		if err != nil {
+			return nil, err
 		}
-		log.Printf("[Guild %s] Category %s (ID: %s) not found in Discord, recreating", guildID, name, *categoryID)
+	} else {
+		gi.keepName(ctx, guild.GuildID, category, categoryName)
 	}
 
-	channel, err := gi.session.GuildChannelCreateComplex(guildID, discordgo.GuildChannelCreateData{
-		Name: name,
-		Type: discordgo.ChannelTypeGuildCategory,
-	})
-	if err != nil {
-		return false, fmt.Errorf("create category %s: %w", name, err)
-	}
-
-	*categoryID = channel.ID
-	log.Printf("[Guild %s] Created category %s: %s", guildID, name, channel.ID)
-	return true, nil
-}
-
-func (gi *guildInitializer) ensureChannel(_ context.Context, guildID, name, parentID string, channelID *string) (modified bool, err error) {
-	if *channelID != "" {
-		channel, err := gi.session.Channel(*channelID)
-		if err == nil && channel != nil {
-			return false, nil
+	var errs []error
+	for _, wanted := range []struct {
+		name string
+		id   *string
+	}{
+		{eventsName, &guild.EventsChannelID},
+		{voteName, &guild.VoteChannelID},
+		{proofsName, &guild.PBProofsChannelID},
+		{pbLeaderboardName, &guild.PBLeaderboardChannelID},
+	} {
+		channel, err := gi.keepChannel(ctx, guild, existing, category.ID, wanted.name, wanted.id)
+		if err != nil {
+			errs = append(errs, err)
+			continue
 		}
-		log.Printf("[Guild %s] Channel %s (ID: %s) not found in Discord, recreating", guildID, name, *channelID)
+		if channel.ID != guild.LogChannelID {
+			channels = append(channels, channel)
+		}
 	}
-
-	overwrites := gi.buildReadOnlyPermissions(guildID)
-
-	channel, err := gi.session.GuildChannelCreateComplex(guildID, discordgo.GuildChannelCreateData{
-		Name:                 name,
-		Type:                 discordgo.ChannelTypeGuildText,
-		ParentID:             parentID,
-		PermissionOverwrites: overwrites,
-	})
-	if err != nil {
-		return false, fmt.Errorf("create channel %s: %w", name, err)
+	if len(errs) > 0 {
+		return channels, errors.Join(errs...)
 	}
-
-	*channelID = channel.ID
-	log.Printf("[Guild %s] Created channel %s: %s", guildID, name, channel.ID)
-	return true, nil
+	return channels, gi.orderChannels(ctx, guild.GuildID, channels)
 }
 
-// buildReadOnlyPermissions creates permission overwrites so @everyone can view but not send,
-// while the bot, server owner, and "admin" role can send.
-func (gi *guildInitializer) buildReadOnlyPermissions(guildID string) []*discordgo.PermissionOverwrite {
+// findChannel returns the channel with a saved ID, or nil if it does not exist.
+func (gi *guildInitializer) findChannel(ctx context.Context, existing []*discordgo.Channel, id string) (*discordgo.Channel, error) {
+	if id == "" {
+		return nil, nil
+	}
+	if i := slices.IndexFunc(existing, func(c *discordgo.Channel) bool { return c.ID == id }); i >= 0 {
+		return existing[i], nil
+	}
+	channel, err := gi.api.channel(ctx, id)
+	if isGoneErr(err) {
+		return nil, nil
+	}
+	return channel, err
+}
+
+func (gi *guildInitializer) keepChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, categoryID, name string, id *string) (*discordgo.Channel, error) {
+	channel, err := gi.findChannel(ctx, existing, *id)
+	if err != nil {
+		return nil, fmt.Errorf("look up #%s: %w", name, err)
+	}
+	if channel == nil {
+		overwrites, err := gi.readOnlyPermissions(ctx, guild.GuildID)
+		if err != nil {
+			return nil, fmt.Errorf("load the roles for #%s: %w", name, err)
+		}
+		return gi.createChannel(ctx, guild, existing, id, newChannel{
+			Name:                 name,
+			Type:                 discordgo.ChannelTypeGuildText,
+			ParentID:             categoryID,
+			PermissionOverwrites: overwrites,
+		})
+	}
+	if channel.ID == guild.LogChannelID {
+		return channel, nil // the admins chose where it is and how it is called
+	}
+	oldName := channel.Name
+	if channel.ParentID != categoryID {
+		channel, err = gi.api.moveChannel(ctx, channel.ID, categoryID)
+		if err != nil {
+			return nil, fmt.Errorf("move #%s into %s: %w", oldName, categoryName, err)
+		}
+		log.Printf("[Guild %s] Moved #%s into %s", guild.GuildID, oldName, categoryName)
+	}
+	gi.keepName(ctx, guild.GuildID, channel, name)
+	return channel, nil
+}
+
+// keepName renames a channel or a category that still has a name of an earlier
+// version. Discord allows 2 renames in 10 minutes, and nothing needs the new name.
+func (gi *guildInitializer) keepName(ctx context.Context, guildID string, channel *discordgo.Channel, name string) {
+	if !slices.Contains(oldChannelNames[name], channel.Name) {
+		return
+	}
+	if err := gi.api.renameChannel(ctx, channel.ID, name); err != nil {
+		log.Printf("[Guild %s] Could not rename %s to %s yet: %v", guildID, channel.Name, name, err)
+	}
+}
+
+// placeOf returns the position of a channel, or nil if it is not there.
+func placeOf(channels []*discordgo.Channel, id string) *int {
+	for _, channel := range channels {
+		if id != "" && channel.ID == id {
+			return &channel.Position
+		}
+	}
+	return nil
+}
+
+// createChannel makes a channel and saves its ID, unless an earlier attempt made
+// it without the bot knowing.
+func (gi *guildInitializer) createChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, id *string, data newChannel) (*discordgo.Channel, error) {
+	channel, err := gi.findUnsavedChannel(ctx, guild, existing, data)
+	if err != nil {
+		return nil, fmt.Errorf("look for an earlier %s: %w", data.Name, err)
+	}
+	if channel != nil {
+		log.Printf("[Guild %s] Found %s from an earlier attempt: %s", guild.GuildID, data.Name, channel.ID)
+	} else {
+		channel, err = gi.api.createChannel(ctx, guild.GuildID, data)
+		if err != nil {
+			return nil, fmt.Errorf("create %s: %w", data.Name, err)
+		}
+		log.Printf("[Guild %s] Created %s: %s", guild.GuildID, data.Name, channel.ID)
+	}
+	*id = channel.ID
+	return channel, gi.saveGuild(ctx, guild)
+}
+
+// findUnsavedChannel looks for a channel as described by data, or returns nil. It
+// exists if the bot never got the answer to an earlier attempt. A category must
+// be empty, because the bot saves its category before it puts anything in it.
+func (gi *guildInitializer) findUnsavedChannel(ctx context.Context, guild *database.Guild, existing []*discordgo.Channel, data newChannel) (*discordgo.Channel, error) {
+	for _, channel := range existing {
+		if channel.Name != data.Name || channel.Type != data.Type || channel.ParentID != data.ParentID || channel.ID == guild.LogChannelID {
+			continue
+		}
+		if channel.Type == discordgo.ChannelTypeGuildCategory {
+			empty, err := gi.isEmptyCategory(ctx, guild.GuildID, existing, channel.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !empty {
+				continue
+			}
+		}
+		return channel, nil
+	}
+	return nil, nil
+}
+
+// orderChannels puts the channels in the given order if they are not.
+func (gi *guildInitializer) orderChannels(ctx context.Context, guildID string, channels []*discordgo.Channel) error {
+	// Discord orders channels at the same position by their ID.
+	inOrder := slices.IsSortedFunc(channels, func(a, b *discordgo.Channel) int {
+		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(len(a.ID), len(b.ID)), cmp.Compare(a.ID, b.ID))
+	})
+	if inOrder {
+		return nil
+	}
+	first := slices.MinFunc(channels, func(a, b *discordgo.Channel) int { return cmp.Compare(a.Position, b.Position) }).Position
+	positions := make([]channelPosition, len(channels))
+	for i, channel := range channels {
+		positions[i] = channelPosition{ID: channel.ID, Position: first + i}
+	}
+	if err := gi.api.orderChannels(ctx, guildID, positions); err != nil {
+		return fmt.Errorf("order the channels: %w", err)
+	}
+	return nil
+}
+
+// readOnlyPermissions creates permission overwrites so @everyone can view but
+// not send, while the bot, server owner, and "admin" role can send.
+func (gi *guildInitializer) readOnlyPermissions(ctx context.Context, guildID string) ([]*discordgo.PermissionOverwrite, error) {
+	guild, err := gi.api.guild(ctx, guildID)
+	if err != nil {
+		return nil, err
+	}
 	allowSend := int64(discordgo.PermissionViewChannel | discordgo.PermissionSendMessages)
 	overwrites := []*discordgo.PermissionOverwrite{
 		{ID: guildID, Type: discordgo.PermissionOverwriteTypeRole, Allow: discordgo.PermissionViewChannel, Deny: discordgo.PermissionSendMessages},
 	}
-	if gi.session.State != nil && gi.session.State.User != nil {
+	if user := gi.api.session.State.User; user != nil {
 		overwrites = append(overwrites, &discordgo.PermissionOverwrite{
-			ID: gi.session.State.User.ID, Type: discordgo.PermissionOverwriteTypeMember, Allow: allowSend,
+			ID: user.ID, Type: discordgo.PermissionOverwriteTypeMember, Allow: allowSend,
 		})
 	}
-	guild, err := gi.session.Guild(guildID)
-	if err == nil {
-		if guild.OwnerID != "" {
+	if guild.OwnerID != "" {
+		overwrites = append(overwrites, &discordgo.PermissionOverwrite{
+			ID: guild.OwnerID, Type: discordgo.PermissionOverwriteTypeMember, Allow: allowSend,
+		})
+	}
+	for _, r := range guild.Roles {
+		if strings.EqualFold(r.Name, "admin") {
 			overwrites = append(overwrites, &discordgo.PermissionOverwrite{
-				ID: guild.OwnerID, Type: discordgo.PermissionOverwriteTypeMember, Allow: allowSend,
+				ID: r.ID, Type: discordgo.PermissionOverwriteTypeRole, Allow: allowSend,
 			})
-		}
-		for _, r := range guild.Roles {
-			if strings.EqualFold(r.Name, "admin") {
-				overwrites = append(overwrites, &discordgo.PermissionOverwrite{
-					ID: r.ID, Type: discordgo.PermissionOverwriteTypeRole, Allow: allowSend,
-				})
-				break
-			}
+			break
 		}
 	}
-	return overwrites
+	return overwrites, nil
 }
 
-func (gi *guildInitializer) ensureMessages(ctx context.Context, guild *database.Guild) (modified bool, err error) {
-	mod, err := gi.ensureMessage(ctx, guild.GuildID, "BOTW Weekly", database.EventTypeBOTW, "weekly", guild.BOTWChannelID, &guild.BOTWMsgID)
+// keepPBBoards makes sure that the messages of the PB boards exist and are up
+// to date. Admins hear about problems.
+func (gi *guildInitializer) keepPBBoards(ctx context.Context, guildID string) error {
+	guild, err := gi.store.Guild(ctx, guildID)
 	if err != nil {
-		return false, err
+		return fmt.Errorf("load guild entry: %w", err)
 	}
-	modified = modified || mod
-	mod, err = gi.ensureMessage(ctx, guild.GuildID, "BOTW Overall", database.EventTypeBOTW, "overall", guild.BOTWOverallChannelID, &guild.BOTWOverallMsgID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	mod, err = gi.ensureMessage(ctx, guild.GuildID, "SOTW Weekly", database.EventTypeSOTW, "weekly", guild.SOTWChannelID, &guild.SOTWMsgID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	mod, err = gi.ensureMessage(ctx, guild.GuildID, "SOTW Overall", database.EventTypeSOTW, "overall", guild.SOTWOverallChannelID, &guild.SOTWOverallMsgID)
-	if err != nil {
-		return false, err
-	}
-	modified = modified || mod
-	return modified, nil
+	err = gi.ensurePBLeaderboardMessages(ctx, guild)
+	gi.problems.reportPBBoards(ctx, guildID, err)
+	return err
 }
 
-func (gi *guildInitializer) ensureMessage(ctx context.Context, guildID, dashboardType string, eventType database.EventType, leaderboardType string, channelID string, messageID *string) (modified bool, err error) {
-	if *messageID != "" {
-		msg, err := gi.session.ChannelMessage(channelID, *messageID)
-		if err == nil && msg != nil {
-			return false, nil
-		}
-		log.Printf("[Guild %s] Message for %s (ID: %s) not found in Discord, recreating", guildID, dashboardType, *messageID)
-		*messageID = "" // Clear invalid message ID
-	}
-
-	embed := &discordgo.MessageEmbed{
-		Title:       fmt.Sprintf("%s Dashboard", dashboardType),
-		Description: "Dashboard will be updated when competition starts.",
-		Color:       0x5865F2,
-	}
-
-	msg, err := gi.session.ChannelMessageSendEmbed(channelID, embed)
-	if err != nil {
-		return false, fmt.Errorf("create message for %s: %w", dashboardType, err)
-	}
-
-	*messageID = msg.ID
-	log.Printf("[Guild %s] Created message for %s: %s", guildID, dashboardType, msg.ID)
-
-	if leaderboardType == "weekly" {
-		if err := gi.leaderboardService.UpdateWeeklyLeaderboard(ctx, guildID, eventType); err == nil {
-			log.Printf("[Guild %s] Updated %s leaderboard with active event data", guildID, dashboardType)
-		}
-	} else {
-		// Overall leaderboard - always try to update (doesn't require active event)
-		if err := gi.leaderboardService.UpdateOverallLeaderboard(ctx, guildID, eventType); err == nil {
-			log.Printf("[Guild %s] Updated %s leaderboard", guildID, dashboardType)
-		}
-	}
-
-	return true, nil
-}
-
-func (gi *guildInitializer) refreshLeaderboards(ctx context.Context, guildID string) {
-	gi.leaderboardService.RefreshLeaderboards(ctx, guildID)
-}
-
-func (gi *guildInitializer) ensurePBLeaderboardMessages(ctx context.Context, guild *database.Guild) (bool, error) {
+func (gi *guildInitializer) ensurePBLeaderboardMessages(ctx context.Context, guild *database.Guild) error {
 	if guild.PBLeaderboardChannelID == "" {
-		return false, nil
+		return nil
 	}
 	if gi.pbService == nil {
-		return false, fmt.Errorf("pb service is required for grouped leaderboard initialization")
+		return fmt.Errorf("pb service is required for grouped leaderboard initialization")
 	}
 
 	categories, err := gi.store.ActivePBCategories(ctx)
 	if err != nil {
-		return false, fmt.Errorf("load pb categories: %w", err)
+		return fmt.Errorf("load pb categories: %w", err)
 	}
 	if len(categories) == 0 {
-		return false, nil
+		return nil
 	}
 
 	requiredGroups := map[string]struct{}{
@@ -387,58 +410,66 @@ func (gi *guildInitializer) ensurePBLeaderboardMessages(ctx context.Context, gui
 
 	states, err := gi.store.ListPBGroupBundleMessagesByGuild(ctx, guild.GuildID)
 	if err != nil {
-		return false, fmt.Errorf("load pb group bundle states: %w", err)
+		return fmt.Errorf("load pb group bundle states: %w", err)
 	}
 
-	needsGlobalRebuild := len(states) == 0
-	if !needsGlobalRebuild {
-		stateByGroup := make(map[string]*database.PBLeaderboardMessage, len(states))
-		for _, state := range states {
-			if state == nil {
-				continue
-			}
-			stateByGroup[state.GroupName] = state
+	stateByGroup := make(map[string]*database.PBLeaderboardMessage, len(states))
+	for _, state := range states {
+		if state == nil {
+			continue
 		}
+		stateByGroup[state.GroupName] = state
+	}
+	quickLinks := stateByGroup[pb.QuickLinksStateGroupName]
 
+	// Quick Links is posted last, so without it an earlier run stopped halfway.
+	// RefreshAllGroupBundles posts the rest.
+	interrupted := len(states) > 0 && quickLinks == nil
+	needsGlobalRebuild := len(states) == 0
+	if !needsGlobalRebuild && !interrupted {
 		for groupName := range requiredGroups {
 			state := stateByGroup[groupName]
 			if state == nil {
 				needsGlobalRebuild = true
 				break
 			}
-			if _, msgErr := gi.session.ChannelMessage(state.ChannelID, state.MessageID); msgErr != nil {
+			_, err := gi.api.message(ctx, state.ChannelID, state.MessageID)
+			if isGoneErr(err) {
 				needsGlobalRebuild = true
 				break
 			}
+			if err != nil {
+				return fmt.Errorf("look up the %s board: %w", groupTitle(groupName), err)
+			}
 		}
 		if !needsGlobalRebuild {
-			quickLinks := stateByGroup[pb.QuickLinksStateGroupName]
-			if quickLinks == nil {
-				needsGlobalRebuild = true
-			} else if _, msgErr := gi.session.ChannelMessage(quickLinks.ChannelID, quickLinks.MessageID); msgErr != nil {
-				needsGlobalRebuild = true
+			_, err := gi.api.message(ctx, quickLinks.ChannelID, quickLinks.MessageID)
+			if err != nil && !isGoneErr(err) {
+				return fmt.Errorf("look up the quick links: %w", err)
 			}
+			needsGlobalRebuild = err != nil
 		}
 	}
 
 	if needsGlobalRebuild {
 		if err := gi.pbService.GlobalRebuildGroupBundles(ctx, guild.GuildID); err != nil {
-			return false, fmt.Errorf("failed pb global rebuild: %w", err)
+			return fmt.Errorf("failed pb global rebuild: %w", err)
 		}
-		return true, nil
+		return nil
 	}
 
 	if err := gi.pbService.RefreshAllGroupBundles(ctx, guild.GuildID); err != nil {
-		return false, fmt.Errorf("refresh pb group bundles: %w", err)
+		return fmt.Errorf("refresh pb group bundles: %w", err)
 	}
-	return false, nil
+	return nil
 }
 
 // guildInitializerStore is the minimal persistence interface for guild initialization.
 type guildInitializerStore interface {
 	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	CreateGuild(ctx context.Context, guildID string) error
 	SaveGuild(ctx context.Context, guild *database.Guild) error
-	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
+	SetVoteOpen(ctx context.Context, guildID string, open bool) error
 	ActivePBCategories(ctx context.Context) ([]*database.PBCategory, error)
 	ListPBGroupBundleMessagesByGuild(ctx context.Context, guildID string) ([]*database.PBLeaderboardMessage, error)
 }

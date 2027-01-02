@@ -1,14 +1,15 @@
 package discord
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
-	"sort"
+	"slices"
 	"strings"
-	"time"
 
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 	"osrs-events/internal/scheduler"
 
 	"github.com/bwmarrin/discordgo"
@@ -16,50 +17,26 @@ import (
 
 // SessionNotifier implements scheduler.Notifier using a Discord session.
 type SessionNotifier struct {
-	session *discordgo.Session
+	api api
 }
 
-// NewSessionNotifier returns a SessionNotifier that sends through session.
-func NewSessionNotifier(session *discordgo.Session) *SessionNotifier {
-	return &SessionNotifier{session: session}
+// NewSessionNotifier returns a SessionNotifier that sends through api.
+func NewSessionNotifier(api api) *SessionNotifier {
+	return &SessionNotifier{api: api}
 }
 
 // SendRolloverCompleteLog posts the rollover summary to a guild's log channel.
-func (n *SessionNotifier) SendRolloverCompleteLog(channelID string, completed, new []scheduler.RolloverEvent, unresolvedRSNs []string) {
-	sendRolloverCompleteLog(n.session, channelID, completed, new, unresolvedRSNs)
+func (n *SessionNotifier) SendRolloverCompleteLog(ctx context.Context, channelID string, completed, new []scheduler.RolloverEvent, unresolvedRSNs []string) {
+	if err := n.api.sendEmbed(ctx, channelID, rolloverCompleteEmbed(completed, new, unresolvedRSNs)); err != nil {
+		log.Printf("Failed to send the Rollover Log to channel %s: %v", channelID, err)
+	}
 }
 
-// SendAccountNotFoundDM tells a user that rsn could not be found on the hiscores.
-func (n *SessionNotifier) SendAccountNotFoundDM(discordUserID, guildID, rsn string) error {
-	return sendAccountNotFoundDM(n.session, discordUserID, guildID, rsn)
-}
-
-func sendAccountNotFoundDM(s *discordgo.Session, discordUserID, guildID, rsn string) error {
-	if s == nil {
-		return nil
-	}
-	if discordUserID == "" || rsn == "" {
-		return nil
-	}
-
-	dmChannel, err := s.UserChannelCreate(discordUserID)
-	if err != nil {
-		return classifyDMError(err)
-	}
-
-	embed := &discordgo.MessageEmbed{
-		Title: "Action Required: OSRS Account Not Found",
-		Description: fmt.Sprintf(
-			"We couldn't fetch stats for **%s** in one of your competitions.\n\nThis usually means the account was renamed or removed from Hiscores.\nPlease use `/rename` in your server to update this account name.\n\nServer ID: `%s`",
-			rsn,
-			guildID,
-		),
-		Color:     0xFF9900,
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-	}
-
-	_, err = s.ChannelMessageSendEmbed(dmChannel.ID, embed)
-	return classifyDMError(err)
+// SendAccountNotFoundDM tells a member that an account is not on the hiscores,
+// with a button to change its name.
+func (n *SessionNotifier) SendAccountNotFoundDM(ctx context.Context, missing *database.MissingAccountNotification) error {
+	card, buttons := missingAccountMessage(missing.GuildID, refTo(missing.AccountID, missing.RSN), missing.RSN)
+	return classifyDMError(n.api.directMessage(ctx, missing.DiscordUserID, &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{card}, Components: buttons}))
 }
 
 // errCodeNoMutualGuilds is Discord's "Cannot send messages to this user due
@@ -79,72 +56,62 @@ func classifyDMError(err error) error {
 	return err
 }
 
-func sendRolloverCompleteLog(s *discordgo.Session, channelID string, completedEvents, newEvents []scheduler.RolloverEvent, unresolvedRSNs []string) {
-	if s == nil || channelID == "" {
-		return
-	}
-	embed := rolloverCompleteEmbed(completedEvents, newEvents, unresolvedRSNs)
-	if _, err := s.ChannelMessageSendEmbed(channelID, embed); err != nil {
-		log.Printf("Failed to send embed to channel %s: %v", channelID, err)
-	}
-}
-
-// rolloverCompleteEmbed builds the Rollover Log message.
+// rolloverCompleteEmbed tells the admins about a new week.
 func rolloverCompleteEmbed(completedEvents, newEvents []scheduler.RolloverEvent, unresolvedRSNs []string) *discordgo.MessageEmbed {
-	var description strings.Builder
-
-	if len(completedEvents) > 0 {
-		description.WriteString("**Completed Competitions:**\n")
-		for _, event := range completedEvents {
-			description.WriteString(fmt.Sprintf("- %s: %s (Week %d)\n", eventDisplayName(event.EventType), event.MetricName, event.WeekNumber))
-		}
-		description.WriteString("\n")
-	}
-
+	var parts []string
 	if len(newEvents) > 0 {
-		description.WriteString("**New Competitions Started:**\n")
+		var lines []string
 		for _, event := range newEvents {
-			description.WriteString(fmt.Sprintf("- %s: %s (Week %d)\n", eventDisplayName(event.EventType), event.MetricName, event.WeekNumber))
+			lines = append(lines, eventEmoji(event.EventType)+" "+joinParts("**"+event.MetricName+"**", pickedByLabel(event.PickedBy)))
+			for _, note := range event.PickNotes {
+				lines = append(lines, "⚠️ "+note)
+			}
 		}
-		description.WriteString("\n")
+		parts = append(parts, strings.Join(lines, "\n"))
 	}
-
-	description.WriteString("Points have been calculated and awarded. Competitions rolled over automatically.")
-
+	if len(completedEvents) > 0 {
+		lines := []string{"**Last week**"}
+		for _, event := range completedEvents {
+			lines = append(lines, eventEmoji(event.EventType)+" "+joinParts(event.MetricName, event.Payout.String()))
+		}
+		parts = append(parts, strings.Join(lines, "\n"))
+	}
 	if len(unresolvedRSNs) > 0 {
-		description.WriteString("\n\n")
-		description.WriteString(formatUnresolvedMissingAccounts(unresolvedRSNs))
+		parts = append(parts, "⚠️ Not on the hiscores: "+accountList(unresolvedRSNs))
 	}
-
 	return &discordgo.MessageEmbed{
-		Title:       "🔄 Weekly Rollover Complete",
-		Description: description.String(),
+		Title:       "🔄 A new week started",
+		Description: strings.Join(parts, "\n\n"),
 		Color:       0x00AA00,
-		Timestamp:   time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
-func formatUnresolvedMissingAccounts(rsns []string) string {
-	unique := make(map[string]struct{}, len(rsns))
-	for _, rsn := range rsns {
-		unique[rsn] = struct{}{}
+// accountList writes "`A`, `B`" in order, every account once, as people read them.
+func accountList(rsns []string) string {
+	var names []string
+	for _, rsn := range slices.Compact(slices.Sorted(slices.Values(rsns))) {
+		names = append(names, "`"+devplayers.AccountName(rsn)+"`")
 	}
-	uniqueRSNs := make([]string, 0, len(unique))
-	for rsn := range unique {
-		uniqueRSNs = append(uniqueRSNs, rsn)
-	}
-	sort.Strings(uniqueRSNs)
+	return rsnPreview(names)
+}
 
-	rsnPreview := strings.Join(uniqueRSNs, ", ")
-	if len(rsnPreview) > 900 {
-		rsnPreview = rsnPreview[:900] + "..."
+// rsnPreview joins as many names as fit in a message.
+func rsnPreview(names []string) string {
+	const maxLength = 3000 // a description holds 4096
+	length := 0
+	for i, name := range names {
+		if length += len(name) + 2; length > maxLength {
+			return strings.Join(names[:i], ", ") + "..."
+		}
 	}
+	return strings.Join(names, ", ")
+}
 
-	return fmt.Sprintf(
-		"**Unresolved Missing Accounts:** %d\n\n%s",
-		len(uniqueRSNs),
-		rsnPreview,
-	)
+func eventEmoji(eventType database.EventType) string {
+	if eventType == database.EventTypeBOTW {
+		return "🎯"
+	}
+	return "📚"
 }
 
 func eventDisplayName(eventType database.EventType) string {

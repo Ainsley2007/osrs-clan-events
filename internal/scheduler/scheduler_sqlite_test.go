@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -29,7 +30,10 @@ func (f fakeHiscores) PlayerStats(_ context.Context, rsn string) (*osrs.PlayerSt
 	if !ok {
 		return nil, &osrs.PlayerNotFoundError{RSN: rsn}
 	}
-	return &osrs.PlayerStats{Activities: []osrs.Activity{{Name: "Vorkath", Score: kc}}}, nil
+	return &osrs.PlayerStats{
+		Activities: []osrs.Activity{{Name: "Vorkath", Score: kc}},
+		Skills:     []osrs.Skill{{Name: "Fishing"}},
+	}, nil
 }
 
 type vorkathOnlyConfig struct{}
@@ -40,12 +44,28 @@ func (vorkathOnlyConfig) FetchOSRSConfig(context.Context) (*firebase.OSRSConfig,
 	}}}, nil
 }
 
+// bossAndSkillConfig also has a skill in its pool.
+type bossAndSkillConfig struct{}
+
+func (bossAndSkillConfig) FetchOSRSConfig(ctx context.Context) (*firebase.OSRSConfig, error) {
+	config, err := vorkathOnlyConfig{}.FetchOSRSConfig(ctx)
+	config.Skills = []firebase.SkillConfig{{Name: "Fishing", XPThreshold: 1000}}
+	return config, err
+}
+
 // recordingDiscord records what the scheduler asked Discord to do.
 type recordingDiscord struct {
-	weekly, overall []string // "guild/type"
-	renamed         []string // "guild/type"
-	rolloverLogs    []rolloverLog
-	dms             []string // RSNs
+	published    []string // guild, with "+" after a start or a week change
+	publishErr   error
+	problems     []string // "problem: message"
+	solved       []string // problem
+	missing      []string // RSNs of the last hourly update
+	rolloverLogs []rolloverLog
+	dms          []string // RSNs, also of messages that failed
+	dmErr        error
+	started      []string        // guild
+	notStarted   []string        // "guild: error"
+	notIn        map[string]bool // guilds that the bot was removed from
 }
 
 type rolloverLog struct {
@@ -54,33 +74,55 @@ type rolloverLog struct {
 	unresolvedRSNs  []string
 }
 
-func (r *recordingDiscord) UpdateWeeklyLeaderboard(_ context.Context, guildID string, t database.EventType) error {
-	r.weekly = append(r.weekly, guildID+"/"+string(t))
-	return nil
+func (r *recordingDiscord) Publish(_ context.Context, guildID string, startOrWeekChange bool) error {
+	if startOrWeekChange {
+		guildID += "+"
+	}
+	r.published = append(r.published, guildID)
+	return r.publishErr
 }
 
-func (r *recordingDiscord) UpdateOverallLeaderboard(_ context.Context, guildID string, t database.EventType) error {
-	r.overall = append(r.overall, guildID+"/"+string(t))
-	return nil
+func (r *recordingDiscord) IsIn(guildID string) bool { return !r.notIn[guildID] }
+
+func (r *recordingDiscord) WeekStarted(_ context.Context, guildID string, _ *competition.StartedWeek) {
+	r.started = append(r.started, guildID)
 }
 
-func (r *recordingDiscord) RenameCategoryForEvent(_ context.Context, g *database.Guild, t database.EventType, _ *database.Event) error {
-	r.renamed = append(r.renamed, g.GuildID+"/"+string(t))
-	return nil
+func (r *recordingDiscord) WeekNotStarted(_ context.Context, guildID string, err error) {
+	r.notStarted = append(r.notStarted, guildID+": "+err.Error())
 }
 
-func (r *recordingDiscord) SendRolloverCompleteLog(channelID string, completed, next []RolloverEvent, unresolvedRSNs []string) {
+func (r *recordingDiscord) Remind(context.Context, string) {}
+
+func (r *recordingDiscord) Report(_ context.Context, _, problem, message string) {
+	r.problems = append(r.problems, problem+": "+message)
+}
+
+func (r *recordingDiscord) Solve(_ context.Context, _, problem, _ string) {
+	r.solved = append(r.solved, problem)
+}
+
+func (r *recordingDiscord) ReportMissingAccounts(_ context.Context, _ string, missing []*database.MissingAccountNotification) {
+	r.missing = nil
+	for _, m := range missing {
+		r.missing = append(r.missing, m.RSN)
+	}
+}
+
+func (r *recordingDiscord) SendRolloverCompleteLog(_ context.Context, channelID string, completed, next []RolloverEvent, unresolvedRSNs []string) {
 	r.rolloverLogs = append(r.rolloverLogs, rolloverLog{channelID, completed, next, unresolvedRSNs})
 }
 
-func (r *recordingDiscord) SendAccountNotFoundDM(_, _, rsn string) error {
-	r.dms = append(r.dms, rsn)
-	return nil
+func (r *recordingDiscord) SendAccountNotFoundDM(_ context.Context, missing *database.MissingAccountNotification) error {
+	r.dms = append(r.dms, missing.RSN)
+	return r.dmErr
 }
 
 type e2e struct {
 	store   *database.SQLiteStore
 	discord *recordingDiscord
+	polls   *fakePolls
+	votes   *competition.VoteService
 	s       *Scheduler
 }
 
@@ -109,9 +151,14 @@ func newE2E(t *testing.T, hiscores fakeHiscores, rsns ...string) (*e2e, map[stri
 		accounts[rsn] = acc
 	}
 	snapshots := competition.NewSnapshotService(store, hiscores)
+	points := competition.NewPointsService(store, time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC))
 	events := competition.NewEventService(store, snapshots, vorkathOnlyConfig{})
 	discord := &recordingDiscord{}
-	return &e2e{store, discord, New(store, events, snapshots, discord, discord, discord)}, accounts
+	polls := &fakePolls{votes: map[string][]int{}}
+	votes := competition.NewVoteService(store, vorkathOnlyConfig{}, polls, discord)
+	s := New(store, events, snapshots, points, votes, discord, discord, noopRanks{}, discord, discord)
+	s.pollResultWait = 0
+	return &e2e{store, discord, polls, votes, s}, accounts
 }
 
 func (e *e2e) createEvent(t *testing.T, start, end time.Time) *database.Event {
@@ -147,14 +194,14 @@ func (e *e2e) values(t *testing.T, eventID, accountID int64) []int64 {
 	return []int64{snap.StartValue, snap.CurrentValue}
 }
 
-// participantPoints returns a participant's BOTW points.
-func (e *e2e) participantPoints(t *testing.T, rsn string) int {
+// totalPoints returns a member's points over all quarters.
+func (e *e2e) totalPoints(t *testing.T, rsn string) int {
 	t.Helper()
-	p, err := e.store.Participant(t.Context(), "user-"+rsn, "g1")
+	total, err := e.store.TotalPoints(t.Context(), "g1", "user-"+rsn)
 	if err != nil {
-		t.Fatalf("Participant(%s): %v", rsn, err)
+		t.Fatalf("TotalPoints(%s): %v", rsn, err)
 	}
-	return p.TotalPointsBOTW
+	return total
 }
 
 // captureLog sends the standard logger's output to a buffer for the test.
@@ -177,12 +224,16 @@ func TestRolloverEndToEnd(t *testing.T) {
 	e.snapshot(t, old.ID, acc["Renamed"].ID, 5, 5)
 
 	e.s.processEventCompletions(ctx)
+	if e.discord.published != nil || e.discord.rolloverLogs != nil || e.discord.dms != nil {
+		t.Error("the week change waited for Discord")
+	}
+	e.s.publishChanges(ctx)
 
-	// Final values are refreshed before points: Active gained 70 KC (70
-	// points), Casual 10 KC (below the 50 KC threshold).
-	for rsn, want := range map[string]int{"Active": 70, "Casual": 0, "Renamed": 0} {
-		if got := e.participantPoints(t, rsn); got != want {
-			t.Errorf("%s BOTW points = %d, want %d", rsn, got, want)
+	// Final values are refreshed before points: Active gained 70 KC
+	// (minimum and first place), Casual 10 KC (below the 50 KC threshold).
+	for rsn, want := range map[string]int{"Active": 8000, "Casual": 0, "Renamed": 0} {
+		if got := e.totalPoints(t, rsn); got != want {
+			t.Errorf("%s points = %d, want %d", rsn, got, want)
 		}
 	}
 	if got, err := e.store.Event(ctx, old.ID); err != nil || got.IsActive {
@@ -204,9 +255,11 @@ func TestRolloverEndToEnd(t *testing.T) {
 	}
 
 	wantLog := []rolloverLog{{
-		channelID:      "logs",
-		completed:      []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1}},
-		next:           []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 2}},
+		channelID: "logs",
+		completed: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 1,
+			Payout: competition.WeekPayout{Members: 1, Start: time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC)}}},
+		next: []RolloverEvent{{EventType: database.EventTypeBOTW, MetricName: "Vorkath", WeekNumber: 2,
+			PickedBy: database.PickedByRandom, PickNotes: []string{"No poll was posted"}}},
 		unresolvedRSNs: []string{"Renamed"},
 	}}
 	if diff := cmp.Diff(wantLog, e.discord.rolloverLogs, cmp.AllowUnexported(rolloverLog{})); diff != "" {
@@ -215,11 +268,63 @@ func TestRolloverEndToEnd(t *testing.T) {
 	if diff := cmp.Diff([]string{"Renamed"}, e.discord.dms); diff != "" {
 		t.Errorf("missing account DMs mismatch (-want +got):\n%s", diff)
 	}
-	want := []string{"g1/botw"}
-	for name, got := range map[string][]string{"weekly": e.discord.weekly, "overall": e.discord.overall, "renamed": e.discord.renamed} {
-		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("%s updates mismatch (-want +got):\n%s", name, diff)
+	if diff := cmp.Diff([]string{"g1+"}, e.discord.published); diff != "" {
+		t.Errorf("published mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// meetingStore begins something in the middle of a week change, when the old week
+// is closed and the new one is not saved yet, and gives it time to finish.
+type meetingStore struct {
+	Store
+	meanwhile func()
+	done      chan struct{}
+}
+
+func (s *meetingStore) DeactivateEvent(ctx context.Context, eventID int64) error {
+	err := s.Store.DeactivateEvent(ctx, eventID)
+	go func() {
+		defer close(s.done)
+		s.meanwhile()
+	}()
+	select {
+	case <-s.done:
+	case <-time.After(300 * time.Millisecond): // it waits for the week change, as it must
+	}
+	return err
+}
+
+func TestAStartWaitsForAWeekChange(t *testing.T) {
+	ctx := t.Context()
+	e, acc := newE2E(t, fakeHiscores{"Active": 170}, "Active")
+	end := time.Now().UTC().Add(-time.Hour)
+	old := e.createEvent(t, end.AddDate(0, 0, -7), end)
+	e.snapshot(t, old.ID, acc["Active"].ID, 100, 150)
+	skill := &database.Event{GuildID: "g1", Type: database.EventTypeSOTW, WeekNumber: 1, MetricJSONID: "Fishing", BossesToTrack: "[]", StartTime: end, EndTime: end.AddDate(0, 0, 7), IsActive: true}
+	if err := e.store.CreateEvent(ctx, skill); err != nil {
+		t.Fatalf("CreateEvent: %v", err)
+	}
+	meeting := &meetingStore{Store: e.s.store, done: make(chan struct{})}
+	meeting.meanwhile = func() {
+		if !e.s.startWeek(ctx, "g1") {
+			t.Error("the start failed, want it to see that the new week runs")
 		}
+	}
+	e.s.store = meeting
+
+	e.s.processEventCompletions(ctx)
+	<-meeting.done
+	e.s.publishChanges(ctx)
+
+	if len(e.discord.started) != 0 || len(e.discord.notStarted) != 0 {
+		t.Errorf("started = %q, failed = %q, want nothing to start by itself", e.discord.started, e.discord.notStarted)
+	}
+	if len(e.discord.problems) != 0 || len(e.discord.rolloverLogs) != 1 {
+		t.Errorf("problems = %q and %d Rollover Logs, want none and one", e.discord.problems, len(e.discord.rolloverLogs))
+	}
+	events, err := e.store.AllEventsByGuildAndType(ctx, "g1", database.EventTypeBOTW)
+	if err != nil || len(events) != 2 || !events[0].StartTime.Equal(end) || !events[0].IsActive {
+		t.Errorf("Boss events = %+v, %v, want the old week and the new one from %v", events, err, end)
 	}
 }
 
@@ -230,18 +335,20 @@ func TestPendingEventStartEndToEnd(t *testing.T) {
 	ev := e.createEvent(t, now.Add(-2*time.Minute), now.Add(7*24*time.Hour))
 
 	e.s.processPendingEventStarts(ctx)
+	e.s.publishChanges(ctx)
 
 	if diff := cmp.Diff([]int64{170, 170}, e.values(t, ev.ID, acc["Active"].ID)); diff != "" {
 		t.Errorf("initial snapshot mismatch (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"g1/botw"}, e.discord.weekly); diff != "" {
-		t.Errorf("weekly leaderboard updates mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]string{"g1"}, e.discord.published); diff != "" {
+		t.Errorf("published mismatch (-want +got):\n%s", diff)
 	}
 
 	// The next tick sees the snapshots and does nothing.
 	e.s.processPendingEventStarts(ctx)
-	if got := len(e.discord.weekly); got != 1 {
-		t.Errorf("weekly leaderboard updates after second tick = %d, want 1", got)
+	e.s.publishChanges(ctx)
+	if got := len(e.discord.published); got != 1 {
+		t.Errorf("published %d times after the second tick, want 1", got)
 	}
 }
 
@@ -254,7 +361,7 @@ func TestHourlyUpdateEndToEnd(t *testing.T) {
 	e.snapshot(t, ev.ID, acc["Renamed"].ID, 5, 5)
 	logs := captureLog(t)
 
-	e.s.updateActiveSnapshots(ctx)
+	e.s.updateAll(ctx)
 
 	if diff := cmp.Diff([]int64{100, 170}, e.values(t, ev.ID, acc["Active"].ID)); diff != "" {
 		t.Errorf("Active snapshot mismatch (-want +got):\n%s", diff)
@@ -269,8 +376,8 @@ func TestHourlyUpdateEndToEnd(t *testing.T) {
 	if len(unresolved) != 1 || unresolved[0].RSN != "Renamed" || unresolved[0].DMSentAt == nil {
 		t.Errorf("unresolved notifications = %+v, want Renamed with its DM sent", unresolved)
 	}
-	if diff := cmp.Diff([]string{"g1/botw", "g1/sotw"}, e.discord.weekly); diff != "" {
-		t.Errorf("weekly leaderboard updates mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]string{"g1"}, e.discord.published); diff != "" {
+		t.Errorf("published mismatch (-want +got):\n%s", diff)
 	}
 	if want := "[Guild g1] 1 accounts failed: not on hiscores (1): Renamed"; !strings.Contains(logs.String(), want) {
 		t.Errorf("log output missing %q:\n%s", want, logs.String())
@@ -278,7 +385,7 @@ func TestHourlyUpdateEndToEnd(t *testing.T) {
 
 	// Renamed is found again on the next run: its notification is resolved.
 	e.s.snapshots = competition.NewSnapshotService(e.store, fakeHiscores{"Active": 171, "Renamed": 9})
-	e.s.updateActiveSnapshots(ctx)
+	e.s.updateAll(ctx)
 	unresolved, err = e.store.UnresolvedMissingAccountNotificationsByGuild(ctx, "g1")
 	if err != nil {
 		t.Fatalf("UnresolvedMissingAccountNotificationsByGuild: %v", err)
@@ -288,6 +395,75 @@ func TestHourlyUpdateEndToEnd(t *testing.T) {
 	}
 	if got := len(e.discord.dms); got != 1 {
 		t.Errorf("DMs sent = %d, want 1", got)
+	}
+}
+
+func TestNoMessageAboutAMissingAccountAfterItsOwnerLeft(t *testing.T) {
+	ctx := t.Context()
+	e, _ := newE2E(t, fakeHiscores{"Active": 170, "Other": 3}, "Active", "Other", "Renamed")
+	now := time.Now().UTC()
+	e.createEvent(t, now.Add(-24*time.Hour), now.Add(6*24*time.Hour))
+	e.discord.dmErr = errors.New("no answer from Discord")
+	e.s.updateAll(ctx)
+	e.s.updateAll(ctx)
+	if got := len(e.discord.dms); got != 2 {
+		t.Fatalf("%d tries while the message fails, want 2", got)
+	}
+
+	e.discord.dmErr = nil
+	if _, err := e.store.SyncMembers(ctx, "g1", []string{"user-Active", "user-Other"}, func(string) bool { return false }, func(int) int { return 1 }); err != nil {
+		t.Fatal(err)
+	}
+	e.s.updateAll(ctx)
+	if got := len(e.discord.dms); got != 2 {
+		t.Errorf("%d messages after the member left, want none", got-2)
+	}
+}
+
+// removingHiscores runs remove while the bot looks up an account.
+type removingHiscores struct {
+	fakeHiscores
+	rsn    string
+	remove func()
+}
+
+func (h removingHiscores) PlayerStats(ctx context.Context, rsn string) (*osrs.PlayerStats, error) {
+	if rsn == h.rsn {
+		h.remove()
+	}
+	return h.fakeHiscores.PlayerStats(ctx, rsn)
+}
+
+func TestAccountRemovedDuringTheHourlyUpdate(t *testing.T) {
+	ctx := t.Context()
+	names := []string{"Removed"}
+	kills := fakeHiscores{"Removed": 9}
+	for i := range 10 {
+		name := fmt.Sprintf("Active %d", i)
+		names = append(names, name)
+		kills[name] = 170
+	}
+	e, acc := newE2E(t, kills, names...)
+	now := time.Now().UTC()
+	ev := e.createEvent(t, now.Add(-24*time.Hour), now.Add(6*24*time.Hour))
+	for _, name := range names[1:] {
+		e.snapshot(t, ev.ID, acc[name].ID, 100, 100)
+	}
+	e.s.snapshots = competition.NewSnapshotService(e.store, removingHiscores{kills, "Removed", func() {
+		if removed, err := e.store.RemoveAccount(ctx, acc["Removed"].ID, "user-Removed", "Removed"); err != nil || !removed {
+			t.Errorf("RemoveAccount() = %v, %v", removed, err)
+		}
+	}})
+	logs := captureLog(t)
+	e.s.updateAll(ctx)
+
+	for _, name := range names[1:] {
+		if diff := cmp.Diff([]int64{100, 170}, e.values(t, ev.ID, acc[name].ID)); diff != "" {
+			t.Errorf("snapshot of %s (-want +got):\n%s", name, diff)
+		}
+	}
+	if strings.Contains(logs.String(), "Failed") { // the accounts have no order, so the others can all come first
+		t.Errorf("the update did not go through:\n%s", logs)
 	}
 }
 
@@ -322,7 +498,7 @@ func TestCleanupStaleActiveEventsCompletesAllButNewest(t *testing.T) {
 		t.Errorf("deactivated events mismatch (-want +got):\n%s", diff)
 	}
 	if snapshots.calcCount != 2 {
-		t.Errorf("CalculateAndAwardPoints calls = %d, want 2", snapshots.calcCount)
+		t.Errorf("PayWeek calls = %d, want 2", snapshots.calcCount)
 	}
 }
 
@@ -375,7 +551,7 @@ func TestHourlyUpdateDeactivatesLongMissingAccounts(t *testing.T) {
 	}
 	logs := captureLog(t)
 
-	e.s.updateActiveSnapshots(ctx)
+	e.s.updateAll(ctx)
 
 	got, err := e.store.Account(ctx, acc["Renamed"].ID)
 	if err != nil {
@@ -391,7 +567,7 @@ func TestHourlyUpdateDeactivatesLongMissingAccounts(t *testing.T) {
 	if len(unresolved) != 0 {
 		t.Errorf("unresolved notifications = %+v, want none", unresolved)
 	}
-	if want := "[Guild g1] Deactivated 1 accounts missing from the hiscores for 4+ weeks (/add or /rename reactivates): Renamed"; !strings.Contains(logs.String(), want) {
+	if want := "[Guild g1] Deactivated 1 accounts missing from the hiscores for 4+ weeks (adding or renaming them reactivates): Renamed"; !strings.Contains(logs.String(), want) {
 		t.Errorf("log output missing %q:\n%s", want, logs.String())
 	}
 

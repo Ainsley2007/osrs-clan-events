@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 
@@ -28,21 +28,24 @@ type pbBoardStore interface {
 
 // pbBoard publishes PBs to Discord: the proof queue messages moderators
 // react to, and the leaderboard group messages. It implements
-// pb.ProofQueue.
+// pb.ProofQueue and splits.ProofQueue.
 type pbBoard struct {
-	store   pbBoardStore
-	session *discordgo.Session
+	store    pbBoardStore
+	session  *discordgo.Session
+	api      api
+	problems *problemLog
 
 	moderationMu                sync.Mutex
 	guildRefreshLocks           map[string]*sync.Mutex
 	leaderboardRefreshDebouncer *guildWorkDebouncer
-	wg                          sync.WaitGroup // approval follow-ups
 }
 
-func newPBBoard(store pbBoardStore, session *discordgo.Session) *pbBoard {
+func newPBBoard(store pbBoardStore, api api, problems *problemLog) *pbBoard {
 	b := &pbBoard{
-		store:   store,
-		session: session,
+		store:    store,
+		session:  api.session,
+		api:      api,
+		problems: problems,
 	}
 	b.leaderboardRefreshDebouncer = newGuildWorkDebouncer(pbLeaderboardRefreshDebounce, func(guildID string) {
 		b.runDebouncedGuildLeaderboardRefresh(guildID)
@@ -53,15 +56,18 @@ func newPBBoard(store pbBoardStore, session *discordgo.Session) *pbBoard {
 // PostForReview posts the submission to the proof queue channel with the
 // approve and reject reactions. Failing to add a reaction is only logged.
 func (b *pbBoard) PostForReview(channelID string, submission *database.PBSubmission, category *database.PBCategory) (string, error) {
-	msg, err := b.session.ChannelMessageSendEmbed(channelID, b.buildSubmissionProofEmbed(submission, category))
+	return b.postForReview(channelID, b.buildSubmissionProofEmbed(submission, category))
+}
+
+func (b *pbBoard) postForReview(channelID string, embed *discordgo.MessageEmbed) (string, error) {
+	msg, err := b.session.ChannelMessageSendEmbed(channelID, embed)
 	if err != nil {
-		return "", err
+		return "", &apiError{err}
 	}
-	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.ApproveEmoji); err != nil {
-		log.Printf("failed to add approve reaction for pb submission %d: %v", submission.ID, err)
-	}
-	if err := b.session.MessageReactionAdd(channelID, msg.ID, pb.RejectEmoji); err != nil {
-		log.Printf("failed to add reject reaction for pb submission %d: %v", submission.ID, err)
+	for _, emoji := range []string{pb.ApproveEmoji, pb.RejectEmoji} {
+		if err := b.session.MessageReactionAdd(channelID, msg.ID, emoji); err != nil {
+			log.Printf("Failed to add the reaction %s to proof message %s: %v", emoji, msg.ID, err)
+		}
 	}
 	return msg.ID, nil
 }
@@ -78,64 +84,8 @@ type pbCategoryGroup struct {
 	RulesOnly  bool
 }
 
-// RefreshGroupBundle redraws one leaderboard group's message.
-func (b *pbBoard) RefreshGroupBundle(ctx context.Context, guildID, groupName string) error {
-	guild, err := b.store.Guild(ctx, guildID)
-	if err != nil {
-		return fmt.Errorf("load guild settings: %w", err)
-	}
-	if guild.PBLeaderboardChannelID == "" {
-		return fmt.Errorf("PB leaderboard channel is not configured")
-	}
-
-	groups, err := b.allLeaderboardGroups(ctx)
-	if err != nil {
-		return err
-	}
-
-	var group *pbCategoryGroup
-	for _, candidate := range groups {
-		if candidate.Name == groupName {
-			group = candidate
-			break
-		}
-	}
-	if group == nil {
-		return fmt.Errorf("pb group %q not found", groupName)
-	}
-
-	embeds, err := b.buildEmbedsForGroup(ctx, guildID, group)
-	if err != nil {
-		return err
-	}
-
-	now := time.Now().UTC()
-	state, err := b.store.PBGroupBundleMessage(ctx, guildID, groupName)
-	if err != nil || state == nil {
-		return b.GlobalRebuildGroupBundles(ctx, guildID)
-	}
-
-	if _, err := b.session.ChannelMessage(state.ChannelID, state.MessageID); err != nil {
-		return b.GlobalRebuildGroupBundles(ctx, guildID)
-	}
-
-	content := b.buildGroupBundleContent(group.Name)
-	if _, err := b.session.ChannelMessageEditComplex(&discordgo.MessageEdit{
-		ID:      state.MessageID,
-		Channel: state.ChannelID,
-		Content: &content,
-		Embeds:  &embeds,
-	}); err != nil {
-		return b.GlobalRebuildGroupBundles(ctx, guildID)
-	}
-	state.UpdatedAt = now
-	if err := b.store.UpsertPBGroupBundleMessage(ctx, state); err != nil {
-		return err
-	}
-	return b.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
-}
-
-// RefreshAllGroupBundles redraws every leaderboard group's message.
+// RefreshAllGroupBundles redraws every leaderboard group's message. If an
+// earlier rebuild stopped halfway, it posts the groups that are still missing.
 func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) error {
 	guild, err := b.store.Guild(ctx, guildID)
 	if err != nil {
@@ -165,12 +115,12 @@ func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) er
 		stateByGroup[state.GroupName] = state
 	}
 
-	for _, group := range groups {
+	for i, group := range groups {
 		state := stateByGroup[group.Name]
-		if state == nil {
-			return b.GlobalRebuildGroupBundles(ctx, guildID)
+		if state == nil && len(states) == i {
+			return b.postGroupBundles(ctx, guildID, guild.PBLeaderboardChannelID, groups, groupMessageIDsFromStates(states))
 		}
-		if _, err := b.session.ChannelMessage(state.ChannelID, state.MessageID); err != nil {
+		if state == nil {
 			return b.GlobalRebuildGroupBundles(ctx, guildID)
 		}
 
@@ -178,34 +128,31 @@ func (b *pbBoard) RefreshAllGroupBundles(ctx context.Context, guildID string) er
 		if err != nil {
 			return err
 		}
-		content := b.buildGroupBundleContent(group.Name)
-		if _, err := b.session.ChannelMessageEditComplex(&discordgo.MessageEdit{
-			ID:      state.MessageID,
-			Channel: state.ChannelID,
-			Content: &content,
-			Embeds:  &embeds,
-		}); err != nil {
+		if err := b.editGroupBundle(state, embeds); isGoneErr(err) {
 			return b.GlobalRebuildGroupBundles(ctx, guildID)
+		} else if err != nil {
+			return err
 		}
-		state.UpdatedAt = time.Now().UTC()
+		state.UpdatedAt = clock.Now()
 		if err := b.store.UpsertPBGroupBundleMessage(ctx, state); err != nil {
 			return err
 		}
 	}
 
-	return b.refreshQuickLinksForGuild(ctx, guildID, guild.PBLeaderboardChannelID)
+	return b.syncQuickLinks(ctx, guildID, guild.PBLeaderboardChannelID, groups, groupMessageIDsFromStates(states))
 }
 
-func (b *pbBoard) refreshQuickLinksForGuild(ctx context.Context, guildID, channelID string) error {
-	groups, err := b.allLeaderboardGroups(ctx)
-	if err != nil {
-		return err
+func (b *pbBoard) editGroupBundle(state *database.PBLeaderboardMessage, embeds []*discordgo.MessageEmbed) error {
+	content := b.buildGroupBundleContent(state.GroupName)
+	if _, err := b.session.ChannelMessageEditComplex(&discordgo.MessageEdit{
+		ID:      state.MessageID,
+		Channel: state.ChannelID,
+		Content: &content,
+		Embeds:  &embeds,
+	}); err != nil {
+		return fmt.Errorf("update the %s board: %w", groupTitle(state.GroupName), &apiError{err})
 	}
-	states, err := b.store.ListPBGroupBundleMessagesByGuild(ctx, guildID)
-	if err != nil {
-		return err
-	}
-	return b.syncQuickLinks(ctx, guildID, channelID, groups, groupMessageIDsFromStates(states))
+	return nil
 }
 
 // GlobalRebuildGroupBundles deletes the guild's leaderboard group messages
@@ -228,8 +175,8 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 		if state == nil || state.MessageID == "" {
 			continue
 		}
-		if err := b.session.ChannelMessageDelete(state.ChannelID, state.MessageID); err != nil {
-			log.Printf("[Guild %s] Failed to delete old PB leaderboard message %s: %v", guildID, state.MessageID, err)
+		if err := b.session.ChannelMessageDelete(state.ChannelID, state.MessageID); err != nil && !isGoneErr(err) {
+			return fmt.Errorf("delete the old %s board: %w", groupTitle(state.GroupName), &apiError{err})
 		}
 	}
 
@@ -241,32 +188,41 @@ func (b *pbBoard) GlobalRebuildGroupBundles(ctx context.Context, guildID string)
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
-	groupMessageIDs := make(map[string]string, len(groups))
+	return b.postGroupBundles(ctx, guildID, guild.PBLeaderboardChannelID, groups, make(map[string]string, len(groups)))
+}
+
+// postGroupBundles posts the groups that have no message in groupMessageIDs
+// yet, in order, and then Quick Links.
+func (b *pbBoard) postGroupBundles(ctx context.Context, guildID, channelID string, groups []*pbCategoryGroup, groupMessageIDs map[string]string) error {
+	now := clock.Now()
 	for _, group := range groups {
+		if groupMessageIDs[group.Name] != "" {
+			continue
+		}
 		embeds, err := b.buildEmbedsForGroup(ctx, guildID, group)
 		if err != nil {
 			return err
 		}
-		msg, err := b.session.ChannelMessageSendComplex(guild.PBLeaderboardChannelID, &discordgo.MessageSend{
+		msg, err := b.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
 			Content: b.buildGroupBundleContent(group.Name),
 			Embeds:  embeds,
 		})
 		if err != nil {
-			return fmt.Errorf("create pb group bundle %s: %w", group.Name, err)
+			return fmt.Errorf("post the %s board: %w", groupTitle(group.Name), &apiError{err})
 		}
 		groupMessageIDs[group.Name] = msg.ID
-		if err := b.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
+		// Save it even if ctx has timed out: the message exists on Discord.
+		if err := b.store.UpsertPBGroupBundleMessage(context.WithoutCancel(ctx), &database.PBLeaderboardMessage{
 			GuildID:   guildID,
 			GroupName: group.Name,
-			ChannelID: guild.PBLeaderboardChannelID,
+			ChannelID: channelID,
 			MessageID: msg.ID,
 			UpdatedAt: now,
 		}); err != nil {
 			return err
 		}
 	}
-	return b.syncQuickLinks(ctx, guildID, guild.PBLeaderboardChannelID, groups, groupMessageIDs)
+	return b.syncQuickLinks(ctx, guildID, channelID, groups, groupMessageIDs)
 }
 
 func (b *pbBoard) allLeaderboardGroups(ctx context.Context) ([]*pbCategoryGroup, error) {
@@ -299,8 +255,17 @@ func (b *pbBoard) buildGroupEmbeds(ctx context.Context, guildID string, categori
 	return embeds, nil
 }
 
+// groupTitle is how members see a group. The name of the rules differs from the
+// one under which their message is stored.
+func groupTitle(groupName string) string {
+	if groupName == pb.SubmissionRulesGroupName {
+		return "PB rules"
+	}
+	return groupName
+}
+
 func (b *pbBoard) buildGroupBundleContent(groupName string) string {
-	name := strings.TrimSpace(groupName)
+	name := strings.TrimSpace(groupTitle(groupName))
 	if strings.HasPrefix(name, "#") {
 		return name
 	}
@@ -354,65 +319,11 @@ func (b *pbBoard) groupActiveCategories(ctx context.Context) ([]*pbCategoryGroup
 }
 
 func (b *pbBoard) buildSubmissionProofEmbed(submission *database.PBSubmission, category *database.PBCategory) *discordgo.MessageEmbed {
-	timeDisplay := "Not provided"
-	if submission.TimeText != nil {
-		timeDisplay = *submission.TimeText
+	text := pbNames(submission)
+	if pb.MissesTeammates(submission, category) {
+		text += "\n⚠️ No teammates tagged"
 	}
-
-	return &discordgo.MessageEmbed{
-		Title: "PB Submission Review",
-		Description: fmt.Sprintf(
-			"**Category:** %s\n**Players:** %s\n**Time:** %s\n**Submission ID:** `%d`\n\nReact with %s to accept or %s to reject.",
-			category.DisplayName,
-			pb.SubmissionLeaderboardDisplayName(submission),
-			timeDisplay,
-			submission.ID,
-			pb.ApproveEmoji,
-			pb.RejectEmoji,
-		),
-		Color:     0xF97316,
-		Timestamp: submission.CreatedAt.Format(time.RFC3339),
-		Image: &discordgo.MessageEmbedImage{
-			URL: submission.ProofURL,
-		},
-	}
-}
-
-type pbLeaderboardRow struct {
-	record *database.PBRecord
-	place  int
-}
-
-func rankPBLeaderboardPlaceRows(records []*database.PBRecord) []pbLeaderboardRow {
-	if len(records) == 0 {
-		return nil
-	}
-
-	sorted := append([]*database.PBRecord(nil), records...)
-	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].TimeCentiseconds != sorted[j].TimeCentiseconds {
-			return sorted[i].TimeCentiseconds < sorted[j].TimeCentiseconds
-		}
-		return sorted[i].UpdatedAt.Before(sorted[j].UpdatedAt)
-	})
-
-	rows := make([]pbLeaderboardRow, 0, len(sorted))
-	place := 0
-	var lastTime int64
-	for _, record := range sorted {
-		if record == nil {
-			continue
-		}
-		if place == 0 || record.TimeCentiseconds != lastTime {
-			place++
-			if place > 3 {
-				break
-			}
-			lastTime = record.TimeCentiseconds
-		}
-		rows = append(rows, pbLeaderboardRow{record: record, place: place})
-	}
-	return rows
+	return waitingCard(pbTitle(submission, category), text, submission.ProofURL)
 }
 
 func pbPlaceMedal(place int) string {
@@ -428,119 +339,34 @@ func pbPlaceMedal(place int) string {
 	}
 }
 
-const (
-	pbVacantPlaceTimeLabel   = "No record"
-	pbVacantPlacePlayerLabel = "Vacant"
-)
-
-func pbVacantPlaceLine(place int) string {
-	return fmt.Sprintf("%s - %s - %s\n", pbPlaceMedal(place), pbVacantPlaceTimeLabel, pbVacantPlacePlayerLabel)
-}
-
-func writeLeaderboardEmbedDescription(b *strings.Builder, rows []pbLeaderboardRow) {
+func leaderboardText(rows []pb.PlacedRecord) string {
 	if len(rows) == 0 {
-		b.WriteString("No approved PBs yet.\n\nSubmit your proof with `/submit-pb` to get on the board.")
-		return
+		return "Nobody yet. Send in yours with `/submit-pb`"
 	}
-
-	rowsByPlace := map[int][]pbLeaderboardRow{1: {}, 2: {}, 3: {}}
-	for _, row := range rows {
-		if row.place < 1 || row.place > 3 {
-			continue
-		}
-		rowsByPlace[row.place] = append(rowsByPlace[row.place], row)
-	}
-
+	var lines []string
 	for place := 1; place <= 3; place++ {
-		placeRows := rowsByPlace[place]
-		if len(placeRows) == 0 {
-			b.WriteString(pbVacantPlaceLine(place))
-			continue
+		vacant := true
+		for _, row := range rows {
+			if row.Place == place {
+				vacant = false
+				lines = append(lines, fmt.Sprintf("%s **%s** · %s · [proof](%s)",
+					pbPlaceMedal(place), row.Record.TimeText, escapeMarkdown(row.Record.DisplayName), row.Record.ProofURL))
+			}
 		}
-		for _, row := range placeRows {
-			b.WriteString(fmt.Sprintf(
-				"%s - %s - [Proof](%s) - %s\n",
-				pbPlaceMedal(row.place),
-				row.record.TimeText,
-				row.record.ProofURL,
-				row.record.DisplayName,
-			))
+		if vacant {
+			lines = append(lines, pbPlaceMedal(place)+" nobody yet")
 		}
 	}
+	return strings.Join(lines, "\n")
 }
 
 func (b *pbBoard) buildLeaderboardEmbed(category *database.PBCategory, records []*database.PBRecord) *discordgo.MessageEmbed {
-	now := time.Now().UTC()
-	rows := rankPBLeaderboardPlaceRows(records)
-
-	var description strings.Builder
-	writeLeaderboardEmbedDescription(&description, rows)
-
 	return &discordgo.MessageEmbed{
 		Title:       category.DisplayName,
-		Description: description.String(),
+		Description: leaderboardText(pb.RankBoard(records)),
 		Color:       0xF97316,
-		Timestamp:   now.Format(time.RFC3339),
-		Footer: &discordgo.MessageEmbedFooter{
-			Text: "Last updated",
-		},
 		Thumbnail: &discordgo.MessageEmbedThumbnail{
 			URL: category.EmbedImageURL,
 		},
 	}
-}
-
-// MarkProofSubmissionAccepted clears the reactions on an approved
-// submission's proof-queue message and edits it to show the approval.
-func (b *pbBoard) MarkProofSubmissionAccepted(channelID string, result *pb.ModerationResult, reviewerDiscordID string, reviewedAt time.Time) error {
-	if result == nil || result.Submission == nil || result.Category == nil {
-		return nil
-	}
-	if result.Submission.ProofMessageID == nil {
-		return nil
-	}
-
-	messageID := *result.Submission.ProofMessageID
-	if err := b.session.MessageReactionsRemoveAll(channelID, messageID); err != nil {
-		log.Printf("failed to clear reactions for accepted pb submission %d: %v", result.Submission.ID, err)
-	}
-
-	timeDisplay := "Not provided"
-	if result.Submission.TimeText != nil {
-		timeDisplay = *result.Submission.TimeText
-	}
-
-	reviewerName := reviewerDiscordID
-	if reviewer, err := b.session.User(reviewerDiscordID); err == nil && reviewer != nil && reviewer.Username != "" {
-		reviewerName = reviewer.Username
-	}
-
-	improvementText := "Accepted and applied as fastest PB."
-
-	embed := &discordgo.MessageEmbed{
-		Title: "PB Submission Reviewed",
-		Description: fmt.Sprintf(
-			"**Status:** Reviewed (Accepted)\n**Result:** %s\n\n**Category:** %s\n**Players:** %s\n**Time:** %s\n**Submission ID:** `%d`\n**Reviewed by:** %s",
-			improvementText,
-			result.Category.DisplayName,
-			pb.SubmissionLeaderboardDisplayName(result.Submission),
-			timeDisplay,
-			result.Submission.ID,
-			reviewerName,
-		),
-		Color:     0x22C55E,
-		Timestamp: reviewedAt.UTC().Format(time.RFC3339),
-		Footer: &discordgo.MessageEmbedFooter{
-			Text: "Review finalized",
-		},
-		Image: &discordgo.MessageEmbedImage{
-			URL: result.Submission.ProofURL,
-		},
-	}
-
-	if _, err := b.session.ChannelMessageEditEmbed(channelID, messageID, embed); err != nil {
-		return fmt.Errorf("update accepted proof message: %w", err)
-	}
-
-	return nil
 }

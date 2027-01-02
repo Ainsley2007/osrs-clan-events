@@ -16,11 +16,13 @@ type mockInitializerPBStore struct {
 func (m *mockInitializerPBStore) Guild(context.Context, string) (*database.Guild, error) {
 	return nil, fmt.Errorf("not implemented")
 }
+func (m *mockInitializerPBStore) SetVoteOpen(context.Context, string, bool) error { return nil }
+
 func (m *mockInitializerPBStore) SaveGuild(context.Context, *database.Guild) error {
 	return fmt.Errorf("not implemented")
 }
-func (m *mockInitializerPBStore) ActiveEvent(context.Context, string, database.EventType) (*database.Event, error) {
-	return nil, fmt.Errorf("not implemented")
+func (m *mockInitializerPBStore) CreateGuild(context.Context, string) error {
+	return fmt.Errorf("not implemented")
 }
 func (m *mockInitializerPBStore) ActivePBCategories(context.Context) ([]*database.PBCategory, error) {
 	return m.categories, nil
@@ -56,15 +58,12 @@ func TestEnsurePBLeaderboardMessages_GlobalRebuildWhenGroupStateMissing(t *testi
 		pbService: refresher,
 	}
 
-	modified, err := initializer.ensurePBLeaderboardMessages(t.Context(), &database.Guild{
+	err := initializer.ensurePBLeaderboardMessages(t.Context(), &database.Guild{
 		GuildID:                "g1",
 		PBLeaderboardChannelID: "channel-1",
 	})
 	if err != nil {
 		t.Fatalf("ensurePBLeaderboardMessages() error = %v", err)
-	}
-	if !modified {
-		t.Error("ensurePBLeaderboardMessages(missing group message) modified = false, want true")
 	}
 	if refresher.globalRebuildCalls != 1 {
 		t.Errorf("ensurePBLeaderboardMessages() rebuilt the board %d times, want 1", refresher.globalRebuildCalls)

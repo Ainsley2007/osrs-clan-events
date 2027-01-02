@@ -2,9 +2,10 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/database"
 	"osrs-events/internal/pb"
 
@@ -22,7 +23,7 @@ func discordMessageJumpURL(guildID, channelID, messageID string) string {
 }
 
 func quickLinksGroupTitleLink(groupName, guildID, channelID, messageID string) string {
-	return fmt.Sprintf("[%s](%s)", groupName, discordMessageJumpURL(guildID, channelID, messageID))
+	return fmt.Sprintf("[%s](%s)", groupTitle(groupName), discordMessageJumpURL(guildID, channelID, messageID))
 }
 
 func buildQuickLinksFieldValue(groupName, guildID, channelID, messageID string, categories []*database.PBCategory) string {
@@ -72,14 +73,26 @@ func (b *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string,
 		return fmt.Errorf("quick links embed has no fields")
 	}
 
-	now := time.Now().UTC()
+	now := clock.Now()
 	state, err := b.store.PBGroupBundleMessage(ctx, guildID, pb.QuickLinksStateGroupName)
-	if err != nil || state == nil || state.MessageID == "" {
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
+		return err
+	}
+	if err == nil && state.MessageID != "" {
+		_, lookupErr := b.session.ChannelMessage(state.ChannelID, state.MessageID)
+		if lookupErr != nil && !isGoneErr(lookupErr) {
+			return fmt.Errorf("look up quick links message: %w", &apiError{lookupErr})
+		}
+		if lookupErr != nil {
+			state.MessageID = ""
+		}
+	}
+	if err != nil || state.MessageID == "" {
 		msg, err := b.session.ChannelMessageSendEmbed(channelID, embed)
 		if err != nil {
-			return fmt.Errorf("post quick links message: %w", err)
+			return fmt.Errorf("post quick links message: %w", &apiError{err})
 		}
-		return b.store.UpsertPBGroupBundleMessage(ctx, &database.PBLeaderboardMessage{
+		return b.store.UpsertPBGroupBundleMessage(context.WithoutCancel(ctx), &database.PBLeaderboardMessage{
 			GuildID:   guildID,
 			GroupName: pb.QuickLinksStateGroupName,
 			ChannelID: channelID,
@@ -88,17 +101,13 @@ func (b *pbBoard) syncQuickLinks(ctx context.Context, guildID, channelID string,
 		})
 	}
 
-	if _, err := b.session.ChannelMessage(state.ChannelID, state.MessageID); err != nil {
-		return fmt.Errorf("quick links message missing: %w", err)
-	}
-
 	embeds := []*discordgo.MessageEmbed{embed}
 	if _, err := b.session.ChannelMessageEditComplex(&discordgo.MessageEdit{
 		ID:      state.MessageID,
 		Channel: state.ChannelID,
 		Embeds:  &embeds,
 	}); err != nil {
-		return fmt.Errorf("update quick links message: %w", err)
+		return fmt.Errorf("update quick links message: %w", &apiError{err})
 	}
 
 	state.UpdatedAt = now

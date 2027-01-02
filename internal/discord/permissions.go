@@ -7,6 +7,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// hasAdminPermission asks Discord, for a reaction: that comes without rights.
 func hasAdminPermission(s *discordgo.Session, guildID, userID string) bool {
 	guild, err := s.Guild(guildID)
 	if err != nil {
@@ -37,7 +38,12 @@ func hasAdminPermission(s *discordgo.Session, guildID, userID string) bool {
 	return false
 }
 
+// requireGuildActor returns who used a command in a server.
 func requireGuildActor(s *discordgo.Session, i *discordgo.InteractionCreate) (*discordgo.User, bool) {
+	if i.GuildID == "" {
+		respondError(s, i.Interaction, errNotInServer)
+		return nil, false
+	}
 	actor, ok := interactionActor(i)
 	if !ok {
 		respondError(s, i.Interaction, errors.New("could not resolve command user"))
@@ -46,13 +52,15 @@ func requireGuildActor(s *discordgo.Session, i *discordgo.InteractionCreate) (*d
 	return actor, true
 }
 
+// requireAdmin returns the admin who used a command or a button. It does not ask
+// Discord, because the first answer must come within 3 seconds.
 func requireAdmin(s *discordgo.Session, i *discordgo.InteractionCreate) (*discordgo.User, bool) {
 	actor, ok := requireGuildActor(s, i)
 	if !ok {
 		return nil, false
 	}
-	if !hasAdminPermission(s, i.GuildID, actor.ID) {
-		respondError(s, i.Interaction, errors.New("you must be an administrator to use this command"))
+	if !isAdmin(i) {
+		respondError(s, i.Interaction, errAdminsOnly)
 		return nil, false
 	}
 	return actor, true

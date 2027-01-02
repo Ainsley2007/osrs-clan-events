@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"osrs-events/internal/database"
-	"osrs-events/internal/osrs"
 )
 
 func TestCreateInitialSnapshotsForEventsFromStats(t *testing.T) {
@@ -22,13 +21,9 @@ func TestCreateInitialSnapshotsForEventsFromStats(t *testing.T) {
 		{ID: 1, RSN: "P1", DiscordUserID: "u1"},
 		{ID: 2, RSN: "P2", DiscordUserID: "u2"},
 	}
-	statsByAccountID := map[int64]*osrs.PlayerStats{
-		1: {
-			Skills: []osrs.Skill{{Name: "Attack", XP: 50000}},
-		},
-		2: {
-			Skills: []osrs.Skill{{Name: "Attack", XP: 100000}},
-		},
+	statsByAccountID := map[int64]FetchedStats{
+		1: {"P1", attackXP(50000)},
+		2: {"P2", attackXP(100000)},
 	}
 
 	var created []*database.Snapshot
@@ -78,7 +73,7 @@ func TestCreateInitialSnapshotsForEventsFromStats_skipsAccountWithoutStats(t *te
 		{ID: 1, RSN: "P1", DiscordUserID: "u1"},
 	}
 	// No stats for account 1
-	statsByAccountID := map[int64]*osrs.PlayerStats{}
+	statsByAccountID := map[int64]FetchedStats{}
 
 	var created int
 	store := &fakeSnapshotStoreForFromStats{
@@ -126,23 +121,14 @@ func (f *fakeSnapshotStoreForFromStats) CreateSnapshot(ctx context.Context, snap
 func (f *fakeSnapshotStoreForFromStats) Event(context.Context, int64) (*database.Event, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotStoreForFromStats) Snapshot(context.Context, int64, int64) (*database.Snapshot, error) {
-	return nil, nil
-}
 func (f *fakeSnapshotStoreForFromStats) UpdateSnapshotCurrentValue(context.Context, int64, int64) error {
 	return nil
-}
-func (f *fakeSnapshotStoreForFromStats) SnapshotsByEvent(context.Context, int64) ([]*database.Snapshot, error) {
-	return nil, nil
 }
 func (f *fakeSnapshotStoreForFromStats) Account(context.Context, int64) (*database.Account, error) {
 	return nil, nil
 }
 func (f *fakeSnapshotStoreForFromStats) SnapshotsWithAccounts(context.Context, int64) ([]*database.SnapshotWithAccount, error) {
 	return nil, nil
-}
-func (f *fakeSnapshotStoreForFromStats) UpdateParticipantPoints(context.Context, []*database.ParticipantPointUpdate) error {
-	return nil
 }
 
 func (f *fakeSnapshotStoreForFromStats) UnresolvedMissingAccountNotificationsByGuild(_ context.Context, guildID string) ([]*database.MissingAccountNotification, error) {

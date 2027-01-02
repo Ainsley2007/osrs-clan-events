@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,6 +38,10 @@ func (m *mockCompletionStore) Guild(ctx context.Context, guildID string) (*datab
 	}
 	return &database.Guild{GuildID: guildID}, nil
 }
+func (m *mockCompletionStore) ListGuildIDs(context.Context) ([]string, error) { return nil, nil }
+func (m *mockCompletionStore) AllEventsByGuildAndType(context.Context, string, database.EventType) ([]*database.Event, error) {
+	return nil, nil
+}
 func (m *mockCompletionStore) DeactivateEvent(_ context.Context, id int64) error {
 	m.deactivateCount++
 	m.deactivatedIDs = append(m.deactivatedIDs, id)
@@ -59,7 +64,7 @@ func (m *mockCompletionStore) UnresolvedMissingAccountNotificationsByGuild(conte
 	return nil, nil
 }
 
-// mockCompletionSnapshots returns configurable snapshot result and records CalculateAndAwardPoints calls.
+// mockCompletionSnapshots returns configurable snapshot result and records PayWeek calls, as the Points service too.
 type mockCompletionSnapshots struct {
 	updateResult *competition.UpdateSnapshotsForEventsResult
 	updateErr    error
@@ -75,9 +80,13 @@ func (m *mockCompletionSnapshots) UpdateSnapshotsForEventsWithResult(_ context.C
 func (m *mockCompletionSnapshots) CreateInitialSnapshots(context.Context, int64, string, string) (int, error) {
 	return 0, nil
 }
-func (m *mockCompletionSnapshots) CalculateAndAwardPoints(context.Context, *database.Event) error {
+func (m *mockCompletionSnapshots) SettleQuarters(context.Context) ([]string, error) { return nil, nil }
+func (m *mockCompletionSnapshots) PayWeek(context.Context, *database.Event) (competition.WeekPayout, error) {
 	m.calcCount++
-	return nil
+	return competition.WeekPayout{Members: 7}, nil
+}
+func (m *mockCompletionSnapshots) PaidWeek(context.Context, *database.Event) (competition.WeekPayout, error) {
+	return competition.WeekPayout{}, nil
 }
 func (m *mockCompletionSnapshots) ValidateRolloverCommitReadiness(context.Context, []*database.Event, string) error {
 	return nil
@@ -89,8 +98,12 @@ func (m *mockCompletionSnapshots) DeactivateLongMissingAccounts(context.Context,
 // mockCompletionEvents supports configurable PrepareRolloverEvent and records CommitRolloverEvent calls.
 type mockCompletionEvents struct {
 	prepareRolloverFn func(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error)
-	commitFn          func(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error
+	commitFn          func(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]competition.FetchedStats) error
 	commitCount       int
+}
+
+func (m *mockCompletionEvents) StartWeek(context.Context, string, sync.Locker) (*competition.StartedWeek, error) {
+	return nil, &competition.WeekRunningError{}
 }
 
 func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID string, eventType database.EventType, startTime time.Time) (*competition.PreparedRolloverEvent, error) {
@@ -102,7 +115,7 @@ func (m *mockCompletionEvents) PrepareRolloverEvent(ctx context.Context, guildID
 		MetricName: "Test",
 	}, nil
 }
-func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]*osrs.PlayerStats) error {
+func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared *competition.PreparedRolloverEvent, stats map[int64]competition.FetchedStats) error {
 	m.commitCount++
 	if m.commitFn != nil {
 		return m.commitFn(ctx, prepared, stats)
@@ -110,22 +123,38 @@ func (m *mockCompletionEvents) CommitRolloverEvent(ctx context.Context, prepared
 	return nil
 }
 
-// mockCompletionLeaderboards is a no-op.
-type mockCompletionLeaderboards struct{}
+// noopVotes is a vote service without polls.
+type noopVotes struct{}
 
-func (m *mockCompletionLeaderboards) UpdateWeeklyLeaderboard(context.Context, string, database.EventType) error {
+func (noopVotes) OpenPolls(context.Context, time.Time) []string        { return nil }
+func (noopVotes) ClosePolls(context.Context, time.Time, time.Duration) {}
+func (noopVotes) RemoveUsedPolls(context.Context, time.Time)           {}
+
+// noopDiscord is the Discord side of the scheduler, without Discord.
+type noopDiscord struct{}
+
+func (noopDiscord) Publish(context.Context, string, bool) error                   { return nil }
+func (noopDiscord) IsIn(string) bool                                              { return true }
+func (noopDiscord) WeekStarted(context.Context, string, *competition.StartedWeek) {}
+func (noopDiscord) WeekNotStarted(context.Context, string, error)                 {}
+func (noopDiscord) Remind(context.Context, string)                                {}
+func (noopDiscord) Report(context.Context, string, string, string)                {}
+func (noopDiscord) Solve(context.Context, string, string, string)                 {}
+func (noopDiscord) ReportMissingAccounts(context.Context, string, []*database.MissingAccountNotification) {
+}
+func (noopDiscord) SendAccountNotFoundDM(context.Context, *database.MissingAccountNotification) error {
 	return nil
 }
-func (m *mockCompletionLeaderboards) UpdateOverallLeaderboard(context.Context, string, database.EventType) error {
-	return nil
+func (noopDiscord) SendRolloverCompleteLog(context.Context, string, []RolloverEvent, []RolloverEvent, []string) {
 }
 
-// mockCompletionCategoryRenamer is a no-op.
-type mockCompletionCategoryRenamer struct{}
+// noopRanks is separate, because Publisher also has a method Publish.
+type noopRanks struct{}
 
-func (m *mockCompletionCategoryRenamer) RenameCategoryForEvent(context.Context, *database.Guild, database.EventType, *database.Event) error {
-	return nil
-}
+func (noopRanks) Settle(context.Context) error     { return nil }
+func (noopRanks) CheckAll(string)                  {}
+func (noopRanks) Due() <-chan struct{}             { return nil }
+func (noopRanks) Publish(context.Context) []string { return nil }
 
 func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSnapshots) *Scheduler {
 	return completionSchedulerWithEvents(store, snapshot, &mockCompletionEvents{})
@@ -133,13 +162,18 @@ func completionScheduler(store *mockCompletionStore, snapshot *mockCompletionSna
 
 func completionSchedulerWithEvents(store *mockCompletionStore, snapshot *mockCompletionSnapshots, es Events) *Scheduler {
 	return &Scheduler{
-		store:           store,
-		events:          es,
-		snapshots:       snapshot,
-		leaderboards:    &mockCompletionLeaderboards{},
-		categoryRenamer: &mockCompletionCategoryRenamer{},
-		notifier:        noopNotifier{},
-		clock:           realClock{},
+		store:     store,
+		events:    es,
+		snapshots: snapshot,
+		points:    snapshot,
+		votes:     noopVotes{},
+		publisher: noopDiscord{},
+		proofs:    noopDiscord{},
+		ranks:     noopRanks{},
+		problems:  noopDiscord{},
+		notifier:  noopDiscord{},
+		clock:     realClock{},
+		toPublish: make(map[string]*guildChange),
 	}
 }
 
@@ -161,7 +195,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOnTransientFailure(t *tes
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (transient failure should skip rollover)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (transient failure should skip rollover)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -186,7 +220,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverOn5xx(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (5xx should skip rollover)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (5xx should skip rollover)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -212,7 +246,7 @@ func TestProcessEventCompletionsForEvents_SkipsRolloverWhenAllAccounts404(t *tes
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (404 for all accounts should skip rollover)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (404 for all accounts should skip rollover)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -241,7 +275,7 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenOnlySome404(t *testing.T) 
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 1 (>50%% success with partial 404 should proceed)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 1 (>50%% success with partial 404 should proceed)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 1 {
 		t.Errorf("DeactivateEvent called %d times, want 1", store.deactivateCount)
@@ -276,7 +310,7 @@ func TestProcessEventCompletionsForEvents_DefersWhenTooFew404Successes(t *testin
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (1/50 success is likely API flake)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (1/50 success is likely API flake)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0", store.deactivateCount)
@@ -304,7 +338,7 @@ func TestProcessEventCompletionsForEvents_DefersWhenExactlyHalf404(t *testing.T)
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (50%% success is not enough)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (50%% success is not enough)", snapshot.calcCount)
 	}
 }
 
@@ -324,7 +358,7 @@ func TestProcessEventCompletionsForEvents_ProceedsWhenNoFailures(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 1", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 1", snapshot.calcCount)
 	}
 	if store.deactivateCount != 1 {
 		t.Errorf("DeactivateEvent called %d times, want 1", store.deactivateCount)
@@ -373,7 +407,7 @@ func TestRolloverGuild_PhaseAFailureCausesNoDeactivateOrPoints(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 0 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 0 (Phase A failure must prevent any Phase B mutation)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 0 (Phase A failure must prevent any Phase B mutation)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 0 {
 		t.Errorf("DeactivateEvent called %d times, want 0 (Phase A failure must leave events untouched)", store.deactivateCount)
@@ -393,7 +427,7 @@ func TestRolloverGuild_TwoExpiredEventsForOneGuildBothRollover(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 2 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 2 (one per event)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 2 (one per event)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 2 {
 		t.Errorf("DeactivateEvent called %d times, want 2 (one per event)", store.deactivateCount)
@@ -454,7 +488,7 @@ func TestRolloverGuild_CommitFailureAbortsBeforeSecondEvent(t *testing.T) {
 	store := &mockCompletionStore{}
 	snapshot := snapshotsWithNoFailures()
 	es := &mockCompletionEvents{
-		commitFn: func(_ context.Context, prepared *competition.PreparedRolloverEvent, _ map[int64]*osrs.PlayerStats) error {
+		commitFn: func(_ context.Context, prepared *competition.PreparedRolloverEvent, _ map[int64]competition.FetchedStats) error {
 			if prepared.Event.Type == "botw" {
 				return fmt.Errorf("db write failed")
 			}
@@ -470,7 +504,7 @@ func TestRolloverGuild_CommitFailureAbortsBeforeSecondEvent(t *testing.T) {
 	s.processEventCompletionsForEvents(t.Context(), events)
 
 	if snapshot.calcCount != 1 {
-		t.Errorf("CalculateAndAwardPoints called %d times, want 1 (abort after first commit failure)", snapshot.calcCount)
+		t.Errorf("PayWeek called %d times, want 1 (abort after first commit failure)", snapshot.calcCount)
 	}
 	if store.deactivateCount != 1 {
 		t.Errorf("DeactivateEvent called %d times, want 1", store.deactivateCount)

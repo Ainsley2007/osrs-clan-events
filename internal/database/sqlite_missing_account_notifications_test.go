@@ -12,6 +12,7 @@ func TestMissingAccountNotificationLifecycle(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t, "g1")
 	acc := mustSaveAccount(t, store, "OldName", "u1")
+	mustSaveParticipant(t, store, "u1", "g1")
 	first := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	later := first.Add(3 * time.Hour)
 
@@ -36,6 +37,12 @@ func TestMissingAccountNotificationLifecycle(t *testing.T) {
 	ignoreID := cmpopts.IgnoreFields(MissingAccountNotification{}, "ID")
 
 	failure("OldName", first)
+	failure("NewName", later) // not its name, so nothing happens
+	acc.RSN = "NewName"
+	if err := store.SaveAccount(ctx, acc); err != nil {
+		t.Fatal(err)
+	}
+	failure("OldName", first.Add(4*time.Hour))
 	failure("NewName", later) // updates the open row; first_failed_at is kept
 
 	want := []*MissingAccountNotification{{
@@ -88,6 +95,8 @@ func TestMissingAccountNotificationLifecycle(t *testing.T) {
 func TestUnresolvedMissingAccountNotificationsOrder(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t, "g1", "g2")
+	mustSaveParticipant(t, store, "u1", "g1")
+	mustSaveParticipant(t, store, "u1", "g2")
 	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	// Insertion order differs from both sort orders.
 	rows := []struct {
@@ -132,39 +141,5 @@ func TestUnresolvedMissingAccountNotificationsOrder(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"OtherGuild", "Newest", "Middle", "Oldest"}, rsns); diff != "" {
 		t.Errorf("PendingMissingAccountNotifications() RSNs (first failure first) mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestMissingAccountWeeklySummary(t *testing.T) {
-	ctx := t.Context()
-	store := newTestStore(t, "g1")
-	should := func(week string) bool {
-		t.Helper()
-		got, err := store.ShouldSendMissingAccountWeeklySummary(ctx, "g1", week)
-		if err != nil {
-			t.Fatalf("ShouldSendMissingAccountWeeklySummary(%q): %v", week, err)
-		}
-		return got
-	}
-	mark := func(week string) {
-		t.Helper()
-		if err := store.MarkMissingAccountWeeklySummarySent(ctx, "g1", week, time.Now().UTC()); err != nil {
-			t.Fatalf("MarkMissingAccountWeeklySummarySent(%q): %v", week, err)
-		}
-	}
-
-	if !should("2026-W50") {
-		t.Error("ShouldSend() before any summary = false, want true")
-	}
-	mark("2026-W50")
-	if should("2026-W50") {
-		t.Error("ShouldSend() for the week already sent = true, want false")
-	}
-	if !should("2026-W51") {
-		t.Error("ShouldSend() for the next week = false, want true")
-	}
-	mark("2026-W51") // second mark updates the guild's row
-	if should("2026-W51") {
-		t.Error("ShouldSend() after marking the next week = true, want false")
 	}
 }

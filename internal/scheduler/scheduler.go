@@ -1,5 +1,5 @@
 // Package scheduler runs the bot's background jobs: weekly event rollover,
-// starting pending events, and hourly snapshot refreshes.
+// starting weeks, and hourly snapshot refreshes.
 package scheduler
 
 import (
@@ -7,6 +7,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"osrs-events/internal/clock"
 )
 
 // Scheduler runs background jobs until Stop is called or the context passed
@@ -21,36 +23,57 @@ type Scheduler struct {
 	store            Store
 	events           Events
 	snapshots        Snapshots
-	leaderboards     LeaderboardUpdater
-	categoryRenamer  CategoryRenamer
+	points           Points
+	votes            Votes
+	publisher        Publisher
+	proofs           ProofReminder
+	ranks            Ranks
+	problems         Problems
 	notifier         Notifier
 	clock            Clock
 	missingAccountMu sync.Mutex
+	pollResultWait   time.Duration           // how long a rollover waits for final poll results
+	clockAhead       time.Duration           // clock.Ahead when the running events were last refreshed for it
+	toPublish        map[string]*guildChange // by guild; only used by the week change, never at the same time
+	ranksDue         chan struct{}           // asks runRanks for a round
+	remindMu         sync.Mutex
+	toRemind         map[string]bool // guilds that runRanks reminds of their proofs after a round
+
+	startsDue   chan struct{} // asks runStarts for a round
+	changing    sync.Mutex    // held while a week change or a start saves
+	startedMu   sync.Mutex
+	unpublished map[string]bool // guilds with a started week that Discord may not show yet
 
 	cancel   context.CancelFunc // cancels the context derived in Start
 	wg       sync.WaitGroup     // tracks goroutines started by Start
 	stopOnce sync.Once
 }
 
-// New returns a Scheduler that uses the real clock. A nil notifier disables
-// notifications.
-func New(store Store, events Events, snapshots Snapshots, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier) *Scheduler {
-	return NewWithClock(store, events, snapshots, leaderboards, categoryRenamer, notifier, realClock{})
+// New returns a Scheduler that uses the real clock.
+func New(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, ranks Ranks, problems Problems, notifier Notifier) *Scheduler {
+	return NewWithClock(store, events, snapshots, points, votes, publisher, proofs, ranks, problems, notifier, realClock{})
 }
 
 // NewWithClock is like New but takes the clock to use, for tests.
-func NewWithClock(store Store, events Events, snapshots Snapshots, leaderboards LeaderboardUpdater, categoryRenamer CategoryRenamer, notifier Notifier, clock Clock) *Scheduler {
-	if notifier == nil {
-		notifier = noopNotifier{}
-	}
+func NewWithClock(store Store, events Events, snapshots Snapshots, points Points, votes Votes, publisher Publisher, proofs ProofReminder, ranks Ranks, problems Problems, notifier Notifier, clock Clock) *Scheduler {
 	return &Scheduler{
-		store:           store,
-		events:          events,
-		snapshots:       snapshots,
-		leaderboards:    leaderboards,
-		categoryRenamer: categoryRenamer,
-		notifier:        notifier,
-		clock:           clock,
+		store:          store,
+		events:         events,
+		snapshots:      snapshots,
+		points:         points,
+		votes:          votes,
+		publisher:      publisher,
+		proofs:         proofs,
+		ranks:          ranks,
+		problems:       problems,
+		toPublish:      make(map[string]*guildChange),
+		ranksDue:       make(chan struct{}, 1),
+		toRemind:       make(map[string]bool),
+		startsDue:      make(chan struct{}, 1),
+		unpublished:    make(map[string]bool),
+		notifier:       notifier,
+		clock:          clock,
+		pollResultWait: 30 * time.Second,
 	}
 }
 
@@ -60,6 +83,7 @@ func NewWithClock(store Store, events Events, snapshots Snapshots, leaderboards 
 func (s *Scheduler) Start(ctx context.Context) {
 	log.Println("Starting scheduler...")
 	ctx, s.cancel = context.WithCancel(ctx)
+	s.clockAhead = clock.Ahead()
 
 	// Process expired active events synchronously on startup (events that ended while bot was offline)
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -75,10 +99,12 @@ func (s *Scheduler) Start(ctx context.Context) {
 	// Take initial snapshot update for all active events asynchronously (don't block startup)
 	s.wg.Go(func() {
 		log.Println("Taking initial snapshot update for active events...")
-		s.updateActiveSnapshots(ctx)
+		s.updateAll(ctx)
 	})
 	s.wg.Go(func() { s.runCompletionCheck(ctx) })
 	s.wg.Go(func() { s.runHourlyUpdates(ctx) })
+	s.wg.Go(func() { s.runRanks(ctx) })
+	s.wg.Go(func() { s.runStarts(ctx) })
 }
 
 // Stop cancels in-flight refresh work and blocks until every background

@@ -1,323 +1,548 @@
 package discord
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
-	"sort"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"osrs-events/internal/clock"
+	"osrs-events/internal/competition"
 	"osrs-events/internal/database"
+	"osrs-events/internal/devplayers"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-// eventBoard renders the weekly and overall BOTW and SOTW leaderboards.
+// eventBoard keeps the weekly post in the events channel: one message per week
+// that shows the live standings, and the end result after the week.
 type eventBoard struct {
-	store   eventBoardStore
-	session *discordgo.Session
+	store    eventBoardStore
+	points   *competition.PointsService
+	api      api
+	problems *problemLog
+	pictures *pictures
+	locks    *guildLocks
+	soon     *guildWorkDebouncer
+
+	winnersSince sync.Map // guild ID to since when, in real time, Discord answers but the post about winners fails
 }
 
-// newEventBoard returns an eventBoard.
-func newEventBoard(store eventBoardStore, session *discordgo.Session) *eventBoard {
-	return &eventBoard{
-		store:   store,
-		session: session,
-	}
+// weeklyPostDelay is how long the weekly post waits for more approvals.
+const weeklyPostDelay = 5 * time.Second
+
+// winnersWait is how long the post of a new week waits for a post about winners
+// that gets no answer, so that it normally comes below that.
+const winnersWait = 5 * time.Minute
+
+// eventBoardStore is the storage that eventBoard needs.
+type eventBoardStore interface {
+	Guild(ctx context.Context, guildID string) (*database.Guild, error)
+	AllEventsByGuildAndType(ctx context.Context, guildID string, eventType database.EventType) ([]*database.Event, error)
+	WeeklyPosts(ctx context.Context, guildID string) ([]*database.WeeklyPost, error)
+	SaveWeeklyPost(ctx context.Context, post *database.WeeklyPost) error
+	WinnersPosts(ctx context.Context, guildID string) (due, messageIDs []string, err error)
+	SaveWinnersPost(ctx context.Context, guildID, quarter, messageID string) error
 }
 
-// leaderboardEntry is one participant's row on a leaderboard.
-type leaderboardEntry struct {
-	DiscordID    string
-	Accounts     []accountContribution
-	AccountCount int // used by overall leaderboard (lightweight, no account data)
-	TotalGain    int64
-	TotalPoints  int
-	CurrentRank  int
-}
-
-// accountContribution is one account's share of a participant's gain.
-type accountContribution struct {
-	RSN  string
-	Gain int64
-}
-
-// UpdateWeeklyLeaderboard redraws the leaderboard for the running event of
-// the given type.
-func (b *eventBoard) UpdateWeeklyLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
-	guild, err := b.store.Guild(ctx, guildID)
-	if err != nil {
-		return fmt.Errorf("get guild: %w", err)
-	}
-
-	event, err := b.store.ActiveEvent(ctx, guildID, eventType)
-	if err != nil {
-		return fmt.Errorf("no active event found: %w", err)
-	}
-
-	var channelID, messageID string
-	if eventType == database.EventTypeBOTW {
-		channelID = guild.BOTWChannelID
-		messageID = guild.BOTWMsgID
-	} else {
-		channelID = guild.SOTWChannelID
-		messageID = guild.SOTWMsgID
-	}
-
-	if channelID == "" || messageID == "" {
-		return fmt.Errorf("channel or message ID not set for %s", eventType)
-	}
-
-	embed, err := b.buildWeeklyLeaderboardEmbed(ctx, event)
-	if err != nil {
-		return fmt.Errorf("build leaderboard embed: %w", err)
-	}
-
-	_, err = b.session.ChannelMessageEditEmbed(channelID, messageID, embed)
-	if err != nil {
-		return fmt.Errorf("update leaderboard message: %w", err)
-	}
-
-	return nil
-}
-
-// RefreshLeaderboards redraws all four leaderboards, logging any failures.
-func (b *eventBoard) RefreshLeaderboards(ctx context.Context, guildID string) {
-	if err := b.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
-		log.Printf("Failed to update BOTW weekly leaderboard: %v", err)
-	}
-	if err := b.UpdateWeeklyLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
-		log.Printf("Failed to update SOTW weekly leaderboard: %v", err)
-	}
-	if err := b.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeBOTW); err != nil {
-		log.Printf("Failed to update BOTW overall leaderboard: %v", err)
-	}
-	if err := b.UpdateOverallLeaderboard(ctx, guildID, database.EventTypeSOTW); err != nil {
-		log.Printf("Failed to update SOTW overall leaderboard: %v", err)
-	}
-}
-
-// UpdateOverallLeaderboard redraws the all-time points leaderboard for the
-// given event type.
-func (b *eventBoard) UpdateOverallLeaderboard(ctx context.Context, guildID string, eventType database.EventType) error {
-	guild, err := b.store.Guild(ctx, guildID)
-	if err != nil {
-		return fmt.Errorf("get guild: %w", err)
-	}
-
-	var channelID, messageID string
-	if eventType == database.EventTypeBOTW {
-		channelID = guild.BOTWOverallChannelID
-		messageID = guild.BOTWOverallMsgID
-	} else {
-		channelID = guild.SOTWOverallChannelID
-		messageID = guild.SOTWOverallMsgID
-	}
-
-	if channelID == "" || messageID == "" {
-		return fmt.Errorf("channel or message ID not set for %s overall", eventType)
-	}
-
-	embed, err := b.buildOverallLeaderboardEmbed(ctx, guildID, eventType)
-	if err != nil {
-		return fmt.Errorf("build overall leaderboard embed: %w", err)
-	}
-
-	_, err = b.session.ChannelMessageEditEmbed(channelID, messageID, embed)
-	if err != nil {
-		return fmt.Errorf("update overall leaderboard message: %w", err)
-	}
-
-	return nil
-}
-
-func (b *eventBoard) buildWeeklyLeaderboardEmbed(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
-	snapshotsWithAccounts, err := b.store.SnapshotsWithAccounts(ctx, event.ID)
-	if err != nil {
-		return nil, fmt.Errorf("get snapshots: %w", err)
-	}
-
-	userMap := make(map[string]*leaderboardEntry)
-	for _, swa := range snapshotsWithAccounts {
-		gain := swa.Snapshot.CurrentValue - swa.Snapshot.StartValue
-		if gain < 0 {
-			gain = 0
-		}
-
-		discordID := swa.Account.DiscordUserID
-		if _, exists := userMap[discordID]; !exists {
-			userMap[discordID] = &leaderboardEntry{
-				DiscordID: discordID,
-				Accounts:  []accountContribution{},
-			}
-		}
-
-		entry := userMap[discordID]
-		entry.Accounts = append(entry.Accounts, accountContribution{
-			RSN:  swa.Account.RSN,
-			Gain: gain,
-		})
-		entry.TotalGain += gain
-	}
-
-	entries := make([]leaderboardEntry, 0, len(userMap))
-	for _, entry := range userMap {
-		if event.Type == database.EventTypeBOTW {
-			if entry.TotalGain < int64(event.ThresholdKC) {
-				continue
-			}
-		} else {
-			if entry.TotalGain < int64(event.XPThreshold) {
-				continue
-			}
-		}
-
-		if event.Type == database.EventTypeBOTW {
-			entry.TotalPoints = int(float64(entry.TotalGain) * event.PointsPerKC)
-		} else {
-			entry.TotalPoints = int(float64(entry.TotalGain) * event.PointsPerXP)
-		}
-
-		entries = append(entries, *entry)
-	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].TotalPoints != entries[j].TotalPoints {
-			return entries[i].TotalPoints > entries[j].TotalPoints
-		}
-		return entries[i].DiscordID < entries[j].DiscordID // stable order for ties
+func newEventBoard(store eventBoardStore, points *competition.PointsService, api api, problems *problemLog, pools competition.OSRSConfigProvider) *eventBoard {
+	b := &eventBoard{store: store, points: points, api: api, problems: problems, pictures: newPictures(pools), locks: newGuildLocks()}
+	b.soon = newGuildWorkDebouncer(weeklyPostDelay, func(guildID string) {
+		ctx, cancel := cmdContext()
+		defer cancel()
+		b.RefreshLeaderboards(ctx, guildID)
 	})
+	return b
+}
 
-	assignRanks(entries)
+// refreshSoon updates the weekly post once after a burst of approvals.
+func (b *eventBoard) refreshSoon(guildID string) { b.soon.schedule(guildID) }
 
-	var title, metricLabel, pointsLabel, thresholdLabel string
-	var color int
-	var thresholdValue int
+// stop cancels updates that wait. The next start makes up for them.
+func (b *eventBoard) stop() { b.soon.stop() }
 
-	var bossDisplayName string
-	if event.Type == database.EventTypeBOTW {
-		title = "🎯 Boss of the Week - Weekly Leaderboard"
-		metricLabel = "Boss"
-		pointsLabel = "Points/KC"
-		thresholdLabel = "Threshold KC"
-		color = 0x00FF00
-		thresholdValue = event.ThresholdKC
+// RefreshLeaderboards updates the weekly post. Admins hear about problems.
+func (b *eventBoard) RefreshLeaderboards(ctx context.Context, guildID string) {
+	_, _ = b.Refresh(ctx, guildID)
+}
 
-		bossDisplayName = buildBossDisplayName(event)
-	} else {
-		title = "📚 Skill of the Week - Weekly Leaderboard"
-		metricLabel = "Skill"
-		pointsLabel = "Points/XP"
-		thresholdLabel = "XP Threshold"
-		color = 0x0099FF
-		thresholdValue = event.XPThreshold
+// Refresh updates the post of the running week, or posts it if it is missing,
+// and shrinks the posts of weeks that ended. It reports whether a week runs and
+// has its post. Admins hear about problems.
+func (b *eventBoard) Refresh(ctx context.Context, guildID string) (posted bool, err error) {
+	unlock, err := b.locks.lock(ctx, guildID)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	guild, err := b.store.Guild(ctx, guildID)
+	if err != nil {
+		return false, fmt.Errorf("get guild: %w", err)
+	}
+	if guild.EventsChannelID == "" {
+		return false, nil // the setup posts it once it has made the channel
+	}
+	posted, err = b.refresh(ctx, guild)
+	if err != nil {
+		b.problems.Report(ctx, guildID, problemWeeklyPost, fmt.Sprintf("⚠️ The weekly post in <#%s> could not be updated: %v. The bot keeps trying.", guild.EventsChannelID, err))
+		return false, err
+	}
+	b.problems.Solve(ctx, guildID, problemWeeklyPost, "✅ The weekly post is up to date again.")
+	return posted, nil
+}
+
+// boardWeek is a week with its Boss and its Skill, in that order; one of them
+// may be missing.
+type boardWeek struct {
+	competition.Week
+	events []*database.Event
+}
+
+func (w boardWeek) isRunning() bool {
+	return slices.ContainsFunc(w.events, func(e *database.Event) bool { return e.IsActive })
+}
+
+func (b *eventBoard) refresh(ctx context.Context, guild *database.Guild) (posted bool, err error) {
+	weeks, err := b.weeks(ctx, guild.GuildID)
+	if err != nil {
+		return false, err
+	}
+	posts, err := b.store.WeeklyPosts(ctx, guild.GuildID)
+	if err != nil {
+		return false, fmt.Errorf("load weekly posts: %w", err)
 	}
 
-	var description strings.Builder
-	if event.Type == database.EventTypeBOTW {
-		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, bossDisplayName))
-	} else {
-		description.WriteString(fmt.Sprintf("**%s:** %s\n", metricLabel, event.MetricJSONID))
-	}
-	description.WriteString(fmt.Sprintf("**%s:** %s\n", thresholdLabel, formatNumber(int64(thresholdValue))))
-	if event.Type == database.EventTypeBOTW {
-		description.WriteString(fmt.Sprintf("**%s:** %g\n", pointsLabel, event.PointsPerKC))
-	} else {
-		description.WriteString(fmt.Sprintf("**%s:** %g\n", pointsLabel, event.PointsPerXP))
-	}
-	description.WriteString(fmt.Sprintf("**Time left:** %s\n\n", formatTimeUntil(event.EndTime)))
-
-	if len(entries) == 0 {
-		description.WriteString("No participants above threshold yet.")
-	} else {
-		description.WriteString("**Current Rankings:**\n\n")
-		for i, entry := range entries {
-			var rankPrefix string
-			switch entry.CurrentRank {
-			case 1:
-				rankPrefix = "🥇"
-			case 2:
-				rankPrefix = "🥈"
-			case 3:
-				rankPrefix = "🥉"
-			default:
-				rankPrefix = fmt.Sprintf("**%d.**", entry.CurrentRank)
-			}
-
-			accountsWithGain := 0
-			for _, acc := range entry.Accounts {
-				if acc.Gain > 0 {
-					accountsWithGain++
-				}
-			}
-
-			// Main entry: icon/rank - name - points (optionally with total gain if multiple accounts)
-			if accountsWithGain > 1 {
-				var gainLabel string
-				if event.Type == database.EventTypeBOTW {
-					gainLabel = "KC"
-				} else {
-					gainLabel = "XP"
-				}
-				description.WriteString(fmt.Sprintf("%s <@%s> - points: `%s` (*%s %s*)\n", rankPrefix, entry.DiscordID, formatNumber(int64(entry.TotalPoints)), formatNumber(int64(entry.TotalGain)), gainLabel))
-			} else {
-				description.WriteString(fmt.Sprintf("%s <@%s> - points: `%s`\n", rankPrefix, entry.DiscordID, formatNumber(int64(entry.TotalPoints))))
-			}
-
-			if accountsWithGain >= 1 {
-				for _, acc := range entry.Accounts {
-					if acc.Gain > 0 {
-						var accGainDisplay string
-						if event.Type == database.EventTypeBOTW {
-							accGainDisplay = fmt.Sprintf("%s KC", formatNumber(int64(acc.Gain)))
-						} else {
-							accGainDisplay = fmt.Sprintf("%s XP", formatNumber(int64(acc.Gain)))
-						}
-						description.WriteString(fmt.Sprintf("\u2003• *%s: %s*\n", acc.RSN, accGainDisplay))
-					}
-				}
-			}
-
-			if i < len(entries)-1 {
-				description.WriteString("\n")
-			}
+	var errs []error
+	for _, post := range slices.Backward(posts) {
+		week := weeks[post.WeekStart.Unix()]
+		if post.Finished || week.isRunning() || len(week.events) == 0 {
+			continue
+		}
+		if err := b.finishPost(ctx, post, week); err != nil {
+			errs = append(errs, err)
 		}
 	}
+	began := realNow()
+	winnersErr := b.postWinners(ctx, guild)
+	if winnersErr != nil {
+		errs = append(errs, winnersErr)
+	}
+	isNew := func(week boardWeek) bool {
+		return week.isRunning() && !slices.ContainsFunc(posts, func(p *database.WeeklyPost) bool { return p.WeekStart.Equal(week.Start) })
+	}
+	if b.mustWaitForWinners(guild.GuildID, began, winnersErr) && slices.ContainsFunc(sortedWeeks(weeks), isNew) {
+		return false, errors.Join(errs...)
+	}
+	for _, week := range sortedWeeks(weeks) {
+		if !week.isRunning() {
+			continue
+		}
+		if err := b.keepPost(ctx, guild, posts, week); err != nil {
+			errs = append(errs, err)
+		}
+		posted = true
+	}
+	return posted, errors.Join(errs...)
+}
 
-	now := time.Now().UTC()
+// mustWaitForWinners reports whether the post of a new week must wait, after an
+// attempt to post winners that began at a real time and ended with err.
+func (b *eventBoard) mustWaitForWinners(guildID string, began time.Time, err error) bool {
+	if err == nil || isRefused(err) {
+		b.winnersSince.Delete(guildID)
+		return false
+	}
+	if errors.As(err, new(*cannotLookError)) {
+		return true // all of Discord may be away, and the winners can still come first
+	}
+	since, _ := b.winnersSince.LoadOrStore(guildID, began)
+	return realNow().Sub(since.(time.Time)) < winnersWait
+}
+
+// weeks returns the guild's weeks by the Unix time of their start.
+func (b *eventBoard) weeks(ctx context.Context, guildID string) (map[int64]boardWeek, error) {
+	weeks := make(map[int64]boardWeek)
+	for _, eventType := range []database.EventType{database.EventTypeBOTW, database.EventTypeSOTW} {
+		events, err := b.store.AllEventsByGuildAndType(ctx, guildID, eventType) // latest first
+		if err != nil {
+			return nil, fmt.Errorf("load the weeks: %w", err)
+		}
+		for _, event := range events {
+			start := competition.WeekOf(event.StartTime)
+			week := weeks[start.Start.Unix()]
+			if slices.ContainsFunc(week.events, func(e *database.Event) bool { return e.Type == eventType }) {
+				continue
+			}
+			week.Week = start
+			week.events = append(week.events, event)
+			weeks[start.Start.Unix()] = week
+		}
+	}
+	return weeks, nil
+}
+
+func sortedWeeks(weeks map[int64]boardWeek) []boardWeek {
+	sorted := make([]boardWeek, 0, len(weeks))
+	for _, week := range weeks {
+		sorted = append(sorted, week)
+	}
+	slices.SortFunc(sorted, func(a, b boardWeek) int { return a.Start.Compare(b.Start) })
+	return sorted
+}
+
+func (b *eventBoard) finishPost(ctx context.Context, post *database.WeeklyPost, week boardWeek) error {
+	card, err := b.finishedCard(ctx, week)
+	if err != nil {
+		return err
+	}
+	err = b.api.edit(ctx, post.ChannelID, post.MessageID, "", []*discordgo.MessageEmbed{card}, nil)
+	if err != nil && !isGoneErr(err) {
+		return fmt.Errorf("finish the post of last week: %w", err)
+	}
+	post.Finished = true
+	return b.savePost(ctx, post)
+}
+
+func (b *eventBoard) keepPost(ctx context.Context, guild *database.Guild, posts []*database.WeeklyPost, week boardWeek) error {
+	content, cards, err := b.runningPost(ctx, guild, week)
+	if err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(posts, func(p *database.WeeklyPost) bool { return p.WeekStart.Equal(week.Start) }); i >= 0 {
+		post := posts[i]
+		err := b.pictures.withoutRefused(cards, func(cards []*discordgo.MessageEmbed) error {
+			return b.api.edit(ctx, post.ChannelID, post.MessageID, content, cards, weeklyPostButtons())
+		})
+		if err == nil && post.Finished {
+			post.Finished = false
+			return b.savePost(ctx, post)
+		}
+		if !isGoneErr(err) {
+			return err
+		}
+		log.Printf("[Guild %s] The weekly post is gone, posting it again", guild.GuildID)
+	}
+
+	messageID, err := b.findPost(ctx, guild.EventsChannelID, posts, content)
+	if err != nil {
+		return err
+	}
+	if messageID == "" {
+		err := b.pictures.withoutRefused(cards, func(cards []*discordgo.MessageEmbed) error {
+			message, err := b.api.send(ctx, guild.EventsChannelID, &discordgo.MessageSend{Content: content, Embeds: cards, Components: weeklyPostButtons()})
+			if err == nil {
+				messageID = message.ID
+			}
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	log.Printf("[Guild %s] Posted the week of %s", guild.GuildID, week.Start.Format("2006-01-02"))
+	return b.savePost(ctx, &database.WeeklyPost{GuildID: guild.GuildID, WeekStart: week.Start, ChannelID: guild.EventsChannelID, MessageID: messageID})
+}
+
+// findPost looks for a post with the same title that the bot does not know of.
+// It exists if the bot never got the answer to an earlier attempt.
+func (b *eventBoard) findPost(ctx context.Context, channelID string, posts []*database.WeeklyPost, content string) (string, error) {
+	messages, err := b.api.latestMessages(ctx, channelID)
+	if err != nil {
+		return "", fmt.Errorf("look for an earlier post: %w", err)
+	}
+	title, _, _ := strings.Cut(content, "\n")
+	for _, message := range messages {
+		found, _, _ := strings.Cut(message.Content, "\n")
+		known := slices.ContainsFunc(posts, func(p *database.WeeklyPost) bool { return p.MessageID == message.ID })
+		if found == title && !known && b.api.isOwn(message) {
+			return message.ID, nil
+		}
+	}
+	return "", nil
+}
+
+// savePost also saves when ctx has timed out: the message exists on Discord.
+func (b *eventBoard) savePost(ctx context.Context, post *database.WeeklyPost) error {
+	if err := b.store.SaveWeeklyPost(context.WithoutCancel(ctx), post); err != nil {
+		return fmt.Errorf("save weekly post: %w", err)
+	}
+	return nil
+}
+
+func (b *eventBoard) weekTitle(week competition.Week) string {
+	if !b.points.Pays(week) {
+		return "Warm-up week"
+	}
+	return fmt.Sprintf("Quarter %d, week %d", week.Quarter().Number, week.Number())
+}
+
+// runningPost builds the post of a week that runs.
+func (b *eventBoard) runningPost(ctx context.Context, guild *database.Guild, week boardWeek) (content string, cards []*discordgo.MessageEmbed, err error) {
+	pays := b.points.Pays(week.Week)
+	title := b.weekTitle(week.Week)
+	if pays {
+		title += fmt.Sprintf(" of %d", week.Quarter().Weeks())
+	}
+	var ends time.Time
+	for _, event := range week.events {
+		if event.IsActive && event.EndTime.After(ends) {
+			ends = event.EndTime
+		}
+	}
+	lines := []string{"# " + title, "⏳ Ends " + countdown(ends)}
+	if guild.VoteOpen {
+		lines = append(lines, "👉 Vote for next week in <#"+guild.VoteChannelID+">")
+	}
+	if !pays {
+		lines = append(lines, pointsStartLine(b.points.Start()))
+	}
+	for _, event := range week.events {
+		card, err := b.eventCard(ctx, event)
+		if err != nil {
+			return "", nil, err
+		}
+		cards = append(cards, card)
+	}
+	if pays {
+		card, err := b.quarterCard(ctx, week.events[0].GuildID, week.Quarter())
+		if err != nil {
+			return "", nil, err
+		}
+		cards = append(cards, card)
+	}
+	return strings.Join(lines, "\n"), cards, nil
+}
+
+func pointsStartLine(start time.Time) string {
+	if start.IsZero() {
+		return "Points for the boss and the skill start later"
+	}
+	return "Points for the boss and the skill start " + countdown(start)
+}
+
+// countdown lets Discord count down to a time on the bot's clock.
+func countdown(t time.Time) string {
+	return fmt.Sprintf("<t:%d:R>", clock.ToReal(t).Unix())
+}
+
+const (
+	maxListed     = 5 // members on a card
+	maxMedalNames = 3
+)
+
+func (b *eventBoard) eventCard(ctx context.Context, event *database.Event) (*discordgo.MessageEmbed, error) {
+	result, err := b.points.WeekResult(ctx, event)
+	if err != nil {
+		return nil, fmt.Errorf("get standings: %w", err)
+	}
+	goal := "**Goal: " + formatGoal(event.Type, result.Minimum) + "**"
+	switch result.Status {
+	case competition.WeekPays:
+		goal += " for " + pointsText(result.MinimumPoints)
+	case competition.WeekAlreadyPaid:
+		goal += "\nThe points of this week are paid already"
+	}
+	card := &discordgo.MessageEmbed{
+		Author: &discordgo.MessageEmbedAuthor{Name: "🎯 Boss of the Week"},
+		Title:  truncateRunes(buildBossDisplayName(event), 256),
+		Color:  0x00FF00,
+	}
+	list := "Nobody has kills yet"
+	if event.Type == database.EventTypeSOTW {
+		card.Author.Name, card.Title, card.Color = "📚 Skill of the Week", event.MetricJSONID, 0x0099FF
+		list = "Nobody has XP yet"
+	}
+	if members := slices.Concat(result.Reached, result.OnTheWay); len(members) > 0 {
+		list = listTop(members, func(m competition.WeekStanding) string {
+			place := "▫️"
+			if m.Place > 0 {
+				place = placeEmoji(m.Place)
+			}
+			return place + " " + memberLabel(m.DiscordUserID) + " · " + formatGain(event.Type, m.Gain)
+		})
+	}
+	card.Description = goal + "\n\n" + list
+	if result.Status == competition.WeekPays {
+		card.Footer = &discordgo.MessageEmbedFooter{Text: "Top 3 extra: " + prizeList(result.Top3Points)}
+	}
+	if picture := b.pictures.link(ctx, event.Type, event.MetricJSONID); picture != "" {
+		card.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: picture}
+	}
+	return card, nil
+}
+
+// listTop writes a line for each of the first members, and how many follow.
+func listTop[M any](members []M, line func(M) string) string {
+	var lines []string
+	for _, member := range members[:min(len(members), maxListed)] {
+		lines = append(lines, line(member))
+	}
+	if more := len(members) - maxListed; more > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// prizeList writes "3,000 / 2,000 / 1,000".
+func prizeList(prizes [3]int) string {
+	var parts []string
+	for _, prize := range prizes {
+		parts = append(parts, formatNumber(int64(prize)))
+	}
+	return strings.Join(parts, " / ")
+}
+
+func (b *eventBoard) quarterCard(ctx context.Context, guildID string, quarter competition.Quarter) (*discordgo.MessageEmbed, error) {
+	standings, err := b.points.QuarterStandings(ctx, guildID, quarter)
+	if err != nil {
+		return nil, err
+	}
+	list := "Nobody has points yet"
+	if len(standings) > 0 {
+		list = listTop(standings, func(m competition.QuarterStanding) string {
+			return placeEmoji(m.Place) + " " + memberLabel(m.DiscordUserID) + " · " + formatNumber(int64(m.Points))
+		})
+	}
 	return &discordgo.MessageEmbed{
-		Title:       title,
-		Description: description.String(),
-		Color:       color,
-		Timestamp:   now.Format(time.RFC3339),
-		Footer: &discordgo.MessageEmbedFooter{
-			Text: "Last updated",
-		},
+		Title:       fmt.Sprintf("🏆 Most points in Quarter %d", quarter.Number),
+		Description: list,
+		Color:       0xFFD700,
+		Footer:      &discordgo.MessageEmbedFooter{Text: "Top 3 at the end: " + prizeList(competition.QuarterPrizes()) + " extra"},
 	}, nil
 }
 
-func formatTimeUntil(endTime time.Time) string {
-	end := endTime.UTC()
-	now := time.Now().UTC()
-	if end.Before(now) || end.Equal(now) {
-		return "Ended"
+// finishedCard shows the result of a week that ended.
+func (b *eventBoard) finishedCard(ctx context.Context, week boardWeek) (*discordgo.MessageEmbed, error) {
+	var lines []string
+	reached := make(map[string]bool)
+	for _, event := range week.events {
+		result, err := b.points.WeekResult(ctx, event)
+		if err != nil {
+			return nil, err
+		}
+		for _, member := range result.Reached {
+			reached[member.DiscordUserID] = true
+		}
+		icon := "🎯"
+		if event.Type == database.EventTypeSOTW {
+			icon = "📚"
+		}
+		medals := medalLine(result.Reached, func(m competition.WeekStanding) (int, string) { return m.Place, memberLabel(m.DiscordUserID) })
+		lines = append(lines, fmt.Sprintf("%s **%s** · %s", icon, event.MetricJSONID, cmp.Or(medals, "Nobody reached the goal")))
 	}
-	d := end.Sub(now)
-	days := int(d.Hours() / 24)
-	hours := int(d.Hours()) % 24
-	mins := int(d.Minutes()) % 60
+	switch len(reached) {
+	case 0:
+	case 1:
+		lines = append(lines, "1 member reached a goal")
+	default:
+		lines = append(lines, fmt.Sprintf("%d members reached a goal", len(reached)))
+	}
+	return &discordgo.MessageEmbed{
+		Title:       "✅ " + b.weekTitle(week.Week),
+		Description: strings.Join(lines, "\n"),
+		Color:       0x57F287,
+	}, nil
+}
 
+// medalLine names who got gold, silver and bronze, from members sorted by
+// place. It returns "" if nobody did.
+func medalLine[M any](members []M, placeAndName func(M) (int, string)) string {
+	var names [3][]string
+	for _, member := range members {
+		if place, name := placeAndName(member); place <= len(names) {
+			names[place-1] = append(names[place-1], name)
+		}
+	}
 	var parts []string
-	if days > 0 {
-		parts = append(parts, fmt.Sprintf("%dd", days))
+	for i, sharing := range names {
+		if len(sharing) > 0 {
+			parts = append(parts, placeEmoji(i+1)+" "+joinNames(sharing))
+		}
 	}
-	if hours > 0 || days > 0 {
-		parts = append(parts, fmt.Sprintf("%dh", hours))
+	return strings.Join(parts, " · ")
+}
+
+// joinNames writes "A", "A and B" or "A, B and C", and "A, B, C and 2 more" for
+// a longer list.
+func joinNames(names []string) string {
+	last := names[len(names)-1]
+	first := names[:len(names)-1]
+	if more := len(names) - maxMedalNames; more > 0 {
+		first, last = names[:maxMedalNames], fmt.Sprintf("%d more", more)
 	}
-	parts = append(parts, fmt.Sprintf("%dm", mins))
-	return strings.Join(parts, " ") + " left"
+	if len(first) == 0 {
+		return last
+	}
+	return strings.Join(first, ", ") + " and " + last
+}
+
+// placeEmoji returns an emoji for a place up to 10, so that all lines of a list
+// start at the same point.
+func placeEmoji(place int) string {
+	switch place {
+	case 1:
+		return "🥇"
+	case 2:
+		return "🥈"
+	case 3:
+		return "🥉"
+	case 10:
+		return "🔟"
+	}
+	return fmt.Sprintf("%d\ufe0f\u20e3", place)
+}
+
+// formatGain writes kills in full and XP short. Short XP is rounded down, so that
+// it never looks like the goal before that is reached.
+func formatGain(eventType database.EventType, gain int64) string {
+	if eventType == database.EventTypeSOTW {
+		return shortXP(gain) + " XP"
+	}
+	return formatGoal(eventType, gain)
+}
+
+// formatGoal writes kills or XP without rounding: short if that is exact, and
+// in full otherwise.
+func formatGoal(eventType database.EventType, goal int64) string {
+	switch {
+	case eventType == database.EventTypeSOTW && (goal < 1_000_000 && goal%1000 == 0 || goal%100_000 == 0):
+		return shortXP(goal) + " XP"
+	case eventType == database.EventTypeSOTW:
+		return formatNumber(goal) + " XP"
+	case goal == 1:
+		return "1 kill"
+	}
+	return formatNumber(goal) + " kills"
+}
+
+// shortXP writes 9,400, 857K, 2.1M and 13M, rounded down.
+func shortXP(xp int64) string {
+	switch {
+	case xp < 10_000:
+		return formatNumber(xp)
+	case xp < 1_000_000:
+		return formatNumber(xp/1000) + "K"
+	}
+	millions, tenth := formatNumber(xp/1_000_000), xp/100_000%10
+	if tenth == 0 {
+		return millions + "M"
+	}
+	return fmt.Sprintf("%s.%dM", millions, tenth)
+}
+
+// memberLabel mentions a member. Test players do not exist on Discord, so they
+// get their plain name.
+func memberLabel(discordUserID string) string {
+	if name, ok := devplayers.Name(discordUserID); ok {
+		return name
+	}
+	return "<@" + discordUserID + ">"
 }
 
 func buildBossDisplayName(event *database.Event) string {
@@ -331,136 +556,20 @@ func buildBossDisplayName(event *database.Event) string {
 	return strings.Join(bossesToTrack, " + ")
 }
 
-func assignRanks(entries []leaderboardEntry) {
-	currentRank := 1
-	for i := range entries {
-		if i > 0 && entries[i].TotalPoints != entries[i-1].TotalPoints {
-			currentRank = i + 1
-		}
-		entries[i].CurrentRank = currentRank
+// pickedByLabel tells how a week's boss or skill was chosen, or returns "" if
+// that is not known.
+func pickedByLabel(pickedBy database.PickedBy) string {
+	switch pickedBy {
+	case database.PickedByAdmin:
+		return "Picked by an admin"
+	case database.PickedByFavourite:
+		return "Crowd favourite"
+	case database.PickedByRepeat:
+		return "Run it back"
+	case database.PickedByMystery:
+		return "Mystery pick"
+	case database.PickedByRandom:
+		return "Picked at random"
 	}
-}
-
-// formatOverallEntryLine builds the main line for the overall leaderboard (points only).
-func formatOverallEntryLine(rankPrefix string, entry leaderboardEntry) string {
-	return fmt.Sprintf("%s <@%s> - points: `%s`", rankPrefix, entry.DiscordID, formatNumber(int64(entry.TotalPoints)))
-}
-
-// formatOverallEntryGainedLine returns a second line for SOTW showing total XP gained (finished events only), or empty string.
-func formatOverallEntryGainedLine(entry leaderboardEntry, eventType database.EventType) string {
-	if eventType != database.EventTypeSOTW || entry.TotalGain <= 0 {
-		return ""
-	}
-	return fmt.Sprintf("   ▸ *%s total XP gained*", formatNumber(entry.TotalGain))
-}
-
-func (b *eventBoard) buildOverallLeaderboardEmbed(ctx context.Context, guildID string, eventType database.EventType) (*discordgo.MessageEmbed, error) {
-	participants, err := b.store.ParticipantsByGuild(ctx, guildID)
-	if err != nil {
-		return nil, fmt.Errorf("get participants: %w", err)
-	}
-
-	totalGained, err := b.store.TotalGainedByParticipant(ctx, guildID, eventType)
-	if err != nil {
-		return nil, fmt.Errorf("get total gained by participant: %w", err)
-	}
-
-	entries := make([]leaderboardEntry, 0, len(participants))
-	for _, p := range participants {
-		var totalPoints int
-		if eventType == database.EventTypeBOTW {
-			totalPoints = p.TotalPointsBOTW
-		} else {
-			totalPoints = p.TotalPointsSOTW
-		}
-		if totalPoints == 0 {
-			continue
-		}
-
-		accountCount, _ := b.store.CountActiveAccountsByDiscordID(ctx, p.DiscordUserID)
-		gained := totalGained[p.DiscordUserID]
-
-		entries = append(entries, leaderboardEntry{
-			DiscordID:    p.DiscordUserID,
-			TotalPoints:  totalPoints,
-			TotalGain:    gained,
-			AccountCount: accountCount,
-			Accounts:     nil, // not used for overall leaderboard
-		})
-	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].TotalPoints != entries[j].TotalPoints {
-			return entries[i].TotalPoints > entries[j].TotalPoints
-		}
-		return entries[i].DiscordID < entries[j].DiscordID // stable order for ties
-	})
-
-	assignRanks(entries)
-
-	var title string
-	var color int
-	if eventType == database.EventTypeBOTW {
-		title = "🎯 Boss of the Week - Overall Leaderboard"
-		color = 0x00FF00
-	} else {
-		title = "📚 Skill of the Week - Overall Leaderboard"
-		color = 0x0099FF
-	}
-
-	var description strings.Builder
-	description.WriteString("**All-Time Rankings**\n\n")
-
-	if len(entries) == 0 {
-		description.WriteString("No participants yet.")
-	} else {
-		for i, entry := range entries {
-			if i >= 20 {
-				break
-			}
-
-			var rankPrefix string
-			switch entry.CurrentRank {
-			case 1:
-				rankPrefix = "🥇"
-			case 2:
-				rankPrefix = "🥈"
-			case 3:
-				rankPrefix = "🥉"
-			default:
-				rankPrefix = fmt.Sprintf("**%d.**", entry.CurrentRank)
-			}
-
-			description.WriteString(formatOverallEntryLine(rankPrefix, entry) + "\n")
-			if gainedLine := formatOverallEntryGainedLine(entry, eventType); gainedLine != "" {
-				description.WriteString(gainedLine + "\n")
-			}
-
-			if i < len(entries)-1 && i < 19 {
-				description.WriteString("\n")
-			}
-		}
-
-		if len(entries) > 20 {
-			description.WriteString(fmt.Sprintf("\n... and %s more", formatNumber(int64(len(entries)-20))))
-		}
-	}
-
-	return &discordgo.MessageEmbed{
-		Title:       title,
-		Description: description.String(),
-		Color:       color,
-	}, nil
-}
-
-// eventBoardStore is the minimal persistence interface for leaderboard workflows.
-type eventBoardStore interface {
-	Guild(ctx context.Context, guildID string) (*database.Guild, error)
-	ActiveEvent(ctx context.Context, guildID string, eventType database.EventType) (*database.Event, error)
-	SnapshotsWithAccounts(ctx context.Context, eventID int64) ([]*database.SnapshotWithAccount, error)
-	AccountsByGuild(ctx context.Context, guildID string) ([]*database.Account, error)
-	CountActiveAccountsByDiscordID(ctx context.Context, discordUserID string) (int, error)
-	Participant(ctx context.Context, discordUserID, guildID string) (*database.Participant, error)
-	ParticipantsByGuild(ctx context.Context, guildID string) ([]*database.Participant, error)
-	TotalGainedByParticipant(ctx context.Context, guildID string, eventType database.EventType) (map[string]int64, error)
+	return ""
 }

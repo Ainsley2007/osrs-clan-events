@@ -11,7 +11,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
+	"osrs-events/internal/clock"
 	"osrs-events/internal/config"
 	"osrs-events/internal/database"
 	"osrs-events/internal/discord"
@@ -59,6 +61,14 @@ func run() error {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 
+	// ─── Dev mode (a clock that /dev-jump moves forward) ───────────
+	var devClock *clock.Jumper
+	if cfg.DevMode {
+		devClock = restoreDevClock(filepath.Dir(cfg.DatabasePath))
+	}
+
+	log.Println(pointsStartText(cfg.PointsStart))
+
 	// ─── Database ─────────────────────────────────────────────────
 	db, err := database.NewSQLiteStore(cfg.DatabasePath)
 	if err != nil {
@@ -83,15 +93,15 @@ func run() error {
 	osrsClient := osrs.NewClient()
 	log.Println("OSRS API client initialized successfully")
 
-	// ─── Proof storage (Cloudflare R2) ─────────────────────────────
-	r2Store, err := proofstorage.NewR2Store(cfg.R2)
+	// ─── Proof storage (Cloudflare R2, except in dev mode) ─────────
+	proofStore, err := newProofStore(cfg)
 	if err != nil {
-		return fmt.Errorf("initialize R2 proof storage: %w", err)
+		return fmt.Errorf("initialize proof storage: %w", err)
 	}
-	log.Println("R2 proof storage initialized successfully")
+	log.Println("Proof storage initialized successfully")
 
 	// ─── Discord bot ──────────────────────────────────────────────
-	bot, err := discord.New(cfg.DiscordToken, db, osrsClient, remoteConfigClient, r2Store)
+	bot, err := discord.New(cfg.DiscordToken, db, osrsClient, remoteConfigClient, proofStore, devClock, cfg.PointsStart)
 	if err != nil {
 		return fmt.Errorf("create Discord bot: %w", err)
 	}
@@ -121,4 +131,29 @@ func run() error {
 	stopSignals()
 	log.Println("Shutting down: waiting for in-flight scheduler work...")
 	return nil
+}
+
+// restoreDevClock returns the dev bot's clock, continuing from the jumps saved
+// in dataDir.
+func restoreDevClock(dataDir string) *clock.Jumper {
+	jumper := clock.NewJumper(filepath.Join(dataDir, "dev-clock.txt"))
+	if err := jumper.Restore(); err != nil {
+		log.Printf("WARNING: the saved /dev-jump cannot be used, so the bot starts with the real time: %v", err)
+	}
+	log.Printf("DEV MODE: for the bot it is now %s", clock.Now().Format(time.RFC1123))
+	return jumper
+}
+
+func newProofStore(cfg *config.Config) (proofstorage.Store, error) {
+	if cfg.DevMode {
+		return proofstorage.OriginalLinks{}, nil
+	}
+	return proofstorage.NewR2Store(cfg.R2)
+}
+
+func pointsStartText(start time.Time) string {
+	if start.IsZero() {
+		return "POINTS_START is not set: the boss and the skill pay no points"
+	}
+	return "The boss and the skill pay points from the week that starts on " + start.Format("Monday 2 January 2006")
 }

@@ -4,7 +4,6 @@ package osrs
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -207,17 +206,4 @@ func (c *Client) PlayerStats(ctx context.Context, rsn string) (*PlayerStats, err
 	}
 
 	return nil, lastErr
-}
-
-// PlayerExists reports whether rsn is on the hiscores.
-func (c *Client) PlayerExists(ctx context.Context, rsn string) (bool, error) {
-	_, err := c.PlayerStats(ctx, rsn)
-	if err != nil {
-		var notFoundErr *PlayerNotFoundError
-		if errors.As(err, &notFoundErr) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
 }

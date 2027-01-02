@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -115,74 +114,73 @@ func (s *SQLiteStore) migratePBSubmissionLeaderboardDisplayName() error {
 	return err
 }
 
-// LegacyDonationChannel is a channel that an admin picked with the removed
-// /setup-donation-channel command. It is only read by the one-time cleanup
-// that deletes these channels before DropLegacyDonationData runs.
-type LegacyDonationChannel struct {
-	GuildID   string
-	ChannelID string
+func (s *SQLiteStore) migrateEventPickedBy() error {
+	has, err := s.hasTableColumn("events", "picked_by")
+	if err != nil || has {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE events ADD COLUMN picked_by TEXT NOT NULL DEFAULT ''`)
+	return err
 }
 
-// LegacyDonationChannels returns every guild's stored donation channel. It
-// returns nothing once DropLegacyDonationData has run, and on databases
-// created after the donations feature was removed.
-func (s *SQLiteStore) LegacyDonationChannels(ctx context.Context) ([]LegacyDonationChannel, error) {
-	has, err := s.hasTableColumn("guilds", "donation_channel_id")
-	if err != nil || !has {
-		return nil, err
-	}
-
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT guild_id, donation_channel_id FROM guilds
-		WHERE donation_channel_id IS NOT NULL AND donation_channel_id != ''
-		ORDER BY guild_id`)
-	if err != nil {
-		return nil, fmt.Errorf("list legacy donation channels: %w", err)
-	}
-	defer rows.Close()
-
-	var channels []LegacyDonationChannel
-	for rows.Next() {
-		var c LegacyDonationChannel
-		if err := rows.Scan(&c.GuildID, &c.ChannelID); err != nil {
-			return nil, fmt.Errorf("scan legacy donation channel: %w", err)
-		}
-		channels = append(channels, c)
-	}
-	return channels, rows.Err()
-}
-
-// DropLegacyDonationData removes what is left of the donations feature: the
-// donations and donation_spending tables and the guilds.donation_channel_id
-// and guilds.donation_msg_id columns. Call it only after the stored donation
-// channels have been read and deleted in Discord. It is a no-op when there is
-// nothing left to drop. DROP COLUMN needs SQLite 3.35+, which the bundled
-// modernc.org/sqlite driver provides.
-func (s *SQLiteStore) DropLegacyDonationData(ctx context.Context) error {
-	var stmts []string
-	for _, column := range []string{"donation_msg_id", "donation_channel_id"} {
-		has, err := s.hasTableColumn("guilds", column)
+func (s *SQLiteStore) migrateGuildChannels() error {
+	for _, column := range []struct{ name, definition string }{
+		{"events_category_id", "TEXT NOT NULL DEFAULT ''"},
+		{"events_channel_id", "TEXT NOT NULL DEFAULT ''"},
+		{"vote_channel_id", "TEXT NOT NULL DEFAULT ''"},
+		{"vote_open", "BOOLEAN NOT NULL DEFAULT 0"},
+	} {
+		has, err := s.hasTableColumn("guilds", column.name)
 		if err != nil {
 			return err
 		}
 		if has {
-			stmts = append(stmts, "ALTER TABLE guilds DROP COLUMN "+column)
+			continue
+		}
+		if _, err := s.db.Exec(`ALTER TABLE guilds ADD COLUMN ` + column.name + ` ` + column.definition); err != nil {
+			return err
 		}
 	}
-	stmts = append(stmts,
-		`DROP TABLE IF EXISTS donation_spending`,
-		`DROP TABLE IF EXISTS donations`,
-	)
+	return nil
+}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+// migrateWinnersPost adds settled_quarters.winners_post. The quarters that were
+// settled before it get no post.
+func (s *SQLiteStore) migrateWinnersPost() error {
+	has, err := s.hasTableColumn("settled_quarters", "winners_post")
+	if err != nil || has {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE settled_quarters ADD COLUMN winners_post TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
+// migrateRemovedPolls adds metric_polls.message_removed. Polls that were
+// resolved before that go away together with the old BOTW channel.
+func (s *SQLiteStore) migrateRemovedPolls() error {
+	has, err := s.hasTableColumn("metric_polls", "message_removed")
+	if err != nil || has {
+		return err
+	}
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range stmts {
-		if _, err := tx.ExecContext(ctx, q); err != nil {
-			return fmt.Errorf("drop legacy donation data (%s): %w", q, err)
-		}
+	if _, err := tx.Exec(`ALTER TABLE metric_polls ADD COLUMN message_removed BOOLEAN NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE metric_polls SET message_removed = 1 WHERE status IN (?, ?)`, MetricPollClosed, MetricPollFailed); err != nil {
+		return err
 	}
 	return tx.Commit()
+}
+
+func (s *SQLiteStore) migrateRankRoleColor() error {
+	has, err := s.hasTableColumn("rank_roles", "color")
+	if err != nil || has {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE rank_roles ADD COLUMN color INTEGER NOT NULL DEFAULT 0`)
+	return err
 }

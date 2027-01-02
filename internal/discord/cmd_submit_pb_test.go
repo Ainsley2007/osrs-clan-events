@@ -10,26 +10,19 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestGetAttachmentOptionValue(t *testing.T) {
+func TestScreenshotOf(t *testing.T) {
 	data := discordgo.ApplicationCommandInteractionData{
+		Options: []*discordgo.ApplicationCommandInteractionDataOption{{Name: "attachment", Type: discordgo.ApplicationCommandOptionAttachment, Value: "att-1"}},
 		Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
-			Attachments: map[string]*discordgo.MessageAttachment{
-				"att-1": {ID: "att-1", URL: "https://example.com/proof.png"},
-			},
+			Attachments: map[string]*discordgo.MessageAttachment{"att-1": {ID: "att-1", URL: "https://example.com/proof.png"}},
 		},
 	}
-	opt := &discordgo.ApplicationCommandInteractionDataOption{
-		Name:  "attachment",
-		Type:  discordgo.ApplicationCommandOptionAttachment,
-		Value: "att-1",
-	}
-
-	attachment, err := getAttachmentOptionValue(data, opt)
+	screenshot, err := screenshotOf(data)
 	if err != nil {
-		t.Fatalf("getAttachmentOptionValue() error = %v", err)
+		t.Fatalf("screenshotOf() error = %v", err)
 	}
-	if want := "https://example.com/proof.png"; attachment.URL != want {
-		t.Errorf("getAttachmentOptionValue().URL = %q, want %q", attachment.URL, want)
+	if want := "https://example.com/proof.png"; screenshot.URL != want {
+		t.Errorf("screenshotOf().URL = %q, want %q", screenshot.URL, want)
 	}
 }
 
@@ -77,6 +70,46 @@ func TestPBCategoryAutocompleteChoices_AlphabeticalAndPrefixFilter(t *testing.T)
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("pbCategoryAutocompleteChoices(\"ga\") mismatch (-want +got):\n%s", diff)
 	}
+}
+
+func TestPBCategoryAutocompleteFindsAWordInTheMiddle(t *testing.T) {
+	var categories []*database.PBCategory
+	for _, name := range []string{"Theatre of Blood", "The Whisperer", "Alchemical Hydra", "Hydra Solo", "Corrupted Gauntlet", "Gauntlet"} {
+		categories = append(categories, &database.PBCategory{Slug: "s", DisplayName: name, IsActive: true})
+	}
+	for query, want := range map[string][]string{
+		"hydra":    {"Hydra Solo=s", "Alchemical Hydra=s"},
+		" HYDRA ":  {"Hydra Solo=s", "Alchemical Hydra=s"},
+		"the":      {"The Whisperer=s", "Theatre of Blood=s"},
+		"gauntlet": {"Gauntlet=s", "Corrupted Gauntlet=s"},
+		"l":        {"Alchemical Hydra=s", "Corrupted Gauntlet=s", "Gauntlet=s", "Hydra Solo=s", "Theatre of Blood=s"},
+		"x":        nil,
+	} {
+		if diff := cmp.Diff(want, choiceNames(pbCategoryAutocompleteChoices(categories, query))); diff != "" {
+			t.Errorf("choices for %q (-want +got):\n%s", query, diff)
+		}
+	}
+	for i := range 30 {
+		categories = append(categories, &database.PBCategory{Slug: "s", DisplayName: fmt.Sprintf("Boss %02d hydra", i), IsActive: true})
+	}
+	if got := choiceNames(pbCategoryAutocompleteChoices(categories, "hydra")); len(got) != 25 || got[0] != "Hydra Solo=s" {
+		t.Errorf("%d choices, %q first, want 25 with Hydra Solo first", len(got), got[0])
+	}
+}
+
+func TestABotCannotBeATeammate(t *testing.T) {
+	runProofs(t, func(t *testing.T, b *devBot) {
+		b.discord.join("bot", "99")
+		b.exec(t, `DELETE FROM participants WHERE discord_user_id = ?`, bram)
+		b.wantAnswer(t, "❌ Not sent in: <@99> is a bot", ada, "submit-pb", textOption("category", "tfa_trio"), screenshotOption(), textOption("time", "01:00.00"), textOption("teammates", tags(bram, "99")))
+		b.wantNothingSentIn(t)
+		if waiting, err := b.store.PendingPBSubmissions(t.Context(), "g1"); err != nil || len(waiting) != 0 {
+			t.Errorf("PendingPBSubmissions() = %v, %v, want none", waiting, err)
+		}
+		if _, err := b.store.Participant(t.Context(), bram, "g1"); err == nil {
+			t.Error("the other teammate is stored")
+		}
+	})
 }
 
 func TestPBCategoryAutocompleteQuery_FocusedCategoryOption(t *testing.T) {

@@ -68,9 +68,3 @@ Without the test update, ordering mistakes in the seed go unnoticed until someon
     imageURL:     "https://oldschool.runescape.wiki/images/Maggot_King.png",
 },
 ```
-
-Test updates: count 30 → 31, `wantOrder` gains `"maggot_king"` after `"gauntlet"`, `soloDuoGroup` slice widens from `[11:17]` to `[11:18]`, and downstream group slices shift by one index.
-
-## Related
-
-- Maggot King is also referenced as a BOTW metric in competition queue docs (`docs/brainstorms/`, `docs/plans/`) — remote Firebase boss config is separate from PB category seeding.
